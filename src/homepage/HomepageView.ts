@@ -647,6 +647,7 @@ export class HomepageView extends ItemView {
     this.searchAbortController?.abort();
     this.searchPanelEl?.removeClass("is-visible");
     this.currentPage = page;
+    main.dataset.page = page;
     main.querySelectorAll<HTMLElement>("[data-work-page]").forEach(section => {
       section.hidden = section.dataset.workPage !== page;
     });
@@ -766,11 +767,25 @@ export class HomepageView extends ItemView {
       const active = tasks.filter(task => task.due === today ||
         (!!task.startDate && task.startDate <= today && (!task.due || task.due >= today)));
       for (const task of this.dependencies.taskSyncService.sortTasks(active).slice(0, 6)) {
-        const row = focus.createEl("button", { cls: "zd-side-row", attr: { type: "button", title: task.projectPath } });
+        const row = focus.createDiv({ cls: "zd-focus-row" });
+        const check = row.createEl("input", { attr: { type: "checkbox", "aria-label": "完成状态 · " + task.text } });
+        check.checked = task.completed;
+        check.onchange = async () => {
+          check.disabled = true;
+          try {
+            const saved = await this.dependencies.taskSyncService.toggleTask(task.projectPath, task.line, task.raw, task.completed, task.projectId);
+            if (!saved) new Notice("任务已变更，请刷新后重试");
+          } catch {
+            new Notice("任务状态更新失败");
+          } finally {
+            check.checked = task.completed;
+            await refresh();
+            check.disabled = false;
+          }
+        };
         row.dataset.done = String(task.completed);
-        row.createSpan({ cls: "zd-focus-dot" });
-        row.createSpan({ text: task.text });
-        row.onclick = () => edit(task);
+        const title = row.createEl("button", { cls: "zd-side-row", text: task.text, attr: { type: "button", title: task.projectPath } });
+        title.onclick = () => edit(task);
       }
       if (!active.length) focus.createDiv({ cls: "zd-quiet", text: "今天没有已排期任务" });
     }
@@ -1072,13 +1087,19 @@ export class HomepageView extends ItemView {
     const page = (id: string) => main.createEl("section", {
       cls: "zd-work-section", attr: { "data-work-page": id },
     });
+    const masthead = main.createDiv({ cls: "zd-masthead", attr: { "data-work-page": "home" } });
+    this.renderHeader(masthead);
+    if (!settings.weatherEnabled) masthead.querySelector(".homepage-weather-card")?.remove();
+    main.createEl("h1", { cls: "zd-page-heading" });
+    main.appendChild(nav);
+    main.createDiv({ cls: "zd-page-body" });
     const home = page("home");
-    this.renderHeader(home);
-    if (!settings.weatherEnabled) home.querySelector(".homepage-weather-card")?.remove();
-    home.createDiv({ cls: "zd-resume-host" });
     const layout = home.createDiv({ cls: "zd-plan-layout" });
-    layout.createDiv({ cls: "zd-week-host" });
+    const agenda = layout.createDiv({ cls: "zd-agenda" });
+    if (settings.projectBoardEnabled) this.renderProjects(agenda);
+    agenda.createDiv({ cls: "zd-week-host" });
     const aside = layout.createEl("aside", { cls: "zd-work-stack" });
+    aside.createDiv({ cls: "zd-resume-host" });
     for (const [name, target, cls] of [["今日重点", "tasks", "zd-focus"], ["工作动态", "review", "zd-activity"]]) {
       const card = aside.createEl("section", { cls: "zd-side-card" });
       const link = card.createEl("button", { cls: "zd-section-link", text: name, attr: { type: "button" } });
@@ -1086,9 +1107,6 @@ export class HomepageView extends ItemView {
       link.onclick = () => this.showPage(target);
       card.createDiv({ cls });
     }
-    if (settings.projectBoardEnabled) this.renderProjects(home);
-    const heading = main.createEl("h1", { cls: "zd-page-heading" });
-    const body = main.createDiv({ cls: "zd-page-body" });
     const taskTools = page("tasks").createEl("details");
     taskTools.createEl("summary", { text: "待办速览与独立窗口" });
     this.renderTodo(taskTools);
@@ -1101,7 +1119,6 @@ export class HomepageView extends ItemView {
     this.renderStickyNotes(notes);
     if (settings.bookmarksEnabled) this.renderBookmarks(notes);
     this.renderRecentNotes(notes);
-    main.prepend(heading, body);
     this.showPage(this.currentPage);
 
     this.startClock();
@@ -1150,7 +1167,6 @@ export class HomepageView extends ItemView {
     // 左侧：问候
     const left = header.createDiv({ cls: "homepage-header-left" });
     const h1 = left.createEl("h1", { cls: "homepage-header-greeting" });
-    h1.appendChild(svgIcon("wave", "homepage-header-icon"));
     h1.createSpan({ cls: "homepage-header-greeting-text", text: "你好，加载中..." });
     left.createEl("p", { cls: "homepage-header-date", text: "加载中..." });
 
@@ -1199,8 +1215,13 @@ export class HomepageView extends ItemView {
       }
     });
 
+    const addTask = right.createEl("button", { cls: "zd-quick", text: "任务", attr: { type: "button", "aria-label": "新建任务" } });
+    addTask.onclick = () => void this.openTaskCreateModal();
+    const note = right.createEl("button", { cls: "zd-quick", text: "速记", attr: { type: "button", "aria-label": "新建速记" } });
+    note.onclick = () => void this.openQuickNoteModal();
+
     // 天气卡片
-    const weatherCard = right.createDiv({ cls: "homepage-weather-card" });
+    const weatherCard = left.createDiv({ cls: "homepage-weather-card" });
     const weatherIconWrap = weatherCard.createDiv({ cls: "homepage-weather-icon-wrap" });
     weatherIconWrap.innerHTML = SVG_ICON.sun;
     const weatherInfo = weatherCard.createDiv({ cls: "homepage-weather-info" });
@@ -1277,7 +1298,7 @@ export class HomepageView extends ItemView {
   // ── 进行中的项目 (col-span-5) ─────────────────────────────
 
   private renderProjects(parent: HTMLElement): void {
-    const card = parent.createDiv({ cls: "homepage-card homepage-col-5", attr: { "data-section": "projects" } });
+    const card = parent.createDiv({ cls: "zd-projects", attr: { "data-section": "projects" } });
 
     // 标题行
     const titleRow = card.createDiv({ cls: "homepage-card-title-row" });
@@ -1846,52 +1867,31 @@ export class HomepageView extends ItemView {
       return;
     }
 
-    for (const project of filtered) {
+    const ranked = [...filtered].sort((a, b) => Number(b.pendingTasks.length > 0) - Number(a.pendingTasks.length > 0));
+    for (const project of ranked.slice(0, 3)) {
       this.renderProjectItem(list as HTMLElement, project);
     }
   }
 
   private renderProjectItem(parent: HTMLElement, project: HomepageProject): void {
-    const tagColor = getProjectTypeColor(
-      project.type,
-      this.dependencies.settingsManager.getSettings().homepage.projectCategories,
-    );
-
-    const item = parent.createDiv({ cls: "homepage-project-item", attr: { "data-project-id": project.id } });
-    const main = item.createDiv({ cls: "homepage-project-main" });
-
-    // 图标（使用主题色）
-    const iconEl = main.createDiv({ cls: "homepage-project-icon" });
-    this.renderProjectIcon(iconEl, project);
-
-    // 信息
-    const info = main.createDiv({ cls: "homepage-project-info" });
-    const nameRow = info.createDiv({ cls: "homepage-project-name-row" });
-    if (this.allProjects.some(other => other.name === project.name && other.folderPath !== project.folderPath)) {
-      info.createDiv({ cls: "zd-quiet", text: project.folderPath });
-    }
-    nameRow.createSpan({ cls: "homepage-project-name", text: project.name });
-    nameRow.createSpan({
-      cls: "homepage-project-type-tag",
-      text: project.type,
-      attr: { style: `background: ${tagColor}18; color: ${tagColor}` },
+    const item = parent.createDiv({ cls: "zd-project-tile", attr: { "data-project-id": project.id } });
+    const open = item.createEl("button", {
+      cls: "zd-project-open",
+      attr: { type: "button", title: project.name + " · " + project.folderPath },
     });
-    this.renderProjectStatusTag(nameRow, project.status);
-
-    const progressRow = info.createDiv({ cls: "homepage-project-progress-row" });
-    this.renderProjectProgress(progressRow, project, { compact: true });
-
-    const open = () => this.openProjectInNewTab(project.folderPath, project.id === project.folderPath ? null : project.id);
-    main.setAttribute("role", "button");
-    main.tabIndex = 0;
-    main.onclick = () => void open();
-    main.onkeydown = event => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        void open();
-      }
-    };
-    const details = item.createEl("button", { text: "详情", attr: { type: "button" } });
+    this.renderProjectIcon(open.createSpan({ cls: "zd-tile-icon" }), project);
+    const info = open.createSpan({ cls: "zd-tile-text" });
+    info.createSpan({ cls: "zd-tile-title", text: project.name });
+    const duplicate = this.allProjects.some(other => other.name === project.name && other.folderPath !== project.folderPath);
+    const task = project.pendingTasks[0];
+    const subtitle = duplicate ? project.folderPath : task?.text || project.type;
+    info.createSpan({ text: subtitle, attr: { title: subtitle } });
+    open.onclick = () => void this.openProjectInNewTab(project.folderPath, project.id === project.folderPath ? null : project.id);
+    const details = item.createEl("button", {
+      cls: "zd-tile-details",
+      attr: { type: "button", "aria-label": project.name + "详情" },
+    });
+    setIcon(details, "chevron-right");
     details.onclick = () => void this.openProjectDetailPanel(project);
   }
 
@@ -3452,7 +3452,7 @@ export class HomepageView extends ItemView {
 
     // 日期
     const weekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
-    const dateStr = `今天是 ${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日，${weekdays[now.getDay()]}`;
+    const dateStr = `${now.getMonth() + 1} 月 ${now.getDate()} 日 · ${weekdays[now.getDay()]}`;
     const dateEl = this.containerEl.querySelector(".homepage-header-date");
     if (dateEl) dateEl.textContent = dateStr;
   }

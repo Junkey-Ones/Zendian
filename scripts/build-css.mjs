@@ -34,7 +34,8 @@ const CSS_MERGE_ORDER = [
   "css/overlays/project-form-panel.css",
   "css/overlays/console-enhanced.css", // 项目控制台增强样式
   "css/ui/style-settings-ui.css",
-  "css/ui/unified-ui.css",              // 非项目主页界面的最终统一层
+  "css/ui/unified-ui.css",
+  "css/ui/workspace.css",
 ];
 
 function countUnescapedQuotes(text, quote) {
@@ -104,7 +105,13 @@ function build() {
   for (const relPath of CSS_MERGE_ORDER) {
     const fullPath = resolve(ROOT, relPath);
     const cssText = readFileSync(fullPath, "utf-8");
-    parts.push(cssText);
+    if (relPath === "css/ui/workspace.css") {
+      // Keep the release self-contained even when installed by a plugin updater.
+      const landscape = readFileSync(resolve(ROOT, "css/overlays/shanyin.jpg")).toString("base64");
+      parts.push(cssText.replace("../overlays/shanyin.jpg", `data:image/jpeg;base64,${landscape}`));
+    } else {
+      parts.push(cssText);
+    }
   }
 
   const output = parts.join("\n\n");
