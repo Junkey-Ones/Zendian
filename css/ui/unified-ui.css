@@ -1384,3 +1384,184 @@ body.theme-dark,
     border-color: var(--zd-border-hairline);
 }
 
+
+/* 山隐工作空间。按实际窗格宽度切换导航和计划区。 */
+.zendian-homepage {
+  container: zd-pane / inline-size;
+}
+.zendian-homepage .zd-workspace {
+  --work-line: var(--zd-ui-divider, var(--background-modifier-border));
+  --work-accent: var(--zd-primary, var(--interactive-accent));
+  --work-tint: color-mix(in srgb, var(--work-accent) 10%, transparent);
+  --work-paper: var(--zd-ui-surface-raised, var(--background-primary));
+  background: var(--zd-shanyin-paper, var(--background-primary));
+  color: var(--text-normal);
+  display: grid;
+  grid-template-columns: 154px minmax(0, 1fr);
+  align-items: start;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.zd-workspace .zd-work-nav {
+  position: sticky;
+  top: 0;
+  padding: 28px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 100%;
+  border-inline-end: 1px solid var(--work-line);
+  background: color-mix(in srgb, var(--background-secondary) 60%, var(--work-paper));
+  z-index: 3;
+}
+.zd-workspace :is(.zd-work-nav button, .zd-section-link, .zd-side-row) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: start;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 9px;
+  box-shadow: none;
+  height: auto;
+  cursor: pointer;
+}
+.zd-workspace .zd-work-nav button[aria-pressed="true"],
+.zd-workspace :is(.zd-work-nav button, .zd-side-row, .zd-section-link):hover {
+  background: var(--work-tint);
+  color: var(--text-normal);
+}
+.zd-workspace .zd-work-nav button[aria-pressed="true"] {
+  font-weight: 650;
+}
+.zd-workspace :is(.zd-work-nav,.zd-section-link) svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.zd-workspace .zd-work-main {
+  width: 100%;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.6cqi, 40px);
+  min-width: 0;
+  container: zendian-home / inline-size;
+}
+.zd-workspace .zd-work-main [hidden] { display: none !important; }
+.zd-workspace :is(.zd-work-section, .zd-work-stack) {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.zd-workspace .zd-page-heading {
+  font-size: 24px;
+  font-weight: 620;
+  margin: 0 0 20px;
+}
+.zd-workspace .zd-work-section:not([data-work-page="home"]) { margin-top: 18px; }
+.zd-workspace .homepage-header { margin: 0; align-items: center; gap: 12px; flex-wrap: wrap; }
+.zd-workspace .homepage-header-icon, .zd-workspace .zd-resume-host:empty { display: none; }
+.zd-workspace .zd-plan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr);
+  align-items: start;
+  gap: 16px;
+}
+.zd-workspace :is(.zd-week-host, .zd-work-stack, .zd-page-body) { min-width: 0; }
+.zd-workspace .zd-week-host .zd-week-plan { margin: 0; }
+.zd-workspace .zd-side-card,
+.zendian-homepage .zd-workspace .homepage-card {
+  grid-column: auto;
+  grid-row: auto;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 16px 18px;
+  background: var(--work-paper);
+  border: 1px solid var(--work-line);
+  border-radius: 14px;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+}
+.zd-workspace .zd-section-link {
+  width: 100%;
+  justify-content: space-between;
+  font-weight: 650;
+  font-size: 15px;
+  color: var(--text-normal);
+  padding: 3px 0 9px;
+}
+.zd-workspace .zd-side-row {
+  width: 100%;
+  padding: 7px 0;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-normal);
+}
+.zd-workspace .zd-quiet, .zd-workspace .zd-side-row time {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.zd-focus-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--zd-tone-0); }
+.zd-side-row:nth-child(3n+2) .zd-focus-dot { background: var(--zd-tone-1); }
+.zd-side-row:nth-child(3n) .zd-focus-dot { background: var(--zd-tone-2); }
+.zd-side-row[data-done="true"] span:last-child { text-decoration: line-through; color: var(--text-muted); }
+.zd-workspace :is(.zd-directory-tools, .zc-timeline-filters) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.zd-workspace .zd-directory-tools input { flex: 1 1 260px; min-width: 0; }
+.zd-workspace input.zd-query { width: 100%; height: 42px; margin-bottom: 16px; }
+.zd-workspace .zc-timeline-filter.is-active { background: var(--work-tint); color: var(--text-normal); }
+.zd-workspace .zd-work-section summary { cursor: pointer; font-size: 13px; color: var(--text-muted); padding: 8px 0; }
+@container zd-pane (max-width: 1060px) {
+  .zendian-homepage .zd-workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: auto 1fr; }
+  .zd-workspace .zd-work-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px;
+    border: none;
+    border-bottom: 1px solid var(--work-line);
+    min-height: 0;
+  }
+  .zd-workspace .zd-work-nav button { flex: none; padding: 8px 10px; }
+}
+@container zendian-home (max-width: 790px) {
+  .zd-workspace .zd-plan-layout { grid-template-columns: minmax(0,1fr); }
+  .zd-workspace .zd-work-stack { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container zendian-home (max-width: 520px) {
+  .zd-workspace .zd-work-stack { grid-template-columns: minmax(0,1fr); }
+  .zd-workspace .homepage-header-right { width: 100%; flex-wrap: wrap; }
+  .zd-workspace .homepage-search-box { min-width: 0; flex: 1 1 180px; }
+}
+@media (hover: none) {
+  .zc-root .zc-row .zc-del { opacity: 1; }
+}
+.zd-workspace .zd-page-body:has(.zd-work-drawer:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(300px,340px);
+  align-items: start;
+  gap: 16px;
+}
+.zd-workspace .zd-work-drawer { position: sticky; top: 16px; min-width: 0; }
+.zd-workspace .zd-page-body > div { min-width: 0; }
+@container zendian-home (max-width: 880px) {
+  .zd-workspace .zd-page-body:has(.zd-work-drawer:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+  .zd-workspace .zd-work-drawer { grid-row: 1; position: static; scroll-margin-top: 72px; }
+}
+.zd-workspace .zd-task-project-filter { width: min(220px,100%); margin-inline-end: auto; }

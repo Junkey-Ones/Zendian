@@ -11,7 +11,7 @@
   --zd-mc-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
   --zd-mc-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
   --zd-mc-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
-  --zd-mc-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
+  --zd-mc-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #5f6f66)));
   --zd-mc-today-bg: color-mix(in srgb, var(--zd-mc-accent) 10%, transparent);
 
   container-type: inline-size;
@@ -23,7 +23,7 @@
 
 .zd-month-cal__layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 268px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   gap: var(--zd-space-3, 12px);
   width: 100%;
   min-width: 0;
@@ -37,6 +37,7 @@
 
 .theme-dark .zd-month-cal {
   --zd-mc-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+  --zd-mc-text-faint: var(--zd-ui-text-faint, var(--text-faint, #9aa59e));
   --zd-mc-today-bg: color-mix(in srgb, var(--zd-mc-accent) 15%, transparent);
 }
 
@@ -205,11 +206,17 @@
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  min-height: 76px;
+  min-height: 80px;
   padding: 4px;
   border-right: 1px solid var(--zd-mc-border);
   border-bottom: 1px solid var(--zd-mc-border);
   background: var(--zd-mc-surface);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.zd-month-cal__cell:hover:not([data-today="true"]):not([data-selected="true"]) {
+  background: color-mix(in srgb, var(--zd-mc-hover) 65%, var(--zd-mc-surface));
 }
 
 .zd-month-cal__cell[data-outside="true"] {
@@ -262,6 +269,8 @@
 
 .zd-month-cal__bar-chip,
 .zd-month-cal__point-chip {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -286,13 +295,23 @@
 }
 
 .zd-month-cal__bar-chip[data-continues-start="true"] {
+  width: calc(100% + 4px);
+  margin-left: -4px;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
 
 .zd-month-cal__bar-chip[data-continues-end="true"] {
+  width: calc(100% + 4px);
+  margin-right: -4px;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
+}
+
+.zd-month-cal__bar-chip[data-continues-start="true"][data-continues-end="true"] {
+  width: calc(100% + 8px);
+  margin-left: -4px;
+  margin-right: -4px;
 }
 
 .zd-month-cal__point-chip {
@@ -436,12 +455,17 @@
 
 .zd-month-cal__priority[data-priority="high"] {
   background: color-mix(in srgb, var(--zd-priority-p1, #f59e0b) 18%, transparent);
-  color: color-mix(in srgb, var(--zd-priority-p1, #d97706) 82%, var(--zd-mc-text));
+  color: color-mix(in srgb, var(--zd-priority-p1, #b45309) 88%, var(--zd-mc-text));
+}
+
+.theme-dark .zd-month-cal__priority[data-priority="high"] {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fcd34d;
 }
 
 .zd-month-cal__priority[data-priority="low"] {
   background: var(--zd-mc-surface-alt);
-  color: var(--zd-mc-text-faint);
+  color: var(--zd-mc-text-muted);
 }
 
 .zd-month-cal__empty {
@@ -487,12 +511,106 @@ button.zd-month-cal__unscheduled:hover {
   }
 
   .zd-month-cal__cell {
-    min-height: 54px;
+    min-height: 60px;
     padding: 3px;
   }
 
   .zd-month-cal__chip-text {
+    font-size: 9.5px;
+  }
+}
+
+/* ── 手机紧凑模式：色条/圆点指示 + 舒适触控目标 ── */
+@container (max-width: 520px) {
+  .zd-month-cal__today-btn {
+    height: 34px;
+    padding: 0 12px;
+  }
+
+  .zd-month-cal__pager {
+    height: 34px;
+  }
+
+  .zd-month-cal__nav-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .zd-month-cal__cell {
+    align-items: center;
+    min-height: 50px;
+    padding: 4px 2px;
+  }
+
+  .zd-month-cal__day-btn {
+    align-self: center;
+    min-width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .zd-month-cal__bars {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+    padding: 0 2px;
+  }
+
+  .zd-month-cal__bar-chip,
+  .zd-month-cal__point-chip {
+    width: auto;
+    min-width: 10px;
+    height: 6px;
+    padding: 0;
+    margin: 0 !important;
+    border-radius: 9999px;
+    background: var(--zd-mc-tone);
+    box-shadow: none !important;
+  }
+
+  .zd-month-cal__point-chip {
+    width: 6px;
+    min-width: 6px;
+    height: 6px;
+    background: transparent;
+  }
+
+  .zd-month-cal__diamond {
+    width: 6px;
+    height: 6px;
+  }
+
+  .zd-month-cal__chip-text {
+    display: none;
+  }
+
+  .zd-month-cal__overflow {
+    padding: 0 2px;
     font-size: 9px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .zd-month-cal__item {
+    padding: 11px 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .zd-month-cal__nav-btn {
+    min-width: 34px;
+    min-height: 34px;
+  }
+
+  .zd-month-cal__today-btn {
+    min-height: 34px;
+  }
+
+  .zd-month-cal__unscheduled {
+    min-height: 38px;
   }
 }
 

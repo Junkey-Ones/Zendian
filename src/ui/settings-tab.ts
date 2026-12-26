@@ -97,8 +97,103 @@ interface TabDef {
   id: string;
   name: string;
   icon: string;
+  subtitle?: string;
   sections: SectionDef[];
+  isHome?: boolean;
+  isAppearance?: boolean;
+  isExport?: boolean;
+  isAi?: boolean;
   isAbout?: boolean;
+}
+
+type AppearanceSubTab = "body" | "headings" | "tables" | "code" | "elements";
+
+interface ObsidianCommandRegistry {
+  commands?: Record<string, unknown>;
+  executeCommandById?: (id: string) => boolean;
+}
+
+interface ClaudianPluginHandle {
+  manifest?: { version?: string };
+  api?: { version?: number | string };
+}
+
+interface ObsidianPluginRegistry {
+  getPlugin?: (id: string) => unknown;
+  plugins?: Record<string, unknown>;
+}
+
+interface ClaudianProbeResult {
+  status: "missing" | "no-api" | "detected";
+  pluginVersion?: string;
+  apiVersion?: string;
+  detail: string;
+}
+
+interface QuickEntryDef {
+  tabId: string;
+  subTab?: AppearanceSubTab;
+  icon: string;
+  title: string;
+  desc: string;
+}
+
+const APPEARANCE_SUBTABS: Array<{ id: AppearanceSubTab; label: string; icon: string; sectionIds: string[] }> = [
+  { id: "body", label: "正文", icon: "type", sectionIds: ["page-paragraph", "text-details"] },
+  { id: "headings", label: "标题", icon: "heading", sectionIds: ["heading-system"] },
+  { id: "tables", label: "表格", icon: "table", sectionIds: ["list-table"] },
+  { id: "code", label: "代码块", icon: "code", sectionIds: ["code-blockquote"] },
+  { id: "elements", label: "标注与媒体", icon: "square", sectionIds: ["callout-embed", "images", "banner"] },
+];
+
+const QUICK_SETTING_IDS = [
+  "homepage-enabled",
+  "file-line-width",
+  "editor-grid-background-pattren",
+  "border-focus-mode",
+  "outline-enhanced",
+  "file-names-untrim",
+];
+
+const QUICK_ENTRIES: QuickEntryDef[] = [
+  {
+    tabId: "appearance",
+    icon: "palette",
+    title: "外观与排版",
+    desc: "调整正文行高、版心宽度、标题、表格、代码块与实时预览。",
+  },
+  {
+    tabId: "projects",
+    icon: "folder",
+    title: "项目目录与模板",
+    desc: "管理项目分类、子文件夹模板、文件列表样式与图标规则。",
+  },
+  {
+    tabId: "workspace",
+    icon: "sliders-horizontal",
+    title: "工作区与专注",
+    desc: "配置卡片布局、关系图谱、自动隐藏、专注模式与打字机。",
+  },
+  {
+    tabId: "devices",
+    icon: "monitor-smartphone",
+    title: "设备与兼容",
+    desc: "管理平板/手机布局、面板新窗口与本机 Git 检查点环境。",
+  },
+];
+
+function appendSafeIcon(container: HTMLElement, iconName: string, fallbackClass = "zd-settings-icon-fallback"): void {
+  const icon = getIcon(iconName);
+  if (icon) {
+    container.appendChild(icon);
+    return;
+  }
+  const fallback = getIcon("circle-dot");
+  if (fallback) {
+    container.appendChild(fallback);
+    return;
+  }
+  container.createSpan({ cls: fallbackClass, text: "•" });
 }
 
 // ============================================================
@@ -635,18 +730,78 @@ const SECTION_BY_ID = new Map(
   SECTION_SOURCE.flatMap((tab) => tab.sections.map((section) => [section.id, section] as const)),
 );
 
+const SETTING_BY_ID = new Map<string, SettingDef>(
+  SECTION_SOURCE.flatMap((tab) =>
+    tab.sections.flatMap((section) => (section.settings ?? []).map((def) => [def.id, def] as const)),
+  ),
+);
+
 function sections(...ids: string[]): SectionDef[] {
   return ids.map((id) => SECTION_BY_ID.get(id)).filter((section): section is SectionDef => Boolean(section));
 }
 
 const MENU_CONFIG: TabDef[] = [
-  { id: "zendian-about", name: "关于", icon: "info", sections: [], isAbout: true },
-  { id: "workspace", name: "工作区", icon: "layout-dashboard", sections: sections("card-layout", "graph-view", "tabs", "auto-hide", "ui-details") },
-  { id: "reading", name: "编辑与阅读", icon: "book-open-text", sections: sections("focus-mode", "hover-indicator", "page-paragraph", "text-details") },
-  { id: "content", name: "标题与内容", icon: "type", sections: sections("heading-system", "code-blockquote", "callout-embed", "list-table", "images", "banner") },
-  { id: "files", name: "文件与图标", icon: "folder-tree", sections: sections("file-tree-basic", "file-tree-cards", "icon-system-main", "sidebar") },
-  { id: "homepage", name: "主页", icon: "house", sections: sections("homepage-basic", "homepage-inspiration-notes", "homepage-modules", "homepage-project-categories", "homepage-project-subfolders") },
-  { id: "compat", name: "设备", icon: "monitor-smartphone", sections: sections("mobile-layout", "plugin-compat") },
+  {
+    id: "settings-home",
+    name: "设置首页",
+    icon: "house",
+    subtitle: "管理 ZENdian 的功能配置，让研究与写作更高效、优雅。",
+    sections: [],
+    isHome: true,
+  },
+  {
+    id: "appearance",
+    name: "外观与排版",
+    icon: "palette",
+    subtitle: "自定义笔记的阅读与编辑外观，实时预览正文、标题、表格、代码块与网格效果。",
+    sections: sections("page-paragraph", "text-details", "heading-system", "list-table", "code-blockquote", "callout-embed", "images", "banner"),
+    isAppearance: true,
+  },
+  {
+    id: "projects",
+    name: "项目与目录",
+    icon: "layers",
+    subtitle: "统一管理主页模块、项目分类、子文件夹模板、文件列表与图标系统。",
+    sections: sections("homepage-basic", "homepage-inspiration-notes", "homepage-modules", "homepage-project-categories", "homepage-project-subfolders", "file-tree-basic", "file-tree-cards", "icon-system-main"),
+  },
+  {
+    id: "workspace",
+    name: "工作区与专注",
+    icon: "layout-dashboard",
+    subtitle: "调整卡片布局、关系图谱、大纲、标签页、自动隐藏、专注模式与打字机滚动。",
+    sections: sections("card-layout", "graph-view", "sidebar", "tabs", "auto-hide", "focus-mode", "hover-indicator", "ui-details"),
+  },
+  {
+    id: "export",
+    name: "导出排版",
+    icon: "file-output",
+    subtitle: "区分项目报告、迁移包与 PDF 导出；导出不会改动源笔记。",
+    sections: [],
+    isExport: true,
+  },
+  {
+    id: "ai",
+    name: "AI 接口",
+    icon: "sparkles",
+    subtitle: "查看与 Claudian 的连接检测结果及当前权限边界。",
+    sections: [],
+    isAi: true,
+  },
+  {
+    id: "devices",
+    name: "设备与兼容",
+    icon: "monitor-smartphone",
+    subtitle: "配置平板/手机布局、弹出窗口策略与本机 Git 检查点环境。",
+    sections: sections("mobile-layout", "plugin-compat"),
+  },
+  {
+    id: "zendian-about",
+    name: "关于",
+    icon: "info",
+    subtitle: "了解 ZENdian 版本信息、核心能力与自愿支持方式。",
+    sections: [],
+    isAbout: true,
+  },
 ];
 
 // ============================================================
@@ -664,6 +819,7 @@ const WEIGHT_OPTIONS = [
 function renderHeadingTabs(
   containerEl: HTMLElement,
   settingsManager: SettingsManager,
+  onPreviewUpdate?: () => void,
 ): void {
   // ---- 顶部：inline title + 全局 ----
   const topRow = containerEl.createDiv("zendian-heading-top-row");
@@ -673,20 +829,32 @@ function renderHeadingTabs(
   new Setting(inlineGroup).setName("移除分隔线").addToggle((t) => {
     const s = settingsManager.getSettings();
     t.setValue(s.headings.inlineTitle.dividerRemove);
-    t.onChange(async (v) => { await settingsManager.updateMultiple({ headings: { ...s.headings, inlineTitle: { ...s.headings.inlineTitle, dividerRemove: v } } }); });
+    t.onChange(async (v) => {
+      const cur = settingsManager.getSettings();
+      await settingsManager.updateMultiple({ headings: { ...cur.headings, inlineTitle: { ...cur.headings.inlineTitle, dividerRemove: v } } });
+      onPreviewUpdate?.();
+    });
   });
   new Setting(inlineGroup).setName("字号").addSlider((sl) => {
     const s = settingsManager.getSettings();
     sl.setLimits(0.8, 3, 0.1);
     sl.setValue(parseFloat(s.headings.inlineTitle.size) || 1.5);
     sl.setDynamicTooltip();
-    sl.onChange(async (v) => { await settingsManager.updateMultiple({ headings: { ...s.headings, inlineTitle: { ...s.headings.inlineTitle, size: `${v}em` } } }); });
+    sl.onChange(async (v) => {
+      const cur = settingsManager.getSettings();
+      await settingsManager.updateMultiple({ headings: { ...cur.headings, inlineTitle: { ...cur.headings.inlineTitle, size: `${v}em` } } });
+      onPreviewUpdate?.();
+    });
   });
   new Setting(inlineGroup).setName("字重").addDropdown((d) => {
     const s = settingsManager.getSettings();
     for (const o of WEIGHT_OPTIONS) d.addOption(o.value, o.label);
     d.setValue(String(s.headings.inlineTitle.weight));
-    d.onChange(async (v) => { await settingsManager.updateMultiple({ headings: { ...s.headings, inlineTitle: { ...s.headings.inlineTitle, weight: Number(v) } } }); });
+    d.onChange(async (v) => {
+      const cur = settingsManager.getSettings();
+      await settingsManager.updateMultiple({ headings: { ...cur.headings, inlineTitle: { ...cur.headings.inlineTitle, weight: Number(v) } } });
+      onPreviewUpdate?.();
+    });
   });
   const inlineAdvanced = inlineGroup.createEl("details", { cls: "zendian-advanced" });
   inlineAdvanced.createEl("summary", { text: "高级设置" });
@@ -696,6 +864,7 @@ function renderHeadingTabs(
     input.onChange(async (v) => {
       const cur = settingsManager.getSettings();
       await settingsManager.updateMultiple({ headings: { ...cur.headings, inlineTitle: { ...cur.headings.inlineTitle, font: v } } });
+      onPreviewUpdate?.();
     });
   });
   new Setting(inlineAdvanced).setName("文字转换").addDropdown((d) => {
@@ -705,6 +874,7 @@ function renderHeadingTabs(
     d.onChange(async (v) => {
       const cur = settingsManager.getSettings();
       await settingsManager.updateMultiple({ headings: { ...cur.headings, inlineTitle: { ...cur.headings.inlineTitle, textTransform: v } } });
+      onPreviewUpdate?.();
     });
   });
 
@@ -713,12 +883,20 @@ function renderHeadingTabs(
   new Setting(globalGroup).setName("移除指示器").addToggle((t) => {
     const s = settingsManager.getSettings();
     t.setValue(s.headings.indicatorOff);
-    t.onChange(async (v) => { await settingsManager.updateMultiple({ headings: { ...s.headings, indicatorOff: v } }); });
+    t.onChange(async (v) => {
+      const cur = settingsManager.getSettings();
+      await settingsManager.updateMultiple({ headings: { ...cur.headings, indicatorOff: v } });
+      onPreviewUpdate?.();
+    });
   });
   new Setting(globalGroup).setName("还原折叠图标").addToggle((t) => {
     const s = settingsManager.getSettings();
     t.setValue(s.headings.collapseIconRestore);
-    t.onChange(async (v) => { await settingsManager.updateMultiple({ headings: { ...s.headings, collapseIconRestore: v } }); });
+    t.onChange(async (v) => {
+      const cur = settingsManager.getSettings();
+      await settingsManager.updateMultiple({ headings: { ...cur.headings, collapseIconRestore: v } });
+      onPreviewUpdate?.();
+    });
   });
 
   // ---- Tab 栏 ----
@@ -751,6 +929,7 @@ function renderHeadingTabs(
         d.onChange(async (v) => {
           const cur = settingsManager.getSettings();
           await settingsManager.updateMultiple({ headings: { ...cur.headings, h2: { ...cur.headings.h2, style: v } } });
+          onPreviewUpdate?.();
         });
       });
     }
@@ -764,6 +943,7 @@ function renderHeadingTabs(
       d.onChange(async (v) => {
         const cur = settingsManager.getSettings();
         await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], alignment: v } } });
+        onPreviewUpdate?.();
       });
     });
 
@@ -774,6 +954,7 @@ function renderHeadingTabs(
       sl.onChange(async (v) => {
         const cur = settingsManager.getSettings();
         await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], size: v } } });
+        onPreviewUpdate?.();
       });
     });
 
@@ -783,6 +964,7 @@ function renderHeadingTabs(
         sl.onChange(async (v) => {
           const cur = settingsManager.getSettings();
           await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], spacingStart: v } } });
+          onPreviewUpdate?.();
         });
       });
       new Setting(area).setName("后间距").addSlider((sl) => {
@@ -790,6 +972,7 @@ function renderHeadingTabs(
         sl.onChange(async (v) => {
           const cur = settingsManager.getSettings();
           await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], spacingEnd: v } } });
+          onPreviewUpdate?.();
         });
       });
     }
@@ -801,6 +984,7 @@ function renderHeadingTabs(
       t.onChange(async (v) => {
         const cur = settingsManager.getSettings();
         await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], divider: v } } });
+        onPreviewUpdate?.();
       });
     });
     new Setting(advancedGroup).setName("字体").setDesc("留空时继承主题字体").addText((input) => {
@@ -808,6 +992,7 @@ function renderHeadingTabs(
       input.onChange(async (v) => {
         const cur = settingsManager.getSettings();
         await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], font: v } } });
+        onPreviewUpdate?.();
       });
     });
     new Setting(advancedGroup).setName("字重").addDropdown((d) => {
@@ -816,6 +1001,7 @@ function renderHeadingTabs(
       d.onChange(async (v) => {
         const cur = settingsManager.getSettings();
         await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], weight: Number(v) } } });
+        onPreviewUpdate?.();
       });
     });
     new Setting(advancedGroup).setName("文字转换").addDropdown((d) => {
@@ -824,6 +1010,7 @@ function renderHeadingTabs(
       d.onChange(async (v) => {
         const cur = settingsManager.getSettings();
         await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], textTransform: v } } });
+        onPreviewUpdate?.();
       });
     });
     new Setting(advancedGroup).setName("颜色").addDropdown((d) => {
@@ -832,6 +1019,7 @@ function renderHeadingTabs(
       d.onChange(async (v) => {
         const cur = settingsManager.getSettings();
         await settingsManager.updateMultiple({ headings: { ...cur.headings, [lv]: { ...cur.headings[lv], colorScheme: v as "default" | "accent" } } });
+        onPreviewUpdate?.();
       });
     });
   }
@@ -858,11 +1046,16 @@ export class ZENdianSettingTab extends PluginSettingTab {
   private zendianPlugin: ZENdianPlugin;
   private settingsManager: SettingsManager;
   private moduleManager: ModuleManager;
-  private activeTabId = "zendian-about";
+  private activeTabId = "settings-home";
+  private appearanceSubTab: AppearanceSubTab = "body";
   private navItems = new Map<string, HTMLElement>();
+  private wrapperEl: HTMLElement | null = null;
   private contentEl: HTMLElement | null = null;
+  private searchInputEl: HTMLInputElement | null = null;
+  private previewEls = new Set<HTMLElement>();
   private searchQuery = "";
   private categoryFoldersPending = new Set<string>();
+  private claudianProbe: ClaudianProbeResult | null = null;
 
   constructor(app: App, plugin: ZENdianPlugin, settingsManager: SettingsManager, moduleManager: ModuleManager) {
     super(app, plugin);
@@ -878,18 +1071,63 @@ export class ZENdianSettingTab extends PluginSettingTab {
   displayIn(containerEl: HTMLElement): void {
     containerEl.empty();
     this.navItems.clear();
+    this.previewEls.clear();
 
-    const wrapper = containerEl.createDiv("zendian-settings-wrapper");
-    const toolbar = wrapper.createDiv("zendian-toolbar");
-    const identity = toolbar.createDiv("zendian-toolbar-identity");
-    identity.createEl("h2", { text: "ZENdian 设置" });
-    identity.createEl("p", { text: "配置主页、项目工作流、任务系统与写作界面。" });
-    const actions = toolbar.createDiv("zendian-toolbar-actions");
-    const search = actions.createEl("input", { cls: "zendian-search", type: "search", placeholder: "搜索设置…" });
+    const wrapper = containerEl.createDiv("zendian-settings-wrapper zd-settings-layout");
+    this.wrapperEl = wrapper;
+
+    const shell = wrapper.createDiv("zendian-settings-shell zd-settings-shell");
+
+    // ── Left Sidebar Rail (collapses to top header + pill nav when narrow) ──
+    const rail = shell.createEl("aside", { cls: "zd-settings-rail" });
+
+    const brand = rail.createDiv("zd-settings-brand");
+    const brandIcon = brand.createSpan("zd-settings-brand-mark");
+    brandIcon.setAttribute("aria-hidden", "true");
+    brand.createSpan({ cls: "zd-settings-brand-name", text: "ZENdian" });
+    const version = this.zendianPlugin.manifest.version ?? "";
+    if (version) {
+      brand.createSpan({ cls: "zd-settings-brand-ver", text: `V${version}` });
+    }
+
+    // Single search box across the entire settings view (mockup 18 review resolution)
+    const searchWrap = rail.createDiv("zd-settings-search-box");
+    const searchIcon = searchWrap.createSpan("zd-settings-search-icon");
+    searchIcon.setAttribute("aria-hidden", "true");
+    appendSafeIcon(searchIcon, "search");
+    const search = searchWrap.createEl("input", {
+      cls: "zendian-search zd-settings-search",
+      type: "search",
+      placeholder: "搜索设置…",
+    });
     search.setAttribute("aria-label", "搜索设置");
     search.value = this.searchQuery;
-    search.addEventListener("input", () => { this.searchQuery = search.value; this.renderSearch(search.value); });
-    const resetAll = actions.createEl("button", { cls: "zendian-reset-all", text: "全部恢复默认" });
+    search.addEventListener("input", () => {
+      this.searchQuery = search.value;
+      this.syncNavState();
+      this.renderSearch(search.value);
+    });
+    this.searchInputEl = search;
+
+    const nav = rail.createEl("nav", { cls: "zendian-nav zd-settings-nav" });
+    nav.setAttribute("aria-label", "设置分类");
+    for (const tab of MENU_CONFIG) {
+      const item = nav.createEl("button", { cls: "zendian-nav-item zd-settings-nav-item", attr: { type: "button" } });
+      const iconWrap = item.createSpan("zd-settings-nav-icon");
+      iconWrap.setAttribute("aria-hidden", "true");
+      appendSafeIcon(iconWrap, tab.icon);
+      item.createEl("span", { cls: "zd-settings-nav-label", text: tab.name });
+      item.dataset.tabId = tab.id;
+      item.addEventListener("click", () => this.switchTab(tab.id));
+      this.navItems.set(tab.id, item);
+    }
+
+    const railFooter = rail.createDiv("zd-settings-rail-footer");
+    const resetAll = railFooter.createEl("button", {
+      cls: "zendian-reset-all zd-settings-reset-all",
+      text: "全部恢复默认",
+      attr: { type: "button" },
+    });
     resetAll.addEventListener("click", async () => {
       if (!await confirmAction(this.app, {
         title: "恢复全部设置",
@@ -901,24 +1139,20 @@ export class ZENdianSettingTab extends PluginSettingTab {
       this.refreshContent();
     });
 
-    const shell = wrapper.createDiv("zendian-settings-shell");
-
-    const nav = shell.createEl("nav", { cls: "zendian-nav" });
-    nav.setAttribute("aria-label", "设置分类");
-    for (const tab of MENU_CONFIG) {
-      const item = nav.createEl("button", { cls: "zendian-nav-item" });
-      const icon = getIcon(tab.icon);
-      if (icon) item.appendChild(icon);
-      item.createEl("span", { text: tab.name });
-      item.dataset.tabId = tab.id;
-      if (tab.id === this.activeTabId) item.classList.add("active");
-      item.setAttribute("aria-current", tab.id === this.activeTabId ? "page" : "false");
-      item.addEventListener("click", () => this.switchTab(tab.id));
-      this.navItems.set(tab.id, item);
-    }
-
-    this.contentEl = shell.createDiv("zendian-content");
+    // ── Main Content Surface ──
+    this.contentEl = shell.createEl("main", { cls: "zendian-content zd-settings-main" });
+    this.syncNavState();
     this.refreshContent();
+  }
+
+  private syncNavState(): void {
+    const searching = Boolean(this.searchQuery.trim());
+    for (const [id, item] of this.navItems) {
+      const isActive = !searching && id === this.activeTabId;
+      item.classList.toggle("active", isActive);
+      item.classList.toggle("is-active", isActive);
+      item.setAttribute("aria-current", isActive ? "page" : "false");
+    }
   }
 
   private refreshContent(): void {
@@ -928,43 +1162,544 @@ export class ZENdianSettingTab extends PluginSettingTab {
     for (let element: HTMLElement | null = content; element; element = element.parentElement) {
       scrolls.push({ element, top: element.scrollTop, left: element.scrollLeft });
     }
+    this.previewEls.clear();
     if (this.searchQuery.trim()) this.renderSearch(this.searchQuery);
     else this.renderActiveTab();
-    for (const { element, top, left } of scrolls) { element.scrollTop = top; element.scrollLeft = left; }
+    for (const { element, top, left } of scrolls) {
+      element.scrollTop = top;
+      element.scrollLeft = left;
+    }
   }
 
-  private switchTab(tabId: string): void {
-    if (tabId === this.activeTabId) return;
+  private switchTab(tabId: string, subTab?: AppearanceSubTab): void {
+    if (subTab) this.appearanceSubTab = subTab;
+    const wasSearching = Boolean(this.searchQuery.trim());
+    if (tabId === this.activeTabId && !wasSearching && !subTab) return;
     this.activeTabId = tabId;
     this.searchQuery = "";
-    const search = this.contentEl?.closest(".zendian-settings-wrapper")?.querySelector<HTMLInputElement>(".zendian-search");
-    if (search) search.value = "";
-    for (const [id, item] of this.navItems) {
-      item.classList.toggle("active", id === tabId);
-      item.setAttribute("aria-current", id === tabId ? "page" : "false");
-    }
+    if (this.searchInputEl) this.searchInputEl.value = "";
+    this.syncNavState();
+    this.previewEls.clear();
     this.renderActiveTab();
+    if (this.contentEl) this.contentEl.scrollTop = 0;
+  }
+
+  private renderPageHeader(containerEl: HTMLElement, title: string, subtitle?: string, actionBuilder?: (actionsEl: HTMLElement) => void): HTMLElement {
+    const header = containerEl.createDiv("zd-settings-page-header");
+    const copy = header.createDiv("zd-settings-page-copy");
+    copy.createEl("h1", { text: title, cls: "zendian-page-title zd-settings-page-title" });
+    if (subtitle) {
+      copy.createEl("p", { text: subtitle, cls: "zd-settings-page-sub" });
+    }
+    if (actionBuilder) {
+      const actions = header.createDiv("zd-settings-page-actions");
+      actionBuilder(actions);
+    }
+    return header;
   }
 
   private renderActiveTab(): void {
     if (!this.contentEl) return;
     this.contentEl.empty();
     const tab = MENU_CONFIG.find((item) => item.id === this.activeTabId) ?? MENU_CONFIG[0];
-    if (tab.isAbout) this.renderAboutPage(this.contentEl);
+    if (tab.isHome) this.renderSettingsHome(this.contentEl, tab);
+    else if (tab.isAppearance) this.renderAppearancePage(this.contentEl, tab);
+    else if (tab.isExport) this.renderExportPage(this.contentEl, tab);
+    else if (tab.isAi) this.renderAiPage(this.contentEl, tab);
+    else if (tab.isAbout) this.renderAboutPage(this.contentEl);
     else this.renderTabContent(this.contentEl, tab);
+  }
+
+  private renderSettingsHome(containerEl: HTMLElement, tab: TabDef): void {
+    this.renderPageHeader(containerEl, "设置中心", tab.subtitle);
+
+    // Common settings card — reuses exact SettingDef objects (single source of truth)
+    const commonCard = containerEl.createDiv("zendian-section-card zd-settings-card");
+    const commonHead = commonCard.createDiv("zendian-section-heading zd-settings-card-head");
+    const titleWrap = commonHead.createDiv();
+    titleWrap.createEl("h3", { text: "常用设置" });
+    titleWrap.createEl("span", { cls: "zendian-section-context", text: "直接同步到对应模块，一项设置只有一个值" });
+    const commonBody = commonCard.createDiv("zendian-section-content zd-settings-card-body");
+    for (const id of QUICK_SETTING_IDS) {
+      const def = SETTING_BY_ID.get(id);
+      if (def) this.renderSetting(commonBody, def);
+    }
+
+    // Quick entry cards (mockup 18 bottom row)
+    const entryGrid = containerEl.createDiv("zd-settings-entry-grid");
+    for (const entry of QUICK_ENTRIES) {
+      const card = entryGrid.createEl("button", {
+        cls: "zd-settings-entry-card",
+        attr: { type: "button" },
+      });
+      const iconBox = card.createSpan("zd-settings-entry-icon");
+      iconBox.setAttribute("aria-hidden", "true");
+      appendSafeIcon(iconBox, entry.icon);
+      const copy = card.createDiv("zd-settings-entry-copy");
+      copy.createDiv({ cls: "zd-settings-entry-title", text: entry.title });
+      copy.createDiv({ cls: "zd-settings-entry-desc", text: entry.desc });
+      const arrow = card.createSpan("zd-settings-entry-arrow");
+      arrow.setAttribute("aria-hidden", "true");
+      appendSafeIcon(arrow, "chevron-right");
+      card.addEventListener("click", () => this.switchTab(entry.tabId, entry.subTab));
+    }
+  }
+
+  private renderAppearancePage(containerEl: HTMLElement, tab: TabDef): void {
+    const activeGroup = APPEARANCE_SUBTABS.find((item) => item.id === this.appearanceSubTab) ?? APPEARANCE_SUBTABS[0];
+
+    this.renderPageHeader(containerEl, tab.name, tab.subtitle, (actionsEl) => {
+      const resetBtn = actionsEl.createEl("button", {
+        cls: "zd-settings-ghost-btn",
+        attr: { type: "button" },
+      });
+      const resetIcon = resetBtn.createSpan("zd-settings-btn-icon");
+      resetIcon.setAttribute("aria-hidden", "true");
+      appendSafeIcon(resetIcon, "rotate-ccw");
+      resetBtn.createSpan({ text: `恢复「${activeGroup.label}」默认` });
+      resetBtn.addEventListener("click", async () => {
+        if (activeGroup.id === "headings") {
+          await this.settingsManager.updateMultiple({ headings: structuredClone(DEFAULT_SETTINGS.headings) });
+        } else {
+          for (const secId of activeGroup.sectionIds) {
+            const sec = SECTION_BY_ID.get(secId);
+            if (!sec?.settings) continue;
+            for (const def of sec.settings) {
+              const current = this.settingsManager.getSettings();
+              await this.settingsManager.updateMultiple(def.set(current, def.get(DEFAULT_SETTINGS) as never));
+            }
+          }
+        }
+        new Notice(`「${activeGroup.label}」排版设置已恢复默认`);
+        this.refreshContent();
+      });
+    });
+
+    // Sub-tab segmented bar (mockup 19)
+    const subNav = containerEl.createDiv({ cls: "zd-settings-subtabs", attr: { role: "tablist", "aria-label": "外观与排版分类" } });
+    for (const group of APPEARANCE_SUBTABS) {
+      const btn = subNav.createEl("button", {
+        cls: `zd-settings-subtab${group.id === activeGroup.id ? " is-active" : ""}`,
+        attr: { type: "button", role: "tab", "aria-selected": String(group.id === activeGroup.id) },
+      });
+      const iconWrap = btn.createSpan("zd-settings-subtab-icon");
+      iconWrap.setAttribute("aria-hidden", "true");
+      appendSafeIcon(iconWrap, group.icon);
+      btn.createSpan({ text: group.label });
+      btn.addEventListener("click", () => {
+        if (group.id === this.appearanceSubTab) return;
+        this.appearanceSubTab = group.id;
+        this.previewEls.clear();
+        this.renderActiveTab();
+      });
+    }
+
+    // Two-column split: controls on left, collapsible live preview on right
+    const split = containerEl.createDiv("zd-settings-split");
+    const controlsCol = split.createDiv("zd-settings-split-controls");
+
+    if (activeGroup.id === "body") {
+      const inheritCard = controlsCol.createDiv("zd-settings-note-card");
+      inheritCard.createDiv({ cls: "zd-settings-note-title", text: "字体与字号默认继承" });
+      inheritCard.createDiv({
+        cls: "zd-settings-note-desc",
+        text: "正文基础字体与字号跟随 Obsidian 外观设置，避免与主题冲突；下方参数用于微调版心宽度、行高、字距、段落间距与网格背景。",
+      });
+    }
+
+    for (const secId of activeGroup.sectionIds) {
+      const sec = SECTION_BY_ID.get(secId);
+      if (sec) this.renderSection(controlsCol, sec);
+    }
+
+    // Right column: collapsible live preview (starts collapsed only on narrow host)
+    const hostWidth = this.wrapperEl?.clientWidth ?? 0;
+    const isNarrow = hostWidth > 0 && hostWidth < 820;
+    const previewDetails = split.createEl("details", { cls: "zd-settings-preview" });
+    if (!isNarrow) previewDetails.open = true;
+
+    const previewSummary = previewDetails.createEl("summary", { cls: "zd-settings-preview-summary" });
+    const summaryLeft = previewSummary.createSpan("zd-settings-preview-title");
+    const eyeWrap = summaryLeft.createSpan("zd-settings-preview-eye");
+    eyeWrap.setAttribute("aria-hidden", "true");
+    appendSafeIcon(eyeWrap, "eye");
+    summaryLeft.createSpan({ text: "实时预览" });
+    previewSummary.createSpan({ cls: "zd-settings-preview-hint", text: "窄屏可收起" });
+
+    const previewCard = previewDetails.createDiv("zd-settings-preview-body");
+    this.buildAppearancePreview(previewCard);
+    this.previewEls.add(previewCard);
+    this.applyPreviewVars(previewCard);
+  }
+
+  private buildAppearancePreview(containerEl: HTMLElement): void {
+    const canvas = containerEl.createDiv("zd-pv-canvas");
+    const doc = canvas.createDiv("zd-pv-doc");
+
+    doc.createDiv({ cls: "zd-pv-inline-title", text: "第九章 应力、裂缝和变形计算" });
+    doc.createEl("h2", { cls: "zd-pv-h2", text: "9.2 换算截面" });
+    doc.createEl("p", {
+      cls: "zd-pv-p",
+      text: "在钢筋混凝土构件受力分析中，常采用换算截面法将钢筋换算为等效混凝土面积，从而在统一材料体系下完成惯性矩与正应力验算。",
+    });
+
+    // Nested embed block explicitly verifies grid background does NOT double-render (mockups 19 & 23)
+    const embed = doc.createDiv("zd-pv-embed");
+    const embedHead = embed.createDiv("zd-pv-embed-head");
+    embedHead.createSpan({ cls: "zd-pv-embed-label", text: "嵌入笔记预览" });
+    embedHead.createSpan({ cls: "zd-pv-embed-meta", text: "仅外层绘制网格" });
+    embed.createEl("p", {
+      cls: "zd-pv-embed-text",
+      text: "换算面积 As′ = αE · As，其中 αE = Es / Ec。此处保留阅读内容并清除内层重复网格底纹。",
+    });
+
+    const callout = doc.createDiv("zd-pv-callout");
+    callout.createDiv({ cls: "zd-pv-callout-title", text: "知识点：换算截面" });
+    callout.createDiv({ cls: "zd-pv-callout-body", text: "与受压区混凝土组成均质截面后，按弹性力学公式求解应力与挠度。" });
+
+    const tableWrap = doc.createDiv("zd-pv-table-wrap");
+    const table = tableWrap.createEl("table", { cls: "zd-pv-table" });
+    const thead = table.createEl("thead");
+    const hr = thead.createEl("tr");
+    hr.createEl("th", { text: "材料" });
+    hr.createEl("th", { text: "弹性模量" });
+    hr.createEl("th", { text: "换算系数" });
+    const tbody = table.createEl("tbody");
+    const rows: Array<[string, string, string]> = [
+      ["混凝土 (C30)", "3.0 × 10⁴ MPa", "1.00"],
+      ["钢筋 (HRB400)", "2.0 × 10⁵ MPa", "6.67"],
+    ];
+    for (const [m, e, a] of rows) {
+      const tr = tbody.createEl("tr");
+      tr.createEl("td", { text: m });
+      tr.createEl("td", { text: e });
+      tr.createEl("td", { text: a });
+    }
+
+    const code = doc.createEl("pre", { cls: "zd-pv-code" });
+    code.createEl("code", { text: "const alphaE = Es / Ec;\nconst eqArea = alphaE * As;" });
+
+    const checklist = doc.createDiv("zd-pv-checklist");
+    const item1 = checklist.createDiv("zd-pv-check-item");
+    item1.createSpan({ cls: "zd-pv-checkbox is-checked" });
+    item1.createSpan({ text: "确定材料参数 Es 与 Ec" });
+    const item2 = checklist.createDiv("zd-pv-check-item");
+    item2.createSpan({ cls: "zd-pv-checkbox" });
+    item2.createSpan({ text: "对照 " });
+    item2.createEl("a", { cls: "zd-pv-link", text: "规范条文链接", attr: { href: "#preview", tabindex: "-1" } });
+
+    const metrics = containerEl.createDiv("zd-pv-metrics");
+    metrics.createSpan({ cls: "zd-pv-metrics-text", text: "" });
+  }
+
+  private renderExportPage(containerEl: HTMLElement, tab: TabDef): void {
+    this.renderPageHeader(containerEl, tab.name, tab.subtitle);
+
+    const appExt = this.app as App & { commands?: ObsidianCommandRegistry };
+    const hasNativePdf = Boolean(appExt.commands?.commands?.["workspace:export-pdf"] && appExt.commands?.executeCommandById);
+    const settings = this.settingsManager.getSettings();
+
+    const split = containerEl.createDiv("zd-settings-split");
+    const left = split.createDiv("zd-settings-split-controls");
+
+    // Capability separation card (mockup 20 review resolution)
+    const statusCard = left.createDiv("zendian-section-card zd-settings-card");
+    const statusHead = statusCard.createDiv("zendian-section-heading zd-settings-card-head");
+    statusHead.createEl("h3", { text: "导出能力说明" });
+    const statusBody = statusCard.createDiv("zendian-section-content zd-settings-card-body zd-settings-info-list");
+
+    const caps: Array<{ title: string; badge: string; tone: "ok" | "pending"; desc: string }> = [
+      {
+        title: "项目报告",
+        badge: "已支持",
+        tone: "ok",
+        desc: "在各项目控制台内导出 Markdown、JSON、CSV 报告，不改动源笔记。",
+      },
+      {
+        title: "项目迁移包",
+        badge: "已支持",
+        tone: "ok",
+        desc: "在项目控制台导出或导入项目包（.home 与项目文件）；仓库外大文件不随包迁移。",
+      },
+      {
+        title: "自定义排版 PDF",
+        badge: "独立验证中",
+        tone: "pending",
+        desc: "Obsidian 公开 API 暂未提供自定义排版 PDF 接口。需先完成中文字体、长表分页、公式与图片样张验证后开放。",
+      },
+    ];
+    for (const cap of caps) {
+      const row = statusBody.createDiv("zd-settings-info-row");
+      const top = row.createDiv("zd-settings-info-row-top");
+      top.createSpan({ cls: "zd-settings-info-title", text: cap.title });
+      top.createSpan({ cls: `zd-settings-badge is-${cap.tone}`, text: cap.badge });
+      row.createDiv({ cls: "zd-settings-info-desc", text: cap.desc });
+    }
+
+    // Current typography parameter summary (read-only from real settings)
+    const snapCard = left.createDiv("zendian-section-card zd-settings-card");
+    const snapHead = snapCard.createDiv("zendian-section-heading zd-settings-card-head");
+    snapHead.createEl("h3", { text: "当前排版参数引用" });
+    const snapBody = snapCard.createDiv("zendian-section-content zd-settings-card-body");
+    const kvList = snapBody.createDiv("zd-settings-kv-grid");
+    const kvs: Array<[string, string]> = [
+      ["阅读区宽度", `${settings.typography.fileLineWidth} px`],
+      ["正文行高", String(settings.typography.lineHeight)],
+      ["字间距", `${settings.typography.letterSpacing} px`],
+      ["H1 / H2 / H3", `${settings.headings.h1.size} / ${settings.headings.h2.size} / ${settings.headings.h3.size} em`],
+      ["表格行高", String(settings.typography.tableLineHeight)],
+      ["代码行高", String(settings.typography.codeLineHeight)],
+    ];
+    for (const [label, value] of kvs) {
+      const cell = kvList.createDiv("zd-settings-kv");
+      cell.createSpan({ cls: "zd-settings-kv-label", text: label });
+      cell.createSpan({ cls: "zd-settings-kv-value", text: value });
+    }
+
+    const actions = snapBody.createDiv("zd-settings-inline-actions");
+    const editBodyBtn = actions.createEl("button", { cls: "zd-settings-btn", text: "调整正文与标题", attr: { type: "button" } });
+    editBodyBtn.addEventListener("click", () => this.switchTab("appearance", "headings"));
+
+    const pdfBtn = actions.createEl("button", {
+      cls: `zd-settings-btn${hasNativePdf ? " is-primary" : ""}`,
+      text: hasNativePdf ? "打开 Obsidian 原生 PDF 导出" : "原生 PDF 导出命令不可用",
+      attr: { type: "button" },
+    });
+    if (hasNativePdf) {
+      pdfBtn.addEventListener("click", () => {
+        appExt.commands?.executeCommandById?.("workspace:export-pdf");
+      });
+    } else {
+      pdfBtn.disabled = true;
+      pdfBtn.title = "当前运行环境未检测到 workspace:export-pdf 命令";
+    }
+
+    // Right column: A4 proportion preview driven by live settings
+    const previewDetails = split.createEl("details", { cls: "zd-settings-preview" });
+    previewDetails.open = true;
+    const summary = previewDetails.createEl("summary", { cls: "zd-settings-preview-summary" });
+    summary.createSpan({ cls: "zd-settings-preview-title", text: "纸张比例预览" });
+    summary.createSpan({ cls: "zd-settings-preview-hint", text: "非最终 PDF 输出" });
+
+    const paperWrap = previewDetails.createDiv("zd-settings-preview-body zd-pv-paper-wrap");
+    const paper = paperWrap.createDiv("zd-pv-paper");
+    paper.createDiv({ cls: "zd-pv-paper-running", text: "ZENdian 排版参考样张" });
+    paper.createEl("h1", { cls: "zd-pv-h1", text: "第九章 应力与裂缝" });
+    paper.createEl("h2", { cls: "zd-pv-h2", text: "9.2 换算截面" });
+    paper.createEl("p", {
+      cls: "zd-pv-p",
+      text: "由于混凝土与钢筋弹性模量不同，在使用理论分析钢筋混凝土构件应力时，常将钢筋换算为等效混凝土面积。该预览仅反映当前编辑排版参数比例，实际 PDF 分页与字体请以导出结果为准。",
+    });
+    paper.createDiv({ cls: "zd-pv-paper-formula", text: "As′ = αE · As ,    αE = Es / Ec" });
+    paper.createDiv({ cls: "zd-pv-paper-foot", text: "1" });
+    this.previewEls.add(paperWrap);
+    this.applyPreviewVars(paperWrap);
+  }
+
+  private probeClaudian(): ClaudianProbeResult {
+    const appExt = this.app as App & { plugins?: ObsidianPluginRegistry };
+    const raw = appExt.plugins?.getPlugin?.("realclaudian") ?? appExt.plugins?.plugins?.realclaudian;
+    if (!raw || typeof raw !== "object") {
+      return {
+        status: "missing",
+        detail: "未在当前 Obsidian 实例中检测到已启用的 Claudian（realclaudian）插件。",
+      };
+    }
+    const handle = raw as ClaudianPluginHandle;
+    const pluginVersion = typeof handle.manifest?.version === "string" ? handle.manifest.version : undefined;
+    const apiVer = handle.api?.version;
+    if (apiVer === undefined || apiVer === null) {
+      return {
+        status: "no-api",
+        pluginVersion,
+        detail: "已检测到 Claudian 插件，但未暴露实验性 API。",
+      };
+    }
+    return {
+      status: "detected",
+      pluginVersion,
+      apiVersion: String(apiVer),
+      detail: "已检测到实验性插件 API（受 Claudian 自身 allowPluginAPIActions 授权门控）。ZENdian 当前版本尚未接入自动写入操作。",
+    };
+  }
+
+  private renderAiPage(containerEl: HTMLElement, tab: TabDef): void {
+    this.renderPageHeader(containerEl, tab.name, tab.subtitle);
+
+    if (!this.claudianProbe) this.claudianProbe = this.probeClaudian();
+    const probe = this.claudianProbe;
+
+    const split = containerEl.createDiv("zd-settings-split");
+    const left = split.createDiv("zd-settings-split-controls");
+
+    // Claudian runtime detection card (mockup 21)
+    const connCard = left.createDiv("zendian-section-card zd-settings-card");
+    const connHead = connCard.createDiv("zendian-section-heading zd-settings-card-head");
+    connHead.createEl("h3", { text: "Claudian 适配检测" });
+    const recheckBtn = connHead.createEl("button", { cls: "zd-settings-ghost-btn", attr: { type: "button" } });
+    const recheckIcon = recheckBtn.createSpan("zd-settings-btn-icon");
+    recheckIcon.setAttribute("aria-hidden", "true");
+    appendSafeIcon(recheckIcon, "refresh-cw");
+    recheckBtn.createSpan({ text: "检查连接" });
+    recheckBtn.addEventListener("click", () => {
+      this.claudianProbe = this.probeClaudian();
+      new Notice(
+        this.claudianProbe.status === "missing"
+          ? "未检测到已启用的 Claudian 插件"
+          : this.claudianProbe.status === "no-api"
+            ? "已检测到 Claudian，未暴露实验性 API"
+            : `已检测到 Claudian API v${this.claudianProbe.apiVersion}`,
+      );
+      this.renderActiveTab();
+    });
+
+    const connBody = connCard.createDiv("zendian-section-content zd-settings-card-body");
+    const statusLine = connBody.createDiv("zd-ai-status-row");
+    const badgeClass = probe.status === "detected" ? "is-ok" : probe.status === "no-api" ? "is-pending" : "is-off";
+    const badgeText = probe.status === "detected"
+      ? `检测到 API v${probe.apiVersion}`
+      : probe.status === "no-api"
+        ? "已安装 · 未暴露 API"
+        : "未连接";
+    statusLine.createSpan({ cls: `zd-settings-badge ${badgeClass}`, text: badgeText });
+    if (probe.pluginVersion) {
+      statusLine.createSpan({ cls: "zd-ai-version", text: `realclaudian ${probe.pluginVersion}` });
+    }
+    connBody.createEl("p", { cls: "zd-settings-info-desc", text: probe.detail });
+
+    // Read-only permission boundary card (NO fake dropdowns or persisted toggles)
+    const permCard = left.createDiv("zendian-section-card zd-settings-card");
+    const permHead = permCard.createDiv("zendian-section-heading zd-settings-card-head");
+    permHead.createEl("h3", { text: "当前权限边界" });
+    permHead.createEl("span", { cls: "zendian-section-context", text: "只读说明 · 暂未开放自动写操作" });
+    const permBody = permCard.createDiv("zendian-section-content zd-settings-card-body zd-settings-perm-list");
+    const perms: Array<{ label: string; badge: string; tone: "pending" | "off" | "danger" }> = [
+      { label: "读取项目资料", badge: "待接入后评估", tone: "pending" },
+      { label: "创建与修改任务", badge: "已禁用 · 请手动操作", tone: "off" },
+      { label: "维护 Markdown 标签", badge: "已禁用 · 请手动操作", tone: "off" },
+      { label: "删除文件", badge: "禁止", tone: "danger" },
+    ];
+    for (const perm of perms) {
+      const row = permBody.createDiv("zd-settings-perm-row");
+      row.createSpan({ cls: "zd-settings-perm-label", text: perm.label });
+      row.createSpan({ cls: `zd-settings-badge is-${perm.tone}`, text: perm.badge });
+    }
+
+    // Right column: readonly workflow preview (mockup 21)
+    const previewCard = split.createDiv("zd-settings-preview zd-ai-preview-card");
+    const previewHead = previewCard.createDiv("zd-settings-preview-summary");
+    previewHead.createSpan({ cls: "zd-settings-preview-title", text: "操作预览（流程示意）" });
+    previewHead.createSpan({ cls: "zd-settings-badge is-pending", text: "示例 · 不写入" });
+
+    const previewBody = previewCard.createDiv("zd-settings-preview-body");
+    const promptBox = previewBody.createDiv("zd-ai-sample-box");
+    promptBox.createDiv({ cls: "zd-ai-sample-label", text: "示例指令" });
+    promptBox.createDiv({ cls: "zd-ai-sample-text", text: "为「黄土高原研究」创建数据复核任务，12月28日截止。" });
+
+    const kv = previewBody.createDiv("zd-settings-kv-grid zd-ai-kv");
+    const fields: Array<[string, string]> = [
+      ["任务名称", "数据复核"],
+      ["所属项目", "黄土高原研究"],
+      ["截止日期", "2026年12月28日"],
+      ["写入位置", "项目主页.home"],
+    ];
+    for (const [k, v] of fields) {
+      const cell = kv.createDiv("zd-settings-kv");
+      cell.createSpan({ cls: "zd-settings-kv-label", text: k });
+      cell.createSpan({ cls: "zd-settings-kv-value", text: v });
+    }
+
+    previewBody.createEl("p", {
+      cls: "zd-settings-info-desc",
+      text: "权限仅约束经由 ZENdian 插件发起的调用，不影响外部工具。完成联调与受控验证前，执行按钮保持禁用。",
+    });
+    const execBtn = previewBody.createEl("button", {
+      cls: "zd-settings-btn zd-ai-exec-btn",
+      text: "确认创建（未接入，已禁用）",
+      attr: { type: "button" },
+    });
+    execBtn.disabled = true;
+  }
+
+  private syncPreviewElements(): void {
+    for (const el of this.previewEls) {
+      if (!el.isConnected) {
+        this.previewEls.delete(el);
+        continue;
+      }
+      this.applyPreviewVars(el);
+    }
+  }
+
+  private applyPreviewVars(el: HTMLElement): void {
+    const s = this.settingsManager.getSettings();
+    const isDark = document.body.classList.contains("theme-dark");
+
+    el.style.setProperty("--zd-pv-lh", String(s.typography.lineHeight));
+    el.style.setProperty("--zd-pv-ls", `${s.typography.letterSpacing}px`);
+    el.style.setProperty("--zd-pv-width", `${s.typography.fileLineWidth}px`);
+    el.style.setProperty("--zd-pv-p-spacing", s.typography.paragraphSpacing || "0.8em");
+    el.style.setProperty("--zd-pv-justify", s.typography.textAlignJustify ? "justify" : "left");
+    el.style.setProperty("--zd-pv-grid-size", s.editorEnhance.gridBackgroundSize || "36px");
+    el.style.setProperty("--zd-pv-code-lh", String(s.typography.codeLineHeight));
+    el.style.setProperty("--zd-pv-code-px", s.codeBlock.horizontalPadding || "14px");
+    el.style.setProperty("--zd-pv-table-lh", String(s.typography.tableLineHeight));
+    el.style.setProperty("--zd-pv-table-pad", s.listTable.tableCellPadding || "6px 10px");
+    el.style.setProperty("--zd-pv-callout-border-op", String(s.callout.borderOpacity));
+    el.style.setProperty("--zd-pv-checkbox-radius", s.listTable.checkboxRadius || "5px");
+    el.style.setProperty("--zd-pv-link-dec", s.link.decoration === "none" ? "none" : s.link.decoration === "dotted" ? "underline dotted" : "underline");
+    el.style.setProperty("--zd-pv-link-offset", s.link.decoration === "underline-offset" ? "3px" : "1px");
+    el.style.setProperty("--zd-pv-inline-size", s.headings.inlineTitle.size || "1.35em");
+    el.style.setProperty("--zd-pv-inline-weight", String(s.headings.inlineTitle.weight || 650));
+    el.style.setProperty("--zd-pv-h1-size", `${Math.min(1.85, Math.max(1.1, s.headings.h1.size))}em`);
+    el.style.setProperty("--zd-pv-h1-weight", String(s.headings.h1.weight));
+    el.style.setProperty("--zd-pv-h1-align", s.headings.h1.alignment);
+    el.style.setProperty("--zd-pv-h2-size", `${Math.min(1.55, Math.max(1.0, s.headings.h2.size))}em`);
+    el.style.setProperty("--zd-pv-h2-weight", String(s.headings.h2.weight));
+    el.style.setProperty("--zd-pv-h2-align", s.headings.h2.alignment);
+    el.style.setProperty("--zd-pv-h2-color", s.headings.h2.colorScheme === "accent" ? "var(--zd-primary)" : "var(--zd-ui-text)");
+
+    const codeBg = isDark ? s.codeBlock.backgroundDark : s.codeBlock.backgroundLight;
+    if (s.codeBlock.theme === "customize" && codeBg) el.style.setProperty("--zd-pv-code-bg", codeBg);
+    else if (s.codeBlock.theme === "dracula") el.style.setProperty("--zd-pv-code-bg", "#282a36");
+    else if (s.codeBlock.theme === "one-dark") el.style.setProperty("--zd-pv-code-bg", "#21252b");
+    else if (s.codeBlock.theme === "solarized-dark") el.style.setProperty("--zd-pv-code-bg", "#002b36");
+    else if (s.codeBlock.theme === "solarized-light") el.style.setProperty("--zd-pv-code-bg", "#fdf6e3");
+    else el.style.removeProperty("--zd-pv-code-bg");
+
+    const codeFg = ["dracula", "one-dark", "solarized-dark"].includes(s.codeBlock.theme) ? "#e6edf3" : "";
+    if (codeFg) el.style.setProperty("--zd-pv-code-fg", codeFg);
+    else el.style.removeProperty("--zd-pv-code-fg");
+
+    const thBg = isDark ? s.listTable.tableHeaderBgDark : s.listTable.tableHeaderBgLight;
+    if (thBg) el.style.setProperty("--zd-pv-th-bg", thBg);
+    else el.style.removeProperty("--zd-pv-th-bg");
+
+    el.classList.toggle("is-grid-on", s.editorEnhance.gridBackground);
+    el.classList.toggle("is-h2-capsule", s.headings.h2.style === "capsule");
+    el.classList.toggle("is-inline-divider-off", s.headings.inlineTitle.dividerRemove);
+    el.classList.toggle("is-colorful-check", s.checkbox.colorful);
+
+    const metrics = el.querySelector<HTMLElement>(".zd-pv-metrics-text");
+    if (metrics) {
+      const gridText = s.editorEnhance.gridBackground ? `网格 开 (${s.editorEnhance.gridBackgroundSize})` : "网格 关";
+      metrics.textContent = `版心 ${s.typography.fileLineWidth}px · 行高 ${s.typography.lineHeight} · 字距 ${s.typography.letterSpacing}px · ${gridText}`;
+    }
   }
 
   private renderSearch(query: string): void {
     if (!this.contentEl) return;
     const normalized = query.trim().toLocaleLowerCase();
     if (!normalized) {
+      this.previewEls.clear();
       this.renderActiveTab();
       return;
     }
     this.contentEl.empty();
-    this.contentEl.createEl("h2", { text: `搜索“${query.trim()}”`, cls: "zendian-page-title" });
+    this.previewEls.clear();
+    this.renderPageHeader(this.contentEl, `搜索“${query.trim()}”`, "在全部设置分组中实时匹配名称、说明与标识。");
     let matches = 0;
-    for (const tab of MENU_CONFIG.filter((item) => !item.isAbout)) {
+    for (const tab of MENU_CONFIG.filter((item) => item.sections.length > 0)) {
       for (const section of tab.sections) {
         const defs = (section.settings ?? []).filter((def) =>
           [def.titleZh, def.descZh, def.id, ...(def.keywords ?? [])].filter(Boolean).join(" ").toLocaleLowerCase().includes(normalized),
@@ -1044,21 +1779,39 @@ export class ZENdianSettingTab extends PluginSettingTab {
   }
 
   private renderTabContent(containerEl: HTMLElement, tab: TabDef): void {
-    containerEl.createEl("h2", { text: tab.name, cls: "zendian-page-title" });
+    this.renderPageHeader(containerEl, tab.name, tab.subtitle);
+    const homepageEnabled = this.settingsManager.getSettings().homepage.enabled;
     for (const section of tab.sections) {
-      if (tab.id === "homepage" && section.id !== "homepage-basic" && !this.settingsManager.getSettings().homepage.enabled) continue;
+      if (
+        tab.id === "projects"
+        && (section.id === "homepage-inspiration-notes"
+          || section.id === "homepage-modules"
+          || section.id === "homepage-project-categories"
+          || section.id === "homepage-project-subfolders")
+        && !homepageEnabled
+      ) {
+        continue;
+      }
       this.renderSection(containerEl, section);
+    }
+    if (tab.id === "devices") {
+      const tipCard = containerEl.createDiv("zd-settings-note-card");
+      tipCard.createDiv({ cls: "zd-settings-note-title", text: "自适应布局说明" });
+      tipCard.createDiv({
+        cls: "zd-settings-note-desc",
+        text: "设置页与主要工作区会按内容区可用宽度（1000 / 760 / 550 / 390 / 320 px）自动切换单栏/双栏与可收起预览，不按设备名称硬切。",
+      });
     }
   }
 
   private renderSection(containerEl: HTMLElement, section: SectionDef, defs = section.settings, context?: string): void {
-    const card = containerEl.createDiv("zendian-section-card");
-    const heading = card.createDiv("zendian-section-heading");
+    const card = containerEl.createDiv("zendian-section-card zd-settings-card");
+    const heading = card.createDiv("zendian-section-heading zd-settings-card-head");
     const titleWrap = heading.createDiv();
     titleWrap.createEl("h3", { text: section.titleZh });
     if (context) titleWrap.createEl("span", { text: context, cls: "zendian-section-context" });
     if (defs?.length && !section.hideGroupReset) {
-      const reset = heading.createEl("button", { cls: "zendian-card-reset", text: "恢复本组" });
+      const reset = heading.createEl("button", { cls: "zendian-card-reset", text: "恢复本组", attr: { type: "button" } });
       reset.addEventListener("click", async () => {
         for (const def of defs) {
           const current = this.settingsManager.getSettings();
@@ -1068,13 +1821,17 @@ export class ZENdianSettingTab extends PluginSettingTab {
         this.refreshContent();
       });
     }
-    const sectionContent = card.createDiv("zendian-section-content");
-    if (section.headingTabs) renderHeadingTabs(sectionContent, this.settingsManager);
+    const sectionContent = card.createDiv("zendian-section-content zd-settings-card-body");
+    if (section.headingTabs) renderHeadingTabs(sectionContent, this.settingsManager, () => this.syncPreviewElements());
     else if (section.iconSystem) this.renderIconSystem(sectionContent);
     else if (section.projectCategories) this.renderProjectCategories(sectionContent);
     else if (section.projectSubfolders) this.renderProjectSubfolders(sectionContent);
     else if (section.comingSoon) sectionContent.createDiv("zendian-coming-soon").setText("敬请期待");
     else {
+      if (section.id === "focus-mode") {
+        const twNote = sectionContent.createDiv("zd-settings-inline-note");
+        twNote.setText("说明：打字机滚动仅在源码模式下生效，手动滚动或切换到实时预览时会暂时暂停。");
+      }
       if (section.gitEnvCheck) this.renderGitEnvCheck(sectionContent);
       const settings = this.settingsManager.getSettings();
       const visibleDefs = (defs ?? []).filter((def) => !def.visible || def.visible(settings));
@@ -1824,6 +2581,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
     const update = async (value: boolean | string | number, refresh = false) => {
       const current = this.settingsManager.getSettings();
       await this.settingsManager.updateMultiple((def.set as (s: PluginSettings, value: never) => Partial<PluginSettings>)(current, value as never));
+      this.syncPreviewElements();
       if (refresh) this.refreshContent();
     };
 
@@ -1943,19 +2701,28 @@ export class ZENdianSettingTab extends PluginSettingTab {
     new Setting(toggleSection).setName("启用全局文件图标").setDesc("为文件树启用数据驱动的动态图标系统，替代默认的静态图标").addToggle((t) => {
       const s = sm.getSettings();
       t.setValue(s.iconSystem.enabled);
-      t.onChange(async (v) => await sm.updateMultiple({ iconSystem: { ...s.iconSystem, enabled: v } }));
+      t.onChange(async (v) => {
+        const cur = sm.getSettings();
+        await sm.updateMultiple({ iconSystem: { ...cur.iconSystem, enabled: v } });
+      });
     });
 
     new Setting(toggleSection).setName("启用独立自定义图标").setDesc("允许通过右键菜单为单独文件指定自定义图标").addToggle((t) => {
       const s = sm.getSettings();
       t.setValue(s.iconSystem.customEnabled);
-      t.onChange(async (v) => await sm.updateMultiple({ iconSystem: { ...s.iconSystem, customEnabled: v } }));
+      t.onChange(async (v) => {
+        const cur = sm.getSettings();
+        await sm.updateMultiple({ iconSystem: { ...cur.iconSystem, customEnabled: v } });
+      });
     });
 
     new Setting(toggleSection).setName("启用标签页图标").setDesc("在工作区的标签页标题前显示对应的文件图标").addToggle((t) => {
       const s = sm.getSettings();
       t.setValue(s.iconSystem.tabIconsEnabled);
-      t.onChange(async (v) => await sm.updateMultiple({ iconSystem: { ...s.iconSystem, tabIconsEnabled: v } }));
+      t.onChange(async (v) => {
+        const cur = sm.getSettings();
+        await sm.updateMultiple({ iconSystem: { ...cur.iconSystem, tabIconsEnabled: v } });
+      });
     });
 
     // ── 已安装图库 ──

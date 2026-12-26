@@ -1,5 +1,5 @@
 /* ============================================================
-   ZENdian 5.0「山隐」— 七日甘特图纯展示组件
+   ZENdian 5.0「山隐」— 七日甘特图 & 项目时间线甘特组件
    ============================================================ */
 
 .zd-week-plan {
@@ -11,11 +11,13 @@
   --zd-wp-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
   --zd-wp-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
   --zd-wp-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
-  --zd-wp-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
+  --zd-wp-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #5f6f66)));
+  --zd-wp-danger: var(--zd-error, #b91c1c);
+  --zd-wp-danger-bg: color-mix(in srgb, var(--zd-wp-danger) 12%, transparent);
   --zd-wp-today-bg: color-mix(in srgb, var(--zd-wp-accent) 9%, transparent);
-  --zd-wp-today-line: color-mix(in srgb, var(--zd-wp-accent) 45%, transparent);
-  --zd-wp-slot-idle: color-mix(in srgb, var(--zd-wp-text) 7%, transparent);
-  --zd-wp-label-col: minmax(148px, 1.35fr);
+  --zd-wp-today-line: color-mix(in srgb, var(--zd-wp-accent) 48%, transparent);
+  --zd-wp-slot-idle: color-mix(in srgb, var(--zd-wp-text) 8%, transparent);
+  --zd-wp-label-col: minmax(156px, 1.35fr);
   --zd-wp-days: 7;
 
   container-type: inline-size;
@@ -37,52 +39,27 @@
 }
 
 /* ── 分组山隐色板 ── */
-.zd-week-plan__group[data-tone="0"] {
-  --zd-wp-group-color: #5b9a78;
-}
-
-.zd-week-plan__group[data-tone="1"] {
-  --zd-wp-group-color: #6596bd;
-}
-
-.zd-week-plan__group[data-tone="2"] {
-  --zd-wp-group-color: #d99b52;
-}
-
-.zd-week-plan__group[data-tone="3"] {
-  --zd-wp-group-color: #968392;
-}
-
-.zd-week-plan__group[data-tone="4"] {
-  --zd-wp-group-color: #5f9ea0;
-}
+.zd-week-plan__group[data-tone="0"] { --zd-wp-group-color: #5b9a78; }
+.zd-week-plan__group[data-tone="1"] { --zd-wp-group-color: #6596bd; }
+.zd-week-plan__group[data-tone="2"] { --zd-wp-group-color: #d99b52; }
+.zd-week-plan__group[data-tone="3"] { --zd-wp-group-color: #968392; }
+.zd-week-plan__group[data-tone="4"] { --zd-wp-group-color: #5f9ea0; }
 
 .theme-dark .zd-week-plan {
   --zd-wp-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
-  --zd-wp-today-bg: color-mix(in srgb, var(--zd-wp-accent) 14%, transparent);
-  --zd-wp-today-line: color-mix(in srgb, var(--zd-wp-accent) 55%, transparent);
-  --zd-wp-slot-idle: color-mix(in srgb, var(--zd-wp-text) 10%, transparent);
+  --zd-wp-text-faint: var(--zd-ui-text-faint, var(--text-faint, #9aa59e));
+  --zd-wp-danger: #fca5a5;
+  --zd-wp-danger-bg: rgba(248, 113, 113, 0.2);
+  --zd-wp-today-bg: color-mix(in srgb, var(--zd-wp-accent) 15%, transparent);
+  --zd-wp-today-line: color-mix(in srgb, var(--zd-wp-accent) 58%, transparent);
+  --zd-wp-slot-idle: color-mix(in srgb, var(--zd-wp-text) 11%, transparent);
 }
 
-.theme-dark .zd-week-plan__group[data-tone="0"] {
-  --zd-wp-group-color: #6bb08b;
-}
-
-.theme-dark .zd-week-plan__group[data-tone="1"] {
-  --zd-wp-group-color: #77aad2;
-}
-
-.theme-dark .zd-week-plan__group[data-tone="2"] {
-  --zd-wp-group-color: #e3aa66;
-}
-
-.theme-dark .zd-week-plan__group[data-tone="3"] {
-  --zd-wp-group-color: #ab98a7;
-}
-
-.theme-dark .zd-week-plan__group[data-tone="4"] {
-  --zd-wp-group-color: #70b2b4;
-}
+.theme-dark .zd-week-plan__group[data-tone="0"] { --zd-wp-group-color: #6bb08b; }
+.theme-dark .zd-week-plan__group[data-tone="1"] { --zd-wp-group-color: #77aad2; }
+.theme-dark .zd-week-plan__group[data-tone="2"] { --zd-wp-group-color: #e3aa66; }
+.theme-dark .zd-week-plan__group[data-tone="3"] { --zd-wp-group-color: #ab98a7; }
+.theme-dark .zd-week-plan__group[data-tone="4"] { --zd-wp-group-color: #70b2b4; }
 
 /* ── 顶部栏 ── */
 .zd-week-plan__header {
@@ -106,8 +83,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--zd-radius-md, 8px);
   background: color-mix(in srgb, var(--zd-wp-accent) 12%, transparent);
   color: var(--zd-wp-accent);
@@ -120,6 +97,7 @@
   font-weight: var(--zd-font-semibold, 600);
   line-height: var(--zd-leading-snug, 1.375);
   color: var(--zd-wp-text);
+  white-space: nowrap;
 }
 
 .zd-week-plan__unscheduled {
@@ -130,17 +108,42 @@
   border: 1px solid color-mix(in srgb, var(--zd-wp-accent) 22%, var(--zd-wp-border));
   background: color-mix(in srgb, var(--zd-wp-accent) 9%, transparent);
   color: var(--zd-wp-text-muted);
+  font-family: inherit;
   font-size: var(--zd-text-xs, 11px);
   font-weight: var(--zd-font-medium, 500);
   line-height: 1.4;
   white-space: nowrap;
 }
 
+.zd-week-plan__unscheduled--btn {
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.zd-week-plan__unscheduled--btn:hover {
+  border-color: color-mix(in srgb, var(--zd-wp-accent) 45%, var(--zd-wp-border-strong));
+  color: var(--zd-wp-accent);
+}
+
 .zd-week-plan__controls {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--zd-space-2, 8px);
+  gap: 6px 8px;
   margin-left: auto;
+}
+
+.zd-week-plan__filter {
+  min-width: 118px;
+  max-width: 180px;
+}
+
+.zd-week-plan__filter .zd-select-menu__trigger {
+  min-height: 30px;
+  height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--zd-radius-md, 8px);
+  font-size: var(--zd-text-xs, 12px);
 }
 
 .zd-week-plan__today-btn,
@@ -157,12 +160,12 @@
 }
 
 .zd-week-plan__today-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--zd-radius-full, 9999px);
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--zd-radius-md, 8px);
   border-color: var(--zd-wp-border);
   background: var(--zd-wp-surface-alt);
-  font-size: var(--zd-text-xs, 11px);
+  font-size: var(--zd-text-xs, 12px);
   font-weight: var(--zd-font-medium, 500);
   white-space: nowrap;
 }
@@ -177,18 +180,18 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 28px;
+  height: 30px;
   padding: 0 4px;
   border: 1px solid var(--zd-wp-border);
-  border-radius: var(--zd-radius-full, 9999px);
+  border-radius: var(--zd-radius-md, 8px);
   background: var(--zd-wp-surface-alt);
 }
 
 .zd-week-plan__nav-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border-radius: var(--zd-radius-full, 9999px);
+  border-radius: 6px;
   color: var(--zd-wp-text-muted);
 }
 
@@ -199,16 +202,14 @@
 
 .zd-week-plan__range {
   padding: 0 6px;
-  font-size: var(--zd-text-xs, 11px);
+  font-size: var(--zd-text-xs, 11.5px);
   font-weight: var(--zd-font-medium, 500);
   color: var(--zd-wp-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.zd-week-plan__today-btn:focus-visible,
-.zd-week-plan__nav-btn:focus-visible,
-.zd-week-plan__row:focus-visible {
+.zd-week-plan :is(button):focus-visible {
   outline: var(--zd-ui-focus-ring, 2px solid var(--zd-wp-accent));
   outline-offset: 2px;
 }
@@ -262,7 +263,7 @@
 }
 
 .zd-week-plan__day-date {
-  font-size: var(--zd-text-xs, 11px);
+  font-size: var(--zd-text-xs, 11.5px);
   font-weight: var(--zd-font-semibold, 600);
   color: var(--zd-wp-text);
   font-variant-numeric: tabular-nums;
@@ -274,20 +275,20 @@
 }
 
 .zd-week-plan__day-weekday {
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--zd-wp-text-faint);
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .zd-week-plan__day-today-tag {
-  margin-top: 1px;
-  padding: 0 5px;
+  margin-top: 2px;
+  padding: 0 6px;
   border-radius: var(--zd-radius-full, 9999px);
   background: color-mix(in srgb, var(--zd-wp-accent) 16%, transparent);
   color: var(--zd-wp-accent);
   font-size: 10px;
   font-weight: var(--zd-font-semibold, 600);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 /* ── 主体表格 ── */
@@ -300,9 +301,21 @@
 .zd-week-plan__group-header {
   display: flex;
   align-items: center;
-  padding: 6px 12px;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
   border-top: 1px solid var(--zd-wp-border);
   background: color-mix(in srgb, var(--zd-wp-group-color) 11%, var(--zd-wp-surface));
+  color: var(--zd-wp-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.zd-week-plan__group-header:hover {
+  background: color-mix(in srgb, var(--zd-wp-group-color) 16%, var(--zd-wp-surface));
 }
 
 .zd-week-plan__group:first-child .zd-week-plan__group-header {
@@ -310,11 +323,29 @@
 }
 
 .theme-dark .zd-week-plan__group-header {
-  background: color-mix(in srgb, var(--zd-wp-group-color) 16%, var(--zd-wp-surface));
+  background: color-mix(in srgb, var(--zd-wp-group-color) 17%, var(--zd-wp-surface));
+}
+
+.theme-dark .zd-week-plan__group-header:hover {
+  background: color-mix(in srgb, var(--zd-wp-group-color) 23%, var(--zd-wp-surface));
+}
+
+.zd-week-plan__group-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--zd-wp-text-muted);
+  flex-shrink: 0;
+  transition: transform 140ms ease;
+}
+
+.zd-week-plan__group[data-collapsed="true"] .zd-week-plan__group-chevron {
+  transform: rotate(-90deg);
 }
 
 .zd-week-plan__group-name {
-  font-size: var(--zd-text-sm, 12px);
+  min-width: 0;
+  font-size: var(--zd-text-sm, 12.5px);
   font-weight: var(--zd-font-semibold, 600);
   color: var(--zd-wp-text);
   overflow: hidden;
@@ -322,9 +353,22 @@
   white-space: nowrap;
 }
 
+.zd-week-plan__group-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: var(--zd-font-medium, 500);
+  color: var(--zd-wp-text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
 .zd-week-plan__rows {
   display: flex;
   flex-direction: column;
+}
+
+.zd-week-plan__rows[hidden] {
+  display: none;
 }
 
 /* ── 原生按钮行 ── */
@@ -333,6 +377,7 @@
   grid-template-columns: var(--zd-wp-label-col) minmax(0, 7fr);
   align-items: stretch;
   width: 100%;
+  min-height: 36px;
   padding: 0;
   border: none;
   border-top: 1px solid color-mix(in srgb, var(--zd-wp-border) 72%, transparent);
@@ -348,19 +393,24 @@
   background: var(--zd-wp-hover);
 }
 
+.zd-week-plan__row[data-completed="true"] .zd-week-plan__row-title {
+  text-decoration: line-through;
+  color: var(--zd-wp-text-faint);
+}
+
 .zd-week-plan__row-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-right: 1px solid var(--zd-wp-border);
 }
 
 .zd-week-plan__row-title {
   min-width: 0;
-  font-size: var(--zd-text-sm, 12px);
+  font-size: var(--zd-text-sm, 12.5px);
   font-weight: var(--zd-font-medium, 500);
   color: var(--zd-wp-text);
   overflow: hidden;
@@ -370,13 +420,30 @@
 
 .zd-week-plan__row-range {
   display: none;
+  align-items: center;
+  gap: 5px;
   flex-shrink: 0;
   font-size: var(--zd-text-xs, 11px);
   color: var(--zd-wp-text-faint);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-/* ── 七日轨道与条形/单点 ── */
+.zd-week-plan__row[data-overdue="true"] .zd-week-plan__row-range {
+  color: var(--zd-wp-danger);
+}
+
+.zd-week-plan__overdue-tag {
+  padding: 1px 5px;
+  border-radius: var(--zd-radius-full, 9999px);
+  background: var(--zd-wp-danger-bg);
+  color: var(--zd-wp-danger);
+  font-size: 10px;
+  font-weight: var(--zd-font-semibold, 600);
+  line-height: 1.35;
+}
+
+/* ── 七日轨道与条形/单点/延续标记 ── */
 .zd-week-plan__track {
   position: relative;
   display: grid;
@@ -416,11 +483,45 @@
   position: relative;
   z-index: 1;
   height: 10px;
-  margin: 0 5px;
+  margin: 0 6px;
   border-radius: var(--zd-radius-full, 9999px);
   background: var(--zd-wp-group-color);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--zd-wp-group-color) 30%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--zd-wp-group-color) 28%, transparent);
   transition: transform 140ms ease, filter 140ms ease;
+}
+
+.zd-week-plan__bar[data-continues-start="true"] {
+  margin-left: 0;
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
+}
+
+.zd-week-plan__bar[data-continues-end="true"] {
+  margin-right: 0;
+  border-top-right-radius: 2px;
+  border-bottom-right-radius: 2px;
+}
+
+.zd-week-plan__bar[data-start-only="true"] {
+  margin-right: 2px;
+  border-top-right-radius: 2px;
+  border-bottom-right-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--zd-wp-group-color) 0%,
+    var(--zd-wp-group-color) 72%,
+    color-mix(in srgb, var(--zd-wp-group-color) 28%, transparent) 100%
+  );
+  box-shadow: none;
+}
+
+.zd-week-plan__bar[data-overdue="true"] {
+  box-shadow: 0 0 0 1.5px var(--zd-wp-danger);
+}
+
+.zd-week-plan__bar[data-completed="true"] {
+  opacity: 0.45;
+  box-shadow: none;
 }
 
 .zd-week-plan__row:hover .zd-week-plan__bar {
@@ -439,11 +540,19 @@
   width: 11px;
   height: 11px;
   border: 2px solid var(--zd-wp-surface);
-  border-radius: 3px;
+  border-radius: 2.5px;
   background: var(--zd-wp-group-color);
   transform: rotate(45deg);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--zd-wp-group-color) 40%, transparent);
   transition: transform 140ms ease;
+}
+
+.zd-week-plan__point[data-overdue="true"] {
+  background: var(--zd-wp-danger);
+}
+
+.zd-week-plan__point[data-completed="true"] {
+  opacity: 0.45;
 }
 
 .theme-dark .zd-week-plan__point {
@@ -488,19 +597,167 @@
 
 .zd-week-plan__empty-hint {
   margin: 0;
-  font-size: var(--zd-text-xs, 11px);
+  font-size: var(--zd-text-xs, 11.5px);
   color: var(--zd-wp-text-faint);
 }
 
-/* ── 紧凑桌面横条（双栏开侧栏时仍保留甘特横条与今天虚线） ── */
+/* ── ProjectTimelineView（7 / 14 / 30 天缩放与里程碑轨） ── */
+.zd-tl-view__zoom {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--zd-wp-border);
+  border-radius: var(--zd-radius-md, 8px);
+  background: var(--zd-wp-surface-alt);
+  gap: 2px;
+}
+
+.zd-tl-view__zoom-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--zd-wp-text-muted);
+  font-family: inherit;
+  font-size: var(--zd-text-xs, 11.5px);
+  font-weight: var(--zd-font-medium, 500);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.zd-tl-view__zoom-btn[data-active="true"] {
+  background: var(--zd-wp-accent);
+  color: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+}
+
+.zd-tl-view__meta {
+  margin-bottom: 10px;
+  font-size: var(--zd-text-xs, 11.5px);
+  color: var(--zd-wp-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.zd-tl-view__scroller {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: var(--zd-radius-md, 8px);
+}
+
+.zd-tl-view__canvas {
+  min-width: 100%;
+}
+
+.zd-tl-view[data-zoom="14d"] .zd-tl-view__canvas {
+  min-width: 680px;
+}
+
+.zd-tl-view[data-zoom="30d"] .zd-tl-view__canvas {
+  min-width: 1060px;
+}
+
+.zd-tl-view__sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--zd-wp-surface);
+}
+
+.zd-tl-view__grid-head .zd-tl-view__sticky-col {
+  background: var(--zd-wp-surface-alt);
+}
+
+.zd-tl-view__group-header {
+  padding: 0;
+}
+
+.zd-tl-view__group-sticky {
+  position: sticky;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  max-width: 100%;
+}
+
+.zd-tl-view__milestone-row {
+  display: grid;
+  grid-template-columns: var(--zd-wp-label-col) minmax(0, 7fr);
+  align-items: stretch;
+  min-height: 30px;
+  border-left: 1px solid var(--zd-wp-border);
+  border-right: 1px solid var(--zd-wp-border);
+  border-top: 1px solid var(--zd-wp-border);
+  background: color-mix(in srgb, var(--zd-wp-accent) 4%, var(--zd-wp-surface));
+}
+
+.zd-tl-view__milestone-axis {
+  display: flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-right: 1px solid var(--zd-wp-border);
+  font-size: 11px;
+  font-weight: var(--zd-font-semibold, 600);
+  color: var(--zd-wp-accent);
+  background: color-mix(in srgb, var(--zd-wp-accent) 4%, var(--zd-wp-surface));
+}
+
+.zd-tl-view__milestone-track {
+  min-height: 30px;
+}
+
+.zd-tl-view__milestone-marker {
+  grid-row: 1;
+  justify-self: center;
+  position: relative;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--zd-wp-surface);
+  border-radius: 2px;
+  background: var(--zd-wp-accent);
+  transform: rotate(45deg);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--zd-wp-accent) 40%, transparent);
+}
+
+.zd-tl-view__milestone-marker[data-completed="true"] {
+  opacity: 0.5;
+}
+
+.zd-tl-view__milestone-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.zd-tl-view__milestone-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--zd-wp-accent) 26%, var(--zd-wp-border));
+  border-radius: var(--zd-radius-full, 9999px);
+  background: color-mix(in srgb, var(--zd-wp-accent) 8%, var(--zd-wp-surface));
+  color: var(--zd-wp-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zd-tl-view__milestone-chip[data-completed="true"] {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+/* ── 紧凑桌面/平板横条（双栏开侧栏时仍保留甘特横条与今天虚线） ── */
 @container (min-width: 481px) and (max-width: 720px) {
   .zd-week-plan {
-    --zd-wp-label-col: minmax(108px, 124px);
+    --zd-wp-label-col: minmax(116px, 136px);
     padding: 12px 14px;
   }
 
   .zd-week-plan__controls {
-    flex-wrap: nowrap;
     gap: 6px;
   }
 
@@ -524,7 +781,7 @@
   }
 }
 
-/* ── 窄容器（手机上下两行布局） ── */
+/* ── 窄容器（手机上下两行布局 + 吸顶七日表头 + 触控目标放大） ── */
 @container (max-width: 480px) {
   .zd-week-plan {
     padding: var(--zd-space-3, 12px);
@@ -536,14 +793,40 @@
     margin-left: 0;
   }
 
-  .zd-week-plan__grid-head {
+  .zd-week-plan__filter {
+    flex: 1 1 120px;
+    max-width: none;
+  }
+
+  .zd-week-plan__pager {
+    flex: 1 1 auto;
+    justify-content: space-between;
+    height: 36px;
+  }
+
+  .zd-week-plan__today-btn {
+    height: 36px;
+    padding: 0 12px;
+  }
+
+  .zd-week-plan__nav-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__grid-head {
+    position: sticky;
+    top: 0;
+    z-index: 4;
     grid-template-columns: minmax(0, 1fr);
     border-bottom: 1px solid var(--zd-wp-border);
     border-radius: var(--zd-radius-md, 8px);
     margin-bottom: var(--zd-space-2, 8px);
+    background: var(--zd-wp-surface-alt);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
   }
 
-  .zd-week-plan__axis-label {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__axis-label {
     display: none;
   }
 
@@ -555,17 +838,16 @@
     display: none;
   }
 
-  .zd-week-plan__body {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__body {
     display: flex;
     flex-direction: column;
     gap: var(--zd-space-2, 8px);
-    max-height: none;
     border: none;
     border-radius: 0;
     overflow: visible;
   }
 
-  .zd-week-plan__group {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__group {
     flex-shrink: 0;
     border: 1px solid var(--zd-wp-border);
     border-radius: var(--zd-radius-md, 8px);
@@ -573,63 +855,79 @@
     background: var(--zd-wp-surface);
   }
 
-  .zd-week-plan__group-header {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__group-header {
     border-top: none;
-    padding: 7px 12px;
+    min-height: 38px;
+    padding: 8px 12px;
   }
 
-  .zd-week-plan__row {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__row {
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    padding: 10px 12px;
+    gap: 8px;
+    padding: 11px 12px;
   }
 
-  .zd-week-plan__row-head {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__row-head {
     padding: 0;
     border-right: none;
   }
 
-  .zd-week-plan__row-title {
-    font-size: var(--zd-text-sm, 13px);
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__row-title {
+    font-size: var(--zd-text-sm, 13.5px);
   }
 
-  .zd-week-plan__row-range {
-    display: inline-block;
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__row-range {
+    display: inline-flex;
   }
 
-  .zd-week-plan__track {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__track {
     gap: 4px;
     height: 10px;
   }
 
-  .zd-week-plan__slot {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__slot {
     height: 8px;
     border-left: none;
     border-radius: var(--zd-radius-full, 9999px);
     background: var(--zd-wp-slot-idle);
   }
 
-  .zd-week-plan__slot[data-today="true"]::after {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__slot[data-today="true"]::after {
     display: none;
   }
 
-  .zd-week-plan__slot[data-active="true"] {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__slot[data-active="true"] {
     background: var(--zd-wp-group-color);
   }
 
-  .zd-week-plan__slot[data-point="true"] {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__slot[data-point="true"] {
     background: color-mix(in srgb, var(--zd-wp-group-color) 28%, transparent);
   }
 
-  .zd-week-plan__bar {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__bar {
     display: none;
   }
 
-  .zd-week-plan__point {
+  .zd-week-plan:not(.zd-tl-view[data-zoom="14d"]):not(.zd-tl-view[data-zoom="30d"]) .zd-week-plan__point {
     width: 10px;
     height: 10px;
     border-width: 1.5px;
+  }
+
+  .zd-tl-view__milestone-row {
+    grid-template-columns: minmax(76px, 92px) minmax(0, 7fr);
+  }
+
+  .zd-tl-view[data-zoom="7d"] .zd-tl-view__milestone-row {
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: var(--zd-radius-md, 8px);
+    margin-bottom: 8px;
+  }
+
+  .zd-tl-view[data-zoom="7d"] .zd-tl-view__milestone-axis {
+    border-right: none;
+    border-bottom: 1px solid var(--zd-wp-border);
   }
 
   .zd-week-plan__empty {
@@ -637,10 +935,27 @@
   }
 }
 
+@media (pointer: coarse) {
+  .zd-week-plan__nav-btn {
+    min-width: 34px;
+    min-height: 34px;
+  }
+
+  .zd-week-plan__today-btn,
+  .zd-tl-view__zoom-btn {
+    min-height: 34px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .zd-week-plan__today-btn,
   .zd-week-plan__nav-btn,
-  .zd-week-plan__row {
+  .zd-week-plan__group-header,
+  .zd-week-plan__group-chevron,
+  .zd-week-plan__row,
+  .zd-week-plan__bar,
+  .zd-week-plan__point,
+  .zd-week-plan__unscheduled--btn {
     transition: none;
   }
 }

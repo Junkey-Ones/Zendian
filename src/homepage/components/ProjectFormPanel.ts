@@ -21,12 +21,66 @@ export interface ProjectFormPanelModel {
   categories: readonly string[];
   readonlyPath?: string;
   previewTree?: readonly string[];
+  previewPath?: (name: string, parentPath: string) => { targetPath: string; conflict?: string };
   conflictNotice?: string;
   validationError?: string;
   saving?: boolean;
   onChange: (patch: Partial<ProjectFormDraft>) => void;
   onCancel: () => void;
   onSubmit: () => void;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createTreeNodeIcon(doc: Document, isFolder: boolean): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS(SVG_NS, "path");
+  path.setAttribute(
+    "d",
+    isFolder
+      ? "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+      : "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z",
+  );
+  svg.appendChild(path);
+  if (!isFolder) {
+    const fold = doc.createElementNS(SVG_NS, "path");
+    fold.setAttribute("d", "M14 2v6h6");
+    svg.appendChild(fold);
+  }
+  return svg;
+}
+
+function createLockIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.9");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const rect = doc.createElementNS(SVG_NS, "rect");
+  rect.setAttribute("x", "5");
+  rect.setAttribute("y", "11");
+  rect.setAttribute("width", "14");
+  rect.setAttribute("height", "10");
+  rect.setAttribute("rx", "2");
+  svg.appendChild(rect);
+  const shackle = doc.createElementNS(SVG_NS, "path");
+  shackle.setAttribute("d", "M8 11V7a4 4 0 0 1 8 0v4");
+  svg.appendChild(shackle);
+  return svg;
 }
 
 /**
@@ -61,11 +115,12 @@ export function renderProjectFormPanel(
   header.appendChild(closeBtn);
   root.appendChild(header);
 
-  if (model.conflictNotice) {
+  if (model.conflictNotice || model.previewPath) {
     const warn = doc.createElement("div");
     warn.className = "zd-proj-form__alert zd-proj-form__alert--warn";
     warn.setAttribute("role", "alert");
-    warn.textContent = model.conflictNotice;
+    warn.textContent = model.conflictNotice ?? "";
+    warn.hidden = !model.conflictNotice;
     root.appendChild(warn);
   }
 
@@ -82,15 +137,26 @@ export function renderProjectFormPanel(
 
   // 编辑模式：只读物理路径
   if (model.mode === "edit" && model.readonlyPath) {
+    const pathField = doc.createElement("div");
+    pathField.className = "zd-proj-form__field";
+
+    const pathLbl = doc.createElement("span");
+    pathLbl.className = "zd-proj-form__label zd-proj-form__label--inline";
+    pathLbl.appendChild(createLockIcon(doc));
+    const lblText = doc.createElement("span");
+    lblText.textContent = "存放路径（只读）";
+    pathLbl.appendChild(lblText);
+
     const pathBox = doc.createElement("div");
     pathBox.className = "zd-proj-form__readonly-path";
     pathBox.textContent = model.readonlyPath;
-    body.appendChild(pathBox);
 
     const pathTip = doc.createElement("p");
     pathTip.className = "zd-proj-form__hint";
     pathTip.textContent = "修改显示名称或分类不会移动文件夹。";
-    body.appendChild(pathTip);
+
+    pathField.append(pathLbl, pathBox, pathTip);
+    body.appendChild(pathField);
   }
 
   // 项目名称
@@ -125,6 +191,23 @@ export function renderProjectFormPanel(
   catField.appendChild(catSelect);
   body.appendChild(catField);
 
+  // 新建模式：存放目录（当宿主传入 parentPath 时显示）
+  if (model.mode === "create" && model.draft.parentPath !== undefined) {
+    const parentField = doc.createElement("label");
+    parentField.className = "zd-proj-form__field";
+    const parentLbl = doc.createElement("span");
+    parentLbl.className = "zd-proj-form__label";
+    parentLbl.textContent = "存放目录";
+    const parentInput = doc.createElement("input");
+    parentInput.type = "text";
+    parentInput.className = "zd-proj-form__input zd-proj-form__input--mono";
+    parentInput.value = model.draft.parentPath;
+    parentInput.placeholder = "例如：1_课程";
+    parentInput.addEventListener("input", () => model.onChange({ parentPath: parentInput.value }));
+    parentField.append(parentLbl, parentInput);
+    body.appendChild(parentField);
+  }
+
   // 新建模式：将创建目录预览
   if (model.mode === "create" && model.previewTree && model.previewTree.length > 0) {
     const preview = doc.createElement("div");
@@ -132,7 +215,10 @@ export function renderProjectFormPanel(
 
     const pTitle = doc.createElement("div");
     pTitle.className = "zd-proj-form__preview-title";
-    pTitle.textContent = "将创建";
+    pTitle.appendChild(createTreeNodeIcon(doc, true));
+    const pTitleText = doc.createElement("span");
+    pTitleText.textContent = "将创建";
+    pTitle.appendChild(pTitleText);
     preview.appendChild(pTitle);
 
     const list = doc.createElement("ul");
@@ -167,6 +253,7 @@ export function renderProjectFormPanel(
           ? (isLast ? "└─ " : "├─ ")
           : (hasMoreAtDepth ? "│  " : "   ");
       }
+      const isFolder = node.text.endsWith("/");
       const li = doc.createElement("li");
       li.className = "zd-proj-form__preview-item";
       li.dataset.depth = String(node.depth);
@@ -174,13 +261,32 @@ export function renderProjectFormPanel(
       branch.className = "zd-proj-form__preview-branch";
       branch.setAttribute("aria-hidden", "true");
       branch.textContent = prefix;
+      const iconWrap = doc.createElement("span");
+      iconWrap.className = "zd-proj-form__preview-icon";
+      iconWrap.setAttribute("aria-hidden", "true");
+      iconWrap.appendChild(createTreeNodeIcon(doc, isFolder));
       const name = doc.createElement("span");
-      name.className = "zd-proj-form__preview-name";
+      name.className = isFolder
+        ? "zd-proj-form__preview-name zd-proj-form__preview-name--folder"
+        : "zd-proj-form__preview-name";
       name.textContent = node.text;
-      li.appendChild(branch);
-      li.appendChild(name);
+      li.append(branch, iconWrap, name);
       list.appendChild(li);
     });
+    const updatePath = () => {
+      if (!model.previewPath) return;
+      const parent = body.querySelector<HTMLInputElement>(".zd-proj-form__input--mono");
+      const current = model.previewPath(nameInput.value, parent?.value ?? "");
+      const first = list.querySelector(".zd-proj-form__preview-name");
+      if (first) first.textContent = current.targetPath + "/";
+      const warning = root.querySelector<HTMLElement>(".zd-proj-form__alert--warn");
+      if (warning) {
+        warning.textContent = current.conflict ?? "";
+        warning.hidden = !current.conflict;
+      }
+    };
+    nameInput.addEventListener("input", updatePath);
+    body.querySelector(".zd-proj-form__input--mono")?.addEventListener("input", updatePath);
     preview.appendChild(list);
     body.appendChild(preview);
   }

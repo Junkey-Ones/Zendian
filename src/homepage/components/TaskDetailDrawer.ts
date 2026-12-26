@@ -55,6 +55,31 @@ const PRIORITIES: readonly { key: DrawerPriority; label: string }[] = [
   { key: "low", label: "低" },
 ];
 
+let uidCounter = 0;
+
+function computeDurationHint(startDate: string, due: string): { text: string; invalid: boolean } | null {
+  if (startDate && due) {
+    if (startDate > due) {
+      return { text: "开始日期不能晚于截止日期", invalid: true };
+    }
+    const [sy, sm, sd] = startDate.split("-").map(Number);
+    const [ey, em, ed] = due.split("-").map(Number);
+    if ([sy, sm, sd, ey, em, ed].every(Number.isFinite)) {
+      const startMs = Date.UTC(sy, sm - 1, sd);
+      const endMs = Date.UTC(ey, em - 1, ed);
+      const days = Math.round((endMs - startMs) / 86400000) + 1;
+      return { text: `共 ${days} 天（${startDate} 至 ${due}）`, invalid: false };
+    }
+  }
+  if (startDate && !due) {
+    return { text: `${startDate} 开始 · 截止未定`, invalid: false };
+  }
+  if (!startDate && due) {
+    return { text: `仅截止日期：${due}`, invalid: false };
+  }
+  return null;
+}
+
 /**
  * 将山隐任务详情/新建抽屉渲染到目标容器。
  */
@@ -64,6 +89,11 @@ export function renderTaskDetailDrawer(
 ): void {
   const doc = container.ownerDocument;
   const heading = model.mode === "create" ? "新建任务" : "任务详情";
+  const uid = `zd-td-${++uidCounter}`;
+
+  let currentStart = model.draft.startDate;
+  let currentDue = model.draft.due;
+  let currentTime = model.draft.dueTime;
 
   const root = doc.createElement("aside");
   root.className = "zd-task-drawer";
@@ -130,6 +160,7 @@ export function renderTaskDetailDrawer(
   projField.className = "zd-task-drawer__field";
   const projLbl = doc.createElement("span");
   projLbl.className = "zd-task-drawer__label";
+  projLbl.id = `${uid}-proj`;
   projLbl.textContent = "所属项目";
   const projSelect = createSelectMenu(doc, {
     value: model.draft.projectKey,
@@ -146,42 +177,124 @@ export function renderTaskDetailDrawer(
   const dateRow = doc.createElement("div");
   dateRow.className = "zd-task-drawer__row-2";
 
+  const makeClearBtn = (ariaLabel: string, initialVisible: boolean, onClear: () => void): HTMLButtonElement => {
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.className = "zd-task-drawer__date-clear";
+    btn.textContent = "×";
+    btn.setAttribute("aria-label", ariaLabel);
+    btn.hidden = !initialVisible;
+    btn.addEventListener("click", (event) => {
+      event.preventDefault();
+      onClear();
+    });
+    return btn;
+  };
+
+  const hintEl = doc.createElement("div");
+  hintEl.className = "zd-task-drawer__hint";
+  const syncDurationHint = (useModelFallback: boolean) => {
+    const computed = computeDurationHint(currentStart, currentDue);
+    const text = useModelFallback && model.durationHint
+      ? model.durationHint
+      : (computed?.text ?? "");
+    hintEl.textContent = text;
+    hintEl.hidden = !text;
+    if (computed?.invalid) {
+      hintEl.dataset.invalid = "true";
+    } else {
+      delete hintEl.dataset.invalid;
+    }
+  };
+
   const startField = doc.createElement("label");
   startField.className = "zd-task-drawer__field";
   const startLbl = doc.createElement("span");
   startLbl.className = "zd-task-drawer__label";
   startLbl.textContent = "计划开始日";
+  const startWrap = doc.createElement("div");
+  startWrap.className = "zd-task-drawer__date-wrap";
   const startInput = doc.createElement("input");
   startInput.type = "date";
   startInput.className = "zd-task-drawer__input";
-  startInput.value = model.draft.startDate;
-  startInput.addEventListener("change", () => model.onChange({ startDate: startInput.value }));
-  startField.appendChild(startLbl);
-  startField.appendChild(startInput);
+  startInput.value = currentStart;
+  const startClearBtn = makeClearBtn("清除计划开始日", Boolean(currentStart), () => {
+    currentStart = "";
+    startInput.value = "";
+    startClearBtn.hidden = true;
+    syncDurationHint(false);
+    model.onChange({ startDate: "" });
+  });
+  startInput.addEventListener("change", () => {
+    currentStart = startInput.value;
+    startClearBtn.hidden = !currentStart;
+    syncDurationHint(false);
+    model.onChange({ startDate: currentStart });
+  });
+  startWrap.append(startInput, startClearBtn);
+  startField.append(startLbl, startWrap);
 
   const dueField = doc.createElement("label");
   dueField.className = "zd-task-drawer__field";
   const dueLbl = doc.createElement("span");
   dueLbl.className = "zd-task-drawer__label";
   dueLbl.textContent = "计划截止日";
+  const dueWrap = doc.createElement("div");
+  dueWrap.className = "zd-task-drawer__date-wrap";
   const dueInput = doc.createElement("input");
   dueInput.type = "date";
   dueInput.className = "zd-task-drawer__input";
-  dueInput.value = model.draft.due;
-  dueInput.addEventListener("change", () => model.onChange({ due: dueInput.value }));
-  dueField.appendChild(dueLbl);
-  dueField.appendChild(dueInput);
+  dueInput.value = currentDue;
+
+  // 预先声明 timeInput / timeClearBtn，便于截止日变更时实时联动
+  const timeInput = doc.createElement("input");
+  timeInput.type = "time";
+  timeInput.className = "zd-task-drawer__input";
+  timeInput.value = currentTime;
+  timeInput.disabled = !currentDue;
+  const timeClearBtn = makeClearBtn("清除截止时刻", Boolean(currentTime), () => {
+    currentTime = "";
+    timeInput.value = "";
+    timeClearBtn.hidden = true;
+    model.onChange({ dueTime: "" });
+  });
+
+  const syncTimeState = () => {
+    const enabled = Boolean(currentDue);
+    timeInput.disabled = !enabled;
+    if (!enabled && currentTime) {
+      currentTime = "";
+      timeInput.value = "";
+    }
+    timeClearBtn.hidden = !currentTime;
+  };
+
+  const dueClearBtn = makeClearBtn("清除计划截止日", Boolean(currentDue), () => {
+    currentDue = "";
+    dueInput.value = "";
+    dueClearBtn.hidden = true;
+    const hadTime = Boolean(currentTime);
+    syncTimeState();
+    syncDurationHint(false);
+    model.onChange(hadTime ? { due: "", dueTime: "" } : { due: "" });
+  });
+  dueInput.addEventListener("change", () => {
+    currentDue = dueInput.value;
+    dueClearBtn.hidden = !currentDue;
+    const clearedTime = !currentDue && Boolean(currentTime);
+    syncTimeState();
+    syncDurationHint(false);
+    model.onChange(clearedTime ? { due: currentDue, dueTime: "" } : { due: currentDue });
+  });
+  dueWrap.append(dueInput, dueClearBtn);
+  dueField.append(dueLbl, dueWrap);
 
   dateRow.appendChild(startField);
   dateRow.appendChild(dueField);
   form.appendChild(dateRow);
 
-  if (model.durationHint) {
-    const hint = doc.createElement("div");
-    hint.className = "zd-task-drawer__hint";
-    hint.textContent = model.durationHint;
-    form.appendChild(hint);
-  }
+  syncDurationHint(true);
+  form.appendChild(hintEl);
 
   // 截止时刻（依附截止日）
   const timeField = doc.createElement("label");
@@ -189,14 +302,15 @@ export function renderTaskDetailDrawer(
   const timeLbl = doc.createElement("span");
   timeLbl.className = "zd-task-drawer__label";
   timeLbl.textContent = "截止时刻（可选）";
-  const timeInput = doc.createElement("input");
-  timeInput.type = "time";
-  timeInput.className = "zd-task-drawer__input";
-  timeInput.value = model.draft.dueTime;
-  timeInput.disabled = !model.draft.due;
-  timeInput.addEventListener("change", () => model.onChange({ dueTime: timeInput.value }));
-  timeField.appendChild(timeLbl);
-  timeField.appendChild(timeInput);
+  const timeWrap = doc.createElement("div");
+  timeWrap.className = "zd-task-drawer__date-wrap";
+  timeInput.addEventListener("change", () => {
+    currentTime = timeInput.value;
+    timeClearBtn.hidden = !currentTime;
+    model.onChange({ dueTime: currentTime });
+  });
+  timeWrap.append(timeInput, timeClearBtn);
+  timeField.append(timeLbl, timeWrap);
   form.appendChild(timeField);
 
   // 四档优先级
@@ -204,11 +318,12 @@ export function renderTaskDetailDrawer(
   priField.className = "zd-task-drawer__field";
   const priLbl = doc.createElement("span");
   priLbl.className = "zd-task-drawer__label";
+  priLbl.id = `${uid}-pri`;
   priLbl.textContent = "优先级";
   const priSeg = doc.createElement("div");
   priSeg.className = "zd-task-drawer__segmented";
   priSeg.setAttribute("role", "group");
-  priSeg.setAttribute("aria-label", "优先级");
+  priSeg.setAttribute("aria-labelledby", priLbl.id);
   for (const p of PRIORITIES) {
     const btn = doc.createElement("button");
     btn.type = "button";
@@ -296,6 +411,7 @@ export function renderTaskDetailDrawer(
         cb.addEventListener("change", () => sub.onToggle(cb.checked));
 
         const txt = doc.createElement("span");
+        txt.className = "zd-task-drawer__subtask-text";
         txt.textContent = sub.title;
 
         sRow.appendChild(cb);
@@ -320,11 +436,12 @@ export function renderTaskDetailDrawer(
 
     if (model.onAddSubtask) {
       const addRow = doc.createElement("div");
-      addRow.className = "zd-task-drawer__link-chip";
+      addRow.className = "zd-task-drawer__subtask-add";
       const addInput = doc.createElement("input");
       addInput.type = "text";
       addInput.className = "zd-task-drawer__input";
       addInput.placeholder = "添加子任务，回车确认";
+      addInput.setAttribute("aria-label", "新子任务名称");
       const submitSubtask = () => {
         const val = addInput.value.trim();
         if (!val) return;
@@ -368,7 +485,7 @@ export function renderTaskDetailDrawer(
 
   root.appendChild(form);
 
-  // ── 底部操作栏 ──
+  // ── 底部操作栏（保持 .zd-task-drawer__actions .zd-task-drawer__secondary-btn 结构契约） ──
   const footer = doc.createElement("footer");
   footer.className = "zd-task-drawer__footer";
 

@@ -9,9 +9,10 @@ import { renderStatsPanel } from "./components/StatsPanel";
 import { buildDailyReviewModel, buildStatsPanelModel, type ProjectRef } from "./services/review-stats";
 import { renderProjectDirectoryTree } from "./components/ProjectDirectoryTree";
 import { buildGlobalDirectoryNodes, type GlobalDirectoryProject } from "./services/directory-tree";
-import { TaskDrawerModal } from "./TaskDrawerModal";
+import { TaskDrawerController, TaskDrawerModal } from "./TaskDrawerModal";
 import { renderTaskListPanel } from "./components/TaskListPanel";
 import { renderMonthCalendar } from "./components/MonthCalendar";
+import { createSelectMenu } from "./components/SelectMenu";
 import { renderProjectTimelineView } from "./components/ProjectTimelineView";
 import {
   projectCrossProjectTaskHub,
@@ -27,11 +28,11 @@ import { ProjectMaintenanceModal } from "./ProjectMaintenanceModal";
 /**
  * HomepageView — ZENdian 主页视图
  *
- * 12列网格布局仪表盘，精确还原 demo 结构。
+ * 首页和工作区各页共用项目、任务与活动数据。
  * 集成各数据服务，渲染完整主页。
  */
 
-import { ItemView, type WorkspaceLeaf, type App, TFile, TFolder, Modal, Setting, Notice, MarkdownRenderer, Menu } from "obsidian";
+import { setIcon, ItemView, type WorkspaceLeaf, type App, TFile, TFolder, Modal, Setting, Notice, MarkdownRenderer, Menu } from "obsidian";
 import { HomepageStatsService } from "./HomepageStatsService";
 import { HomepageDataService } from "./HomepageDataService";
 import { HomepageBookmarksService } from "./HomepageBookmarksService";
@@ -159,6 +160,7 @@ export class ProjectCreatePopoutView extends ItemView {
   private nameValue = "";
   private numberValue = "";
   private descValue = "";
+  private notesValue = "";
   private typeFolder: string | null = null;
   private parentPathValue = "";
   private creating = false;
@@ -188,6 +190,7 @@ export class ProjectCreatePopoutView extends ItemView {
       name: this.nameValue,
       number: this.numberValue,
       description: this.descValue,
+      ...(this.notesValue ? { notes: this.notesValue } : {}),
       typeFolder: this.typeFolder ?? "",
       parentPath: this.parentPathValue,
     };
@@ -197,6 +200,7 @@ export class ProjectCreatePopoutView extends ItemView {
     this.selectedIcon = typeof state.selectedIcon === "string" && state.selectedIcon.trim() ? state.selectedIcon : "lucide-folder";
     this.nameValue = typeof state.name === "string" ? state.name : "";
     this.numberValue = typeof state.number === "string" ? state.number : "";
+    this.notesValue = typeof state.notes === "string" ? state.notes : "";
     this.descValue = typeof state.description === "string" ? state.description : "";
     this.typeFolder = typeof state.typeFolder === "string" ? state.typeFolder : null;
     this.parentPathValue = typeof state.parentPath === "string" ? state.parentPath : "";
@@ -250,15 +254,20 @@ export class ProjectCreatePopoutView extends ItemView {
           category: currentCategoryName,
           parentPath: this.parentPathValue || effectiveParent,
           summary: this.descValue,
-          notes: "",
+          notes: this.notesValue,
         },
         categories: categoryNames.length ? categoryNames : ["课程", "研究", "竞赛", "技能", "生活", "通用"],
         previewTree: preview.tree,
+        previewPath: (name, parentPath) => previewProjectCreation(this.app, {
+          name, parentPath: parentPath.trim() || (cat ? getProjectCategoryFolder(cat) : ""),
+          number: this.numberValue, subfolders, existingProjectPaths: existingPaths,
+        }),
         conflictNotice: conflictNotice || preview.conflict,
         validationError: validationError || undefined,
         saving: this.creating,
         onChange: (patch) => {
           if ("name" in patch) this.nameValue = patch.name ?? "";
+          if ("notes" in patch) this.notesValue = patch.notes ?? "";
           if ("summary" in patch) this.descValue = patch.summary ?? "";
           if ("parentPath" in patch) this.parentPathValue = patch.parentPath ?? "";
           if ("category" in patch && patch.category) {
@@ -305,6 +314,7 @@ export class ProjectCreatePopoutView extends ItemView {
                 parentPath: targetParent,
                 category: currentCategoryName,
                 description: this.descValue,
+                notes: this.notesValue,
                 icon: this.selectedIcon,
                 subfolders: getSubfolders(currentCategoryName),
               });
@@ -627,6 +637,82 @@ export class HomepageView extends ItemView {
 
   private tasksDirty = false;
   private weekOffset = 0;
+  private currentPage = "home";
+  private refreshPage?: () => void;
+
+  private showPage(page: string): void {
+    const main = this.containerEl.querySelector<HTMLElement>(".zd-workspace");
+    if (!main) return;
+    if (this.searchDebounceTimer !== null) window.clearTimeout(this.searchDebounceTimer);
+    this.searchAbortController?.abort();
+    this.searchPanelEl?.removeClass("is-visible");
+    this.currentPage = page;
+    main.querySelectorAll<HTMLElement>("[data-work-page]").forEach(section => {
+      section.hidden = section.dataset.workPage !== page;
+    });
+    main.querySelectorAll<HTMLElement>("[data-work-link]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.workLink === page));
+    });
+    const surface = main.querySelector<HTMLElement>(".zd-page-body");
+    if (!surface) return;
+    this.refreshPage = undefined;
+    surface.empty();
+    const title = main.querySelector<HTMLElement>(".zd-page-heading");
+    if (title) title.hidden = page === "home";
+    if (title) title.textContent = main.querySelector<HTMLElement>(`[data-work-link="${page}"]`)?.textContent ?? "";
+    main.scrollTop = 0;
+    const host = surface.createDiv();
+    const drawer = surface.createEl("aside", { cls: "zd-work-drawer" });
+    drawer.hidden = true;
+    if (page === "tasks") this.renderTaskCenter(host, drawer);
+    if (page === "projects") this.renderDirectoryPage(host, drawer);
+    if (page === "review") this.renderReviewPage(host);
+    if (page === "stats") this.renderStatsPage(host);
+    if (page === "search") this.renderSearchPage(host);
+    if (page === "home") {
+      this.showResume();
+      this.showActivity();
+    }
+  }
+
+  private renderSearchPage(host: HTMLElement): void {
+    const input = host.createEl("input", {
+      cls: "zd-query",
+      attr: { type: "search", placeholder: "搜索笔记、小节、任务或正文", "aria-label": "全文搜索" },
+    });
+    const results = host.createDiv({ cls: "zd-query-results" });
+    input.addEventListener("input", () => {
+      this.searchAbortController?.abort();
+      if (this.searchDebounceTimer !== null) window.clearTimeout(this.searchDebounceTimer);
+      const query = input.value.trim();
+      results.empty();
+      if (!query) return;
+      this.searchDebounceTimer = window.setTimeout(() => {
+        this.searchDebounceTimer = null;
+        if (host.isConnected && input.isConnected) this.renderSearchResults(results, query);
+      }, 180);
+    });
+    input.focus();
+  }
+
+  private showActivity(): void {
+    const host = this.containerEl.querySelector<HTMLElement>(".zd-activity");
+    if (!host) return;
+    host.empty();
+    const labels = { note_created: "新建", note_edited: "更新", task_completed: "完成", task_reopened: "重开", file_opened: "打开" };
+    const events = this.activityLogService.getDailyDetails(formatDate(new Date()))
+      .filter(entry => !entry.automated).sort((a, b) => b.lastAt - a.lastAt).slice(0, 5);
+    for (const entry of events) {
+      const row = host.createEl("button", { cls: "zd-side-row", attr: { type: "button", title: entry.path } });
+      row.createEl("time", { text: new Date(entry.lastAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) });
+      row.createSpan({ text: labels[entry.type] + " · " + (entry.path.split("/").pop() || entry.projectName || entry.path) });
+      row.onclick = () => {
+        if (this.app.vault.getAbstractFileByPath(entry.path) instanceof TFile) void this.openFile(entry.path);
+        else this.showPage("review");
+      };
+    }
+    if (!events.length) host.createDiv({ cls: "zd-quiet", text: "今天暂无活动记录" });
+  }
   private todoRequest = 0;
 
   private showResume(): void {
@@ -634,7 +720,22 @@ export class HomepageView extends ItemView {
     if (!host) return;
     host.empty();
     const model = this.dependencies.reading.current();
-    if (model) renderResumePanel(host, model);
+    if (model) {
+      renderResumePanel(host, model);
+      return;
+    }
+    const recent = this.statsService.getRecentNotes(1)[0];
+    if (recent) {
+      renderResumePanel(host, {
+        title: recent.title,
+        path: recent.path,
+        onResume: () => void this.openFile(recent.path),
+        onSplit: () => {
+          const file = this.app.vault.getAbstractFileByPath(recent.path);
+          if (file instanceof TFile) void this.app.workspace.getLeaf("split").openFile(file);
+        },
+      });
+    }
   }
 
   private showWeek(tasks: Task[]): void {
@@ -658,25 +759,30 @@ export class HomepageView extends ItemView {
         onOpenFile: (projPath, rel) => this.app.workspace.openLinkText(`${projPath}/${rel}`, ""),
       }).open();
     };
+    const focus = this.containerEl.querySelector<HTMLElement>(".zd-focus");
+    if (focus) {
+      focus.empty();
+      const today = formatDate(new Date());
+      const active = tasks.filter(task => task.due === today ||
+        (!!task.startDate && task.startDate <= today && (!task.due || task.due >= today)));
+      for (const task of this.dependencies.taskSyncService.sortTasks(active).slice(0, 6)) {
+        const row = focus.createEl("button", { cls: "zd-side-row", attr: { type: "button", title: task.projectPath } });
+        row.dataset.done = String(task.completed);
+        row.createSpan({ cls: "zd-focus-dot" });
+        row.createSpan({ text: task.text });
+        row.onclick = () => edit(task);
+      }
+      if (!active.length) focus.createDiv({ cls: "zd-quiet", text: "今天没有已排期任务" });
+    }
     renderWeekPlan(host, {
       ...projectWeek(tasks, new Date(), this.weekOffset, edit),
       onShift: delta => { this.weekOffset += delta; this.showWeek(tasks); },
       onToday: () => { this.weekOffset = 0; this.showWeek(tasks); },
     });
-    const hubBtn = host.createEl("button", {
-      cls: "homepage-card-action-btn",
-      text: "跨项目任务中心（列表 / 月历 / 甘特）",
-      attr: { type: "button" },
-    });
-    hubBtn.addEventListener("click", () => this.openTaskCenterModal());
   }
 
-  /** P3 跨项目任务中心弹窗：列表 / 月历 / 甘特共用同一份去重任务集合与过滤上下文 */
-  private openTaskCenterModal(): void {
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("zendian-shared-modal");
-    modal.titleEl.setText("全部任务中心");
-    const content = modal.contentEl;
+  private renderTaskCenter(content: HTMLElement, drawer: HTMLElement): void {
+    let projectFilter = "";
     let activeView: "list" | "calendar" | "gantt" = "list";
     let listFilter: TaskListFilterKey = "all";
     let calYear = new Date().getFullYear();
@@ -685,47 +791,75 @@ export class HomepageView extends ItemView {
     let timelineZoom: TimelineZoomScale = "14d";
     let timelineOffset = 0;
 
+    let request = 0;
     const refreshHub = async () => {
-      content.empty();
+      const token = ++request;
       const settings = this.dependencies.settingsManager.getSettings();
-      const projectPaths = await this.getProjectPaths(settings.homepage.projectCategories);
-      const tasks = await this.dependencies.taskSyncService.getAllTasks(projectPaths);
-      if (!content.isConnected) return;
+      let projects: HomepageProject[];
+      let tasks: Task[];
+      try {
+        projects = await this.projectScanService.getProjects(settings.homepage.projectCategories, settings.homepage.projectArchiveFolder);
+        if (!content.isConnected || token !== request) return;
+        const paths = projects.map(project => project.folderPath);
+        if (!paths.includes(projectFilter)) projectFilter = "";
+        tasks = await this.dependencies.taskSyncService.getAllTasks(projectFilter ? [projectFilter] : paths);
+      } catch (error) {
+        if (!content.isConnected || token !== request) return;
+        content.empty();
+        content.createEl("p", { text: "任务读取失败，请检查项目文件后重试。" });
+        content.createEl("button", { text: "重新加载" }).onclick = () => void refreshHub();
+        console.error("[ZENdian] 任务中心读取失败", error);
+        return;
+      }
+      if (!content.isConnected || token !== request) return;
+      content.empty();
 
-      const projectChoices = this.allProjects.map((p) => ({
+      const projectChoices = projects.map((p) => ({
         key: p.folderPath,
-        name: p.name,
+        name: projects.some(other => other.name === p.name && other.folderPath !== p.folderPath) ? p.folderPath : p.name,
         projectId: p.id !== p.folderPath ? p.id : null,
       }));
-      const openEdit = (task: Task) => {
-        new TaskDrawerModal(this.app, {
-          mode: "edit",
+      const openEditor = (task?: Task) => {
+        if (!drawer.hidden) {
+          drawer.scrollIntoView({ block: "nearest" });
+          new Notice("请先保存或关闭当前任务");
+          return;
+        }
+        drawer.hidden = false;
+        const editor = new TaskDrawerController(drawer, {
+          mode: task ? "edit" : "create",
           task,
+          defaultProjectKey: projectFilter || undefined,
           projects: projectChoices,
           taskSyncService: this.dependencies.taskSyncService,
           onSaved: async () => {
             await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
             await refreshHub();
           },
-          onOpenFile: (projPath, rel) => {
-            this.app.workspace.openLinkText(`${projPath}/${rel}`, "");
-            modal.close();
-          },
-        }).open();
+          onOpenFile: (projPath, rel) => this.app.workspace.openLinkText(`${projPath}/${rel}`, ""),
+        }, () => {
+          drawer.empty();
+          drawer.hidden = true;
+        });
+        editor.render();
+        drawer.scrollIntoView({ block: "nearest" });
       };
-      const openCreate = () => {
-        new TaskDrawerModal(this.app, {
-          mode: "create",
-          projects: projectChoices,
-          taskSyncService: this.dependencies.taskSyncService,
-          onSaved: async () => {
-            await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
-            await refreshHub();
-          },
-        }).open();
-      };
+      const openCreate = () => openEditor();
 
       const modeBar = content.createDiv({ cls: "zc-timeline-filters" });
+      const filter = modeBar.createDiv({ cls: "zd-task-project-filter" });
+      filter.appendChild(createSelectMenu(content.ownerDocument, {
+        value: projectFilter,
+        ariaLabel: "按项目筛选任务",
+        options: [
+          { value: "", label: "全部项目" },
+          ...projectChoices.map(project => ({ value: project.key, label: project.name })),
+        ],
+        onChange: value => {
+          projectFilter = value;
+          void refreshHub();
+        },
+      }));
       for (const m of [
         { id: "list" as const, label: "列表" },
         { id: "calendar" as const, label: "月历" },
@@ -767,7 +901,7 @@ export class HomepageView extends ItemView {
             await refreshHub();
           })();
         },
-        onOpenTask: openEdit,
+        onOpenTask: openEditor,
         onPrevMonth: () => {
           const d = new Date(calYear, calMonth - 1, 1, 12);
           calYear = d.getFullYear(); calMonth = d.getMonth();
@@ -805,7 +939,6 @@ export class HomepageView extends ItemView {
           unscheduledCount: hub.unscheduledCount,
           filters: hub.list.filters,
           groups: hub.list.groups,
-          onCreate: openCreate,
         });
       } else if (activeView === "calendar") {
         renderMonthCalendar(host, hub.calendar);
@@ -820,7 +953,7 @@ export class HomepageView extends ItemView {
       }
     };
 
-    modal.open();
+    this.refreshPage = refreshHub;
     void refreshHub();
   }
 
@@ -891,7 +1024,7 @@ export class HomepageView extends ItemView {
       if (changedKeys.includes("homepage")) this.renderDashboard();
       else if (changedKeys.includes("iconSystem")) this.renderFilteredProjects();
     });
-    this.unsubActivityStats = this.dependencies.events.on(Events.ACTIVITY_STATS_CHANGED, () => void this.loadMonthlyStats());
+    this.unsubActivityStats = this.dependencies.events.on(Events.ACTIVITY_STATS_CHANGED, () => { this.showActivity(); void this.loadMonthlyStats(); });
   }
 
   private renderDashboard(): void {
@@ -911,29 +1044,65 @@ export class HomepageView extends ItemView {
 
     container.empty();
     container.addClass("zendian-homepage");
-    const wrapper = container.createDiv({ cls: "homepage-wrapper" });
-    wrapper.createDiv({ cls: "homepage-bg" });
-    const content = wrapper.createDiv({ cls: "homepage-content" });
-    const main = content.createDiv({ cls: "homepage-container" });
-
-    this.renderHeader(main);
-    main.createDiv({ cls: "zd-resume-host" });
-    this.showResume();
-    main.createDiv({ cls: "zd-week-host" });
-    if (!settings.weatherEnabled) {
-      main.querySelector(".homepage-weather-card")?.remove();
+    const workspace = container.createDiv({ cls: "zd-workspace" });
+    const nav = workspace.createEl("nav", { cls: "zd-work-nav", attr: { "aria-label": "工作空间" } });
+    for (const [id, label, icon] of [
+      ["home", "主页", "house"], ["tasks", "任务中心", "list-checks"],
+      ["projects", "项目管理", "folder-open"], ["search", "搜索", "search"],
+      ["review", "每日回顾", "calendar-days"], ["stats", "数据统计", "chart-column"],
+      ["notes", "速记与收藏", "notebook-pen"],
+    ]) {
+      const button = nav.createEl("button", { attr: { type: "button", "data-work-link": id } });
+      setIcon(button.createSpan(), icon);
+      button.createSpan({ text: label });
+      button.onclick = async () => {
+        if (this.currentPage === id) return;
+        const drawer = workspace.querySelector<HTMLElement>(".zd-work-drawer:not([hidden])");
+        if (drawer && !await confirmAction(this.app, {
+          title: "关闭当前表单？",
+          message: "切换页面将放弃未保存的内容。",
+          confirmText: "放弃并切换",
+          cancelText: "继续编辑",
+          warning: true,
+        })) return;
+        if (button.isConnected) this.showPage(id);
+      };
     }
-
-    const insightLayout = settings.heatmapEnabled && settings.monthlyStatsEnabled ? "paired" : "single";
-    const grid = main.createDiv({ cls: "homepage-grid", attr: { "data-insight-layout": insightLayout } });
-    this.renderDailyReview(grid);
-    if (settings.projectBoardEnabled) this.renderProjects(grid);
-    this.renderTodo(grid);
-    this.renderStickyNotes(grid);
-    if (settings.bookmarksEnabled) this.renderBookmarks(grid);
-    this.renderRecentNotes(grid);
-    if (settings.heatmapEnabled) this.renderHeatmap(grid);
-    if (settings.monthlyStatsEnabled) this.renderMonthlyStats(grid);
+    const main = workspace.createDiv({ cls: "zd-work-main" });
+    const page = (id: string) => main.createEl("section", {
+      cls: "zd-work-section", attr: { "data-work-page": id },
+    });
+    const home = page("home");
+    this.renderHeader(home);
+    if (!settings.weatherEnabled) home.querySelector(".homepage-weather-card")?.remove();
+    home.createDiv({ cls: "zd-resume-host" });
+    const layout = home.createDiv({ cls: "zd-plan-layout" });
+    layout.createDiv({ cls: "zd-week-host" });
+    const aside = layout.createEl("aside", { cls: "zd-work-stack" });
+    for (const [name, target, cls] of [["今日重点", "tasks", "zd-focus"], ["工作动态", "review", "zd-activity"]]) {
+      const card = aside.createEl("section", { cls: "zd-side-card" });
+      const link = card.createEl("button", { cls: "zd-section-link", text: name, attr: { type: "button" } });
+      setIcon(link.createSpan(), "arrow-up-right");
+      link.onclick = () => this.showPage(target);
+      card.createDiv({ cls });
+    }
+    if (settings.projectBoardEnabled) this.renderProjects(home);
+    const heading = main.createEl("h1", { cls: "zd-page-heading" });
+    const body = main.createDiv({ cls: "zd-page-body" });
+    const taskTools = page("tasks").createEl("details");
+    taskTools.createEl("summary", { text: "待办速览与独立窗口" });
+    this.renderTodo(taskTools);
+    const review = page("review");
+    this.renderDailyReview(review);
+    const stats = page("stats");
+    if (settings.heatmapEnabled) this.renderHeatmap(stats);
+    if (settings.monthlyStatsEnabled) this.renderMonthlyStats(stats);
+    const notes = page("notes");
+    this.renderStickyNotes(notes);
+    if (settings.bookmarksEnabled) this.renderBookmarks(notes);
+    this.renderRecentNotes(notes);
+    main.prepend(heading, body);
+    this.showPage(this.currentPage);
 
     this.startClock();
     void this.loadDataAsync(generation);
@@ -941,6 +1110,7 @@ export class HomepageView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.refreshPage = undefined;
     ++this.renderGeneration;
     this.stopClock();
     this.heatmapCleanup?.();
@@ -1053,13 +1223,6 @@ export class HomepageView extends ItemView {
     const titleLeft = titleRow.createDiv({ cls: "homepage-card-title" });
     titleLeft.appendChild(svgIcon("calendar"));
     titleLeft.createSpan({ text: "每日回顾" });
-    const detailBtn = titleRow.createEl("button", {
-      cls: "homepage-card-action-btn",
-      text: "详细回顾",
-      attr: { type: "button" },
-    });
-    detailBtn.addEventListener("click", () => this.openDailyReviewModal());
-
     // 主体：环形进度条 + 检查列表
     const body = card.createDiv({ cls: "homepage-review-body" });
 
@@ -1137,7 +1300,7 @@ export class HomepageView extends ItemView {
       const rect = projectActions.getBoundingClientRect();
       menu.showAtPosition({ x: rect.left, y: rect.bottom });
     });
-    createCardIconButton(titleRight, "folder", "按目录逐层浏览项目与章节", () => this.openGlobalDirectoryTreeModal());
+    createCardIconButton(titleRight, "folder", "按目录逐层浏览项目与章节", () => this.showPage("projects"));
     createCardIconButton(titleRight, "list", "查看全部项目", () => this.showAllProjects());
 
     // 项目列表
@@ -1264,12 +1427,7 @@ export class HomepageView extends ItemView {
     const titleLeft = titleRow.createDiv({ cls: "homepage-card-title" });
     titleLeft.appendChild(svgIcon("barChart"));
     titleLeft.createSpan({ text: "本月洞察" });
-    const drillBtn = titleRow.createEl("button", {
-      cls: "homepage-card-action-btn",
-      text: "数据下钻",
-      attr: { type: "button" },
-    });
-    drillBtn.addEventListener("click", () => this.openStatsDrilldownModal());
+
 
     const metricsGrid = card.createDiv({ cls: "homepage-metrics-grid" });
     const metrics = [
@@ -1416,7 +1574,7 @@ export class HomepageView extends ItemView {
       if (settings.weatherEnabled) loaders.push(this.loadWeather(generation));
       if (settings.heatmapEnabled) loaders.push(this.loadHeatmap(generation));
       if (settings.monthlyStatsEnabled) loaders.push(this.loadMonthlyStats(generation));
-      if (settings.projectBoardEnabled) loaders.push(this.loadProjects(generation));
+      loaders.push(this.loadProjects(generation));
       if (settings.bookmarksEnabled) loaders.push(this.loadBookmarks(generation));
       await Promise.all(loaders);
     } catch (e) {
@@ -1635,9 +1793,8 @@ export class HomepageView extends ItemView {
   // ── 项目 ──────────────────────────────────────────────────
 
   private async loadProjects(generation = this.renderGeneration): Promise<void> {
-    const section = this.containerEl.querySelector('[data-section="projects"]');
+    const section = this.containerEl.querySelector(".zd-workspace");
     if (!section) return;
-
     const settings = this.dependencies.settingsManager.getSettings();
     const categories = settings.homepage.projectCategories;
     const archiveFolder = settings.homepage.projectArchiveFolder || "99_归档";
@@ -1646,6 +1803,8 @@ export class HomepageView extends ItemView {
     const projects = await this.projectScanService.getProjects(categories, archiveFolder);
     if (generation !== this.renderGeneration || !section.isConnected) return;
     this.allProjects = projects;
+    if (this.currentPage === "projects") this.refreshPage?.();
+    if (!settings.homepage.projectBoardEnabled) return;
 
     // 渲染筛选器（首次加载时）
     let filterContainer = section.querySelector('.homepage-project-filter-bar') as HTMLElement;
@@ -1708,6 +1867,9 @@ export class HomepageView extends ItemView {
     // 信息
     const info = main.createDiv({ cls: "homepage-project-info" });
     const nameRow = info.createDiv({ cls: "homepage-project-name-row" });
+    if (this.allProjects.some(other => other.name === project.name && other.folderPath !== project.folderPath)) {
+      info.createDiv({ cls: "zd-quiet", text: project.folderPath });
+    }
     nameRow.createSpan({ cls: "homepage-project-name", text: project.name });
     nameRow.createSpan({
       cls: "homepage-project-type-tag",
@@ -1719,8 +1881,18 @@ export class HomepageView extends ItemView {
     const progressRow = info.createDiv({ cls: "homepage-project-progress-row" });
     this.renderProjectProgress(progressRow, project, { compact: true });
 
-    // 点击 → 弹出详情面板
-    main.addEventListener("click", () => this.openProjectDetailPanel(project));
+    const open = () => this.openProjectInNewTab(project.folderPath, project.id === project.folderPath ? null : project.id);
+    main.setAttribute("role", "button");
+    main.tabIndex = 0;
+    main.onclick = () => void open();
+    main.onkeydown = event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        void open();
+      }
+    };
+    const details = item.createEl("button", { text: "详情", attr: { type: "button" } });
+    details.onclick = () => void this.openProjectDetailPanel(project);
   }
 
   // ── 图标集成 ──────────────────────────────────────────────
@@ -2126,12 +2298,16 @@ export class HomepageView extends ItemView {
 
   private async openProjectCreateModal(): Promise<void> {
     if (await this.openProjectCreateWindow()) return;
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    modal.open();
+    this.renderProjectCreateForm(modal.contentEl, () => modal.close());
+  }
+
+  private renderProjectCreateForm(host: HTMLElement, close: () => void): void {
     const settings = this.dependencies.settingsManager.getSettings();
     const cats = settings.homepage.projectCategories;
     const categoryNames = cats.map((c) => c.name);
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("zendian-shared-modal");
-    const host = modal.contentEl;
 
     let draft: ProjectFormDraft = {
       name: "",
@@ -2167,6 +2343,9 @@ export class HomepageView extends ItemView {
         draft: { ...draft, parentPath },
         categories: categoryNames.length ? categoryNames : ["课程", "研究", "竞赛", "技能", "生活", "通用"],
         previewTree: preview.tree,
+        previewPath: (name, path) => previewProjectCreation(this.app, {
+          name, parentPath: path, subfolders, existingProjectPaths: this.allProjects.map(project => project.folderPath),
+        }),
         conflictNotice: conflictNotice || preview.conflict,
         validationError: validationError || undefined,
         saving,
@@ -2182,7 +2361,7 @@ export class HomepageView extends ItemView {
           conflictNotice = "";
           if (hadBanner || "category" in patch) renderCreateForm();
         },
-        onCancel: () => modal.close(),
+        onCancel: () => close(),
         onSubmit: () => {
           if (saving) return;
           if (!draft.name.trim()) {
@@ -2212,13 +2391,14 @@ export class HomepageView extends ItemView {
                 parentPath: targetParent,
                 category: draft.category,
                 description: draft.summary,
+                notes: draft.notes,
                 icon: "lucide-folder",
                 subfolders: getSubfolders(draft.category),
               });
               this.projectScanService.markDirty();
               await this.loadProjects();
               new Notice(`项目已创建：${res.path}`);
-              modal.close();
+              close();
             } catch (error) {
               validationError = error instanceof Error ? error.message : String(error);
               saving = false;
@@ -2229,7 +2409,6 @@ export class HomepageView extends ItemView {
       });
     };
 
-    modal.open();
     renderCreateForm();
   }
 
@@ -2362,6 +2541,8 @@ export class HomepageView extends ItemView {
       const tasksDirty = this.tasksDirty;
       this.tasksDirty = false;
       await Promise.all([this.loadProjects(), tasksDirty && this.loadTodos()]);
+      if (tasksDirty && this.currentPage !== "projects") this.refreshPage?.();
+      this.showActivity();
     } finally {
       this.projectRefreshRunning = false;
       if (this.projectRefreshQueued) {
@@ -3276,10 +3457,7 @@ export class HomepageView extends ItemView {
     if (dateEl) dateEl.textContent = dateStr;
   }
 
-  private openDailyReviewModal(): void {
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("zendian-shared-modal");
-    const host = modal.contentEl;
+  private renderReviewPage(host: HTMLElement): void {
     const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     let cursor = new Date();
     cursor.setHours(12, 0, 0, 0);
@@ -3324,17 +3502,14 @@ export class HomepageView extends ItemView {
               path: resume.path,
               onResume: () => {
                 resume.onResume();
-                modal.close();
               },
             }
           : undefined,
         onOpenPath: (path) => {
           this.app.workspace.openLinkText(path, "");
-          modal.close();
         },
         onOpenProject: (project) => {
           void this.openProjectInNewTab(project.folderPath, project.projectId ?? null);
-          modal.close();
         },
         onPrevDay: () => {
           cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1, 12);
@@ -3354,14 +3529,11 @@ export class HomepageView extends ItemView {
       renderDailyReviewPanel(host, model);
     };
 
-    modal.open();
+    this.refreshPage = renderReview;
     void renderReview();
   }
 
-  private openStatsDrilldownModal(): void {
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("zendian-shared-modal");
-    const host = modal.contentEl;
+  private renderStatsPage(host: HTMLElement): void {
     const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     let rangeKey: "7d" | "30d" | "month" | "custom" = "7d";
     let customStart = fmt(new Date(Date.now() - 6 * 86400000));
@@ -3431,11 +3603,9 @@ export class HomepageView extends ItemView {
         },
         onOpenProject: (project) => {
           void this.openProjectInNewTab(project.folderPath, project.projectId ?? null);
-          modal.close();
         },
         onOpenPath: (path) => {
           this.app.workspace.openLinkText(path, "");
-          modal.close();
         },
         onPrevRange: () => { offset--; void renderStats(); },
         onNextRange: () => { if (offset < 0) offset++; void renderStats(); },
@@ -3469,26 +3639,43 @@ export class HomepageView extends ItemView {
         void renderStats();
       });
       const clearBtn = footer.createEl("button", { text: "清空文件明细", attr: { type: "button" } });
-      clearBtn.addEventListener("click", () => {
+      clearBtn.addEventListener("click", async () => {
+        if (!await confirmAction(this.app, {
+          title: "清空文件明细？",
+          message: "最近 90 天的文件级活动记录将被清空，历史汇总会保留。",
+          confirmText: "清空明细",
+          warning: true,
+        })) return;
         this.activityLogService.clearDetailLog();
         new Notice("已清空近 90 天文件级活动明细（保留历史汇总）");
         void renderStats();
       });
     };
 
-    modal.open();
+    this.refreshPage = renderStats;
     void renderStats();
   }
 
   /** P2 全局跨项目目录树：类别 → 项目 → 子文件夹 → 文件，可不经项目主页直达章节 */
-  private openGlobalDirectoryTreeModal(): void {
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("zendian-shared-modal");
-    modal.titleEl.setText("目录浏览");
-    const content = modal.contentEl;
-    const search = content.createEl("input", {
+  private renderDirectoryPage(content: HTMLElement, drawer: HTMLElement): void {
+    const bar = content.createDiv({ cls: "zd-directory-tools" });
+    const search = bar.createEl("input", {
       attr: { type: "search", placeholder: "搜索项目、文件夹或章节文件名", "aria-label": "搜索目录" },
     });
+    const create = bar.createEl("button", { cls: "mod-cta", text: "+ 新建项目", attr: { type: "button" } });
+    create.onclick = async () => {
+      if (await this.openProjectCreateWindow()) return;
+      if (drawer.hidden) {
+        drawer.hidden = false;
+        this.renderProjectCreateForm(drawer, () => {
+          drawer.hidden = true;
+          drawer.empty();
+        });
+      }
+      drawer.scrollIntoView({ block: "nearest" });
+    };
+    const all = bar.createEl("button", { text: "项目清单", attr: { type: "button" } });
+    all.onclick = () => void this.showAllProjects();
     const host = content.createDiv({ cls: "zc-dir-tree-host" });
 
     const loadExpanded = (): Set<string> => {
@@ -3509,24 +3696,28 @@ export class HomepageView extends ItemView {
     };
 
     const expandedIds = loadExpanded();
-    const allVaultFiles = this.app.vault.getFiles();
-    const projects: GlobalDirectoryProject[] = this.allProjects.map((project) => {
-      const prefix = project.folderPath.endsWith("/") ? project.folderPath : `${project.folderPath}/`;
-      const projFiles = allVaultFiles
-        .filter((f) => f.extension !== "home" && f.path.startsWith(prefix))
-        .map((f) => ({
-          name: f.extension && f.extension !== "md" ? f.name : f.basename,
-          path: f.path,
-          mtime: f.stat.mtime,
-        }));
-      return {
-        id: project.id,
-        name: project.name,
-        category: project.type || "未分类",
-        folderPath: project.folderPath,
-        files: projFiles,
-      };
-    });
+    let projects: GlobalDirectoryProject[] = [];
+    const refreshDirectory = () => {
+      const allVaultFiles = this.app.vault.getFiles();
+      projects = this.allProjects.map((project) => {
+        const prefix = project.folderPath.endsWith("/") ? project.folderPath : `${project.folderPath}/`;
+        const projFiles = allVaultFiles
+          .filter((f) => f.extension !== "home" && f.path.startsWith(prefix))
+          .map((f) => ({
+            name: f.extension && f.extension !== "md" ? f.name : f.basename,
+            path: f.path,
+            mtime: f.stat.mtime,
+          }));
+        return {
+          id: project.id,
+          name: project.name,
+          category: project.type || "未分类",
+          folderPath: project.folderPath,
+          files: projFiles,
+        };
+      });
+      renderTree();
+    };
 
     const formatRel = (mtime: number) => {
       const diff = Date.now() - mtime;
@@ -3551,11 +3742,9 @@ export class HomepageView extends ItemView {
         },
         onOpenFile: (filePath) => {
           this.app.workspace.openLinkText(filePath, "");
-          modal.close();
         },
         onOpenProjectOverview: (proj) => {
           void this.openProjectInNewTab(proj.folderPath, proj.id !== proj.folderPath ? proj.id : null);
-          modal.close();
         },
       });
       renderProjectDirectoryTree(host, {
@@ -3566,7 +3755,7 @@ export class HomepageView extends ItemView {
     };
 
     search.addEventListener("input", renderTree);
-    renderTree();
-    modal.open();
+    this.refreshPage = refreshDirectory;
+    refreshDirectory();
   }
 }

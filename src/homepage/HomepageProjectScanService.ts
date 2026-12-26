@@ -66,11 +66,11 @@ export class HomepageProjectScanService {
         if (generation === this.dirtyGeneration) return result;
       }
     };
-    const current = run();
-    this.scanPromise = current.finally(() => {
+    const current = run().finally(() => {
       if (this.scanPromise === current) this.scanPromise = null;
     });
-    return this.scanPromise;
+    this.scanPromise = current;
+    return current;
   }
 
   private async scanOnce(

@@ -4,6 +4,8 @@
  * 仅负责将传入的只读模型渲染到目标容器，不包含业务逻辑，不读写 Vault。
  */
 
+import { createSelectMenu } from "./SelectMenu";
+
 export interface WeekPlanModel {
   days: readonly {
     key: string;
@@ -30,10 +32,30 @@ export interface WeekPlanModel {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_DAY_INDEX = 6;
 const GROUP_TONE_COUNT = 5;
+const FILTER_ALL = "__all__";
+
+// 仅保存容器内的轻量 UI 状态（项目筛选、折叠态），不修改外部模型也不泄漏内存
+const selectedFilterByHost = new WeakMap<HTMLElement, string>();
+const collapsedGroupsByHost = new WeakMap<HTMLElement, Set<string>>();
+
+function getCollapsedSet(host: HTMLElement): Set<string> {
+  let set = collapsedGroupsByHost.get(host);
+  if (!set) {
+    set = new Set<string>();
+    collapsedGroupsByHost.set(host, set);
+  }
+  return set;
+}
 
 function clampDayIndex(value: number, maxIndex: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(maxIndex, Math.trunc(value)));
+}
+
+function formatShortDateKey(key: string, fallback: string): string {
+  const match = key.match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (match) return `${match[1]}/${match[2]}`;
+  return fallback.trim();
 }
 
 function createCalendarIcon(doc: Document): SVGSVGElement {
@@ -80,7 +102,7 @@ function createCalendarIcon(doc: Document): SVGSVGElement {
   return svg;
 }
 
-function createChevronIcon(doc: Document, direction: "prev" | "next"): SVGSVGElement {
+function createChevronIcon(doc: Document, direction: "prev" | "next" | "down"): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("width", "14");
@@ -93,7 +115,14 @@ function createChevronIcon(doc: Document, direction: "prev" | "next"): SVGSVGEle
   svg.setAttribute("aria-hidden", "true");
 
   const path = doc.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", direction === "prev" ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6");
+  path.setAttribute(
+    "d",
+    direction === "prev"
+      ? "M15 18l-6-6 6-6"
+      : direction === "next"
+        ? "M9 18l6-6-6-6"
+        : "M6 9l6 6 6-6",
+  );
   svg.appendChild(path);
 
   return svg;
@@ -101,25 +130,92 @@ function createChevronIcon(doc: Document, direction: "prev" | "next"): SVGSVGEle
 
 function formatRangeText(days: WeekPlanModel["days"]): string {
   if (days.length === 0) return "";
-  const first = days[0].label.trim();
-  const last = days[days.length - 1].label.trim();
+  const first = formatShortDateKey(days[0].key, days[0].label);
+  const last = formatShortDateKey(days[days.length - 1].key, days[days.length - 1].label);
   if (!first) return last;
   if (!last || first === last) return first;
   return `${first} - ${last}`;
 }
 
-function formatRowRange(
+interface ParsedRowMeta {
+  continuesStart: boolean;
+  continuesEnd: boolean;
+  startOnly: boolean;
+  dueOnly: boolean;
+  overdue: boolean;
+  rangeText: string;
+  srText: string;
+}
+
+function parseRowMeta(
+  row: WeekPlanModel["groups"][number]["rows"][number],
   days: WeekPlanModel["days"],
   start: number,
   end: number,
-  isPoint: boolean,
-): string {
-  const startLabel = days[start]?.label.trim() ?? "";
-  if (isPoint || start === end) return startLabel;
-  const endLabel = days[end]?.label.trim() ?? "";
-  if (!startLabel) return endLabel;
-  if (!endLabel || startLabel === endLabel) return startLabel;
-  return `${startLabel} - ${endLabel}`;
+): ParsedRowMeta {
+  const winStart = days[0]?.key ?? "";
+  const winEnd = days[days.length - 1]?.key ?? "";
+  const todayKey = days.find((d) => d.today)?.key ?? "";
+
+  const startMatch = row.label.match(/(\d{4}-\d{2}-\d{2})\s*开始/);
+  const dueMatch = row.label.match(/(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?\s*截止/);
+  const parsedStart = startMatch?.[1] ?? "";
+  const parsedDue = dueMatch?.[1] ?? "";
+  const parsedDueTime = dueMatch?.[2] ?? "";
+
+  const effectiveFrom = parsedStart || parsedDue;
+  const effectiveTo = parsedDue || parsedStart;
+
+  const continuesStart = Boolean(winStart && effectiveFrom && effectiveFrom < winStart);
+  const continuesEnd = Boolean(winEnd && effectiveTo && effectiveTo > winEnd);
+  const startOnly = Boolean(parsedStart && !parsedDue);
+  const dueOnly = Boolean(!parsedStart && parsedDue);
+  const overdue = Boolean(todayKey && parsedDue && parsedDue < todayKey);
+
+  let rangeText = "";
+  if (parsedStart && parsedDue) {
+    const s = formatShortDateKey(parsedStart, parsedStart);
+    const e = formatShortDateKey(parsedDue, parsedDue);
+    rangeText = s === e ? `${s}${parsedDueTime ? ` ${parsedDueTime}` : ""}` : `${s} - ${e}`;
+  } else if (parsedDue) {
+    rangeText = `${formatShortDateKey(parsedDue, parsedDue)}${parsedDueTime ? ` ${parsedDueTime}` : ""} 截止`;
+  } else if (parsedStart) {
+    rangeText = `${formatShortDateKey(parsedStart, parsedStart)} 开始`;
+  } else {
+    const sDay = days[start];
+    const eDay = days[end];
+    const sLabel = sDay ? formatShortDateKey(sDay.key, sDay.label) : "";
+    const eLabel = eDay ? formatShortDateKey(eDay.key, eDay.label) : "";
+    rangeText = row.point || start === end || !eLabel || sLabel === eLabel
+      ? sLabel
+      : `${sLabel} - ${eLabel}`;
+  }
+
+  const srParts = [row.label.trim() || row.title.trim() || "未命名任务"];
+  const startKey = days[start]?.key;
+  const endKey = days[end]?.key;
+  if (!parsedStart && !parsedDue && startKey) {
+    srParts.push(
+      row.point || start === end || !endKey
+        ? `日期 ${startKey}`
+        : `${startKey} 至 ${endKey}`,
+    );
+  }
+  if (continuesStart) srParts.push("延续自窗口之前");
+  if (continuesEnd) srParts.push("延续至窗口之后");
+  if (startOnly) srParts.push("截止未定");
+  if (dueOnly) srParts.push("仅截止日期");
+  if (overdue) srParts.push("已逾期");
+
+  return {
+    continuesStart,
+    continuesEnd,
+    startOnly,
+    dueOnly,
+    overdue,
+    rangeText,
+    srText: srParts.join("，"),
+  };
 }
 
 /**
@@ -132,14 +228,25 @@ export function renderWeekPlan(
   const doc = container.ownerDocument;
   const dayCount = model.days.length;
   const maxIndex = dayCount > 0 ? Math.min(MAX_DAY_INDEX, dayCount - 1) : MAX_DAY_INDEX;
+  const allVisibleGroups = model.groups.filter((group) => group.rows.length > 0);
+  const groupNames = Array.from(
+    new Set(allVisibleGroups.map((g) => g.name.trim() || "未分组")),
+  );
+  const collapsedSet = getCollapsedSet(container);
+
+  let activeFilter = selectedFilterByHost.get(container) ?? FILTER_ALL;
+  if (activeFilter !== FILTER_ALL && !groupNames.includes(activeFilter)) {
+    activeFilter = FILTER_ALL;
+    selectedFilterByHost.set(container, FILTER_ALL);
+  }
 
   const root = doc.createElement("section");
   root.className = "zd-week-plan";
-  const range = model.days.length ? model.days[0].key + " 至 " + model.days[dayCount - 1].key : "";
-  root.setAttribute("aria-label", "七日计划 " + range);
+  const range = model.days.length ? `${model.days[0].key} 至 ${model.days[dayCount - 1].key}` : "";
+  root.setAttribute("aria-label", `七日计划 ${range}`.trim());
   root.style.setProperty("--zd-wp-days", String(Math.max(1, dayCount)));
 
-  // ── 顶部栏：标题、未排期提示、周切换与今天按钮 ──
+  // ── 顶部栏：标题、未排期提示、项目筛选、周切换与今天按钮 ──
   const header = doc.createElement("header");
   header.className = "zd-week-plan__header";
 
@@ -153,7 +260,7 @@ export function renderWeekPlan(
 
   const titleEl = doc.createElement("h3");
   titleEl.className = "zd-week-plan__title";
-  titleEl.textContent = model.days[0]?.today ? "未来七天" : "七日计划 " + range;
+  titleEl.textContent = model.days[0]?.today ? "未来七天" : "七日计划";
 
   titleWrap.appendChild(iconEl);
   titleWrap.appendChild(titleEl);
@@ -167,6 +274,25 @@ export function renderWeekPlan(
 
   const controls = doc.createElement("div");
   controls.className = "zd-week-plan__controls";
+
+  if (groupNames.length >= 2) {
+    const filterWrap = doc.createElement("div");
+    filterWrap.className = "zd-week-plan__filter";
+    const filterMenu = createSelectMenu(doc, {
+      value: activeFilter,
+      ariaLabel: "按项目筛选七日计划",
+      options: [
+        { value: FILTER_ALL, label: "全部项目" },
+        ...groupNames.map((name) => ({ value: name, label: name })),
+      ],
+      onChange: (value) => {
+        selectedFilterByHost.set(container, value);
+        renderWeekPlan(container, model);
+      },
+    });
+    filterWrap.appendChild(filterMenu);
+    controls.appendChild(filterWrap);
+  }
 
   const todayBtn = doc.createElement("button");
   todayBtn.type = "button";
@@ -213,7 +339,7 @@ export function renderWeekPlan(
   header.appendChild(controls);
   root.appendChild(header);
 
-  // ── 日期表头 ──
+  // ── 日期表头（窄屏吸顶） ──
   if (dayCount > 0) {
     const timelineHead = doc.createElement("div");
     timelineHead.className = "zd-week-plan__grid-head";
@@ -260,7 +386,9 @@ export function renderWeekPlan(
   }
 
   // ── 主体：分组列表或空态 ──
-  const visibleGroups = model.groups.filter((group) => group.rows.length > 0);
+  const visibleGroups = activeFilter === FILTER_ALL
+    ? allVisibleGroups
+    : allVisibleGroups.filter((g) => (g.name.trim() || "未分组") === activeFilter);
 
   if (visibleGroups.length === 0) {
     const empty = doc.createElement("div");
@@ -294,33 +422,69 @@ export function renderWeekPlan(
   body.className = "zd-week-plan__body";
 
   visibleGroups.forEach((group, groupIndex) => {
+    const displayName = group.name.trim() || "未分组";
+    const toneIndex = groupNames.indexOf(displayName);
+    const isCollapsed = collapsedSet.has(displayName);
+
     const groupEl = doc.createElement("section");
     groupEl.className = "zd-week-plan__group";
-    groupEl.dataset.tone = String(groupIndex % GROUP_TONE_COUNT);
+    groupEl.dataset.tone = String((toneIndex >= 0 ? toneIndex : groupIndex) % GROUP_TONE_COUNT);
+    if (isCollapsed) groupEl.dataset.collapsed = "true";
 
-    const groupHeader = doc.createElement("div");
+    const groupHeader = doc.createElement("button");
+    groupHeader.type = "button";
     groupHeader.className = "zd-week-plan__group-header";
+    groupHeader.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+
+    const chevron = doc.createElement("span");
+    chevron.className = "zd-week-plan__group-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.appendChild(createChevronIcon(doc, "down"));
 
     const groupName = doc.createElement("span");
     groupName.className = "zd-week-plan__group-name";
-    groupName.textContent = group.name.trim() || "未分组";
-    groupName.title = groupName.textContent;
-    groupHeader.appendChild(groupName);
+    groupName.textContent = displayName;
+    groupName.title = displayName;
 
-    groupEl.appendChild(groupHeader);
+    const groupCount = doc.createElement("span");
+    groupCount.className = "zd-week-plan__group-count";
+    groupCount.textContent = `${group.rows.length}`;
+    groupCount.setAttribute("aria-label", `${group.rows.length} 项任务`);
+
+    groupHeader.appendChild(chevron);
+    groupHeader.appendChild(groupName);
+    groupHeader.appendChild(groupCount);
 
     const rowsWrap = doc.createElement("div");
     rowsWrap.className = "zd-week-plan__rows";
+    rowsWrap.hidden = isCollapsed;
+
+    groupHeader.addEventListener("click", () => {
+      const nextCollapsed = !rowsWrap.hidden;
+      rowsWrap.hidden = nextCollapsed;
+      if (nextCollapsed) {
+        collapsedSet.add(displayName);
+        groupEl.dataset.collapsed = "true";
+      } else {
+        collapsedSet.delete(displayName);
+        delete groupEl.dataset.collapsed;
+      }
+      groupHeader.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+    });
+
+    groupEl.appendChild(groupHeader);
 
     for (const row of group.rows) {
       const start = clampDayIndex(row.start, maxIndex);
       const end = row.point ? start : Math.max(start, clampDayIndex(row.end, maxIndex));
+      const meta = parseRowMeta(row, model.days, start, end);
 
       const rowBtn = doc.createElement("button");
       rowBtn.type = "button";
       rowBtn.className = "zd-week-plan__row";
-      rowBtn.setAttribute("aria-label", row.label);
-      rowBtn.title = row.label;
+      if (meta.overdue) rowBtn.dataset.overdue = "true";
+      rowBtn.setAttribute("aria-label", meta.srText);
+      rowBtn.title = meta.srText;
       rowBtn.addEventListener("click", () => {
         row.onOpen();
       });
@@ -333,12 +497,21 @@ export function renderWeekPlan(
       titleSpan.textContent = row.title.trim() || "未命名任务";
       rowHead.appendChild(titleSpan);
 
-      const rangeText = formatRowRange(model.days, start, end, row.point);
-      if (rangeText) {
-        const rowRange = doc.createElement("span");
-        rowRange.className = "zd-week-plan__row-range";
-        rowRange.textContent = rangeText;
-        rowHead.appendChild(rowRange);
+      const rangeWrap = doc.createElement("span");
+      rangeWrap.className = "zd-week-plan__row-range";
+      if (meta.overdue) {
+        const overdueTag = doc.createElement("span");
+        overdueTag.className = "zd-week-plan__overdue-tag";
+        overdueTag.textContent = "逾期";
+        rangeWrap.appendChild(overdueTag);
+      }
+      if (meta.rangeText) {
+        const rangeTextNode = doc.createElement("span");
+        rangeTextNode.textContent = meta.rangeText;
+        rangeWrap.appendChild(rangeTextNode);
+      }
+      if (rangeWrap.childElementCount > 0) {
+        rowHead.appendChild(rangeWrap);
       }
 
       const track = doc.createElement("div");
@@ -365,11 +538,16 @@ export function renderWeekPlan(
         const point = doc.createElement("span");
         point.className = "zd-week-plan__point";
         point.style.gridColumn = `${start + 1} / ${start + 2}`;
+        if (meta.overdue) point.dataset.overdue = "true";
         track.appendChild(point);
       } else {
         const bar = doc.createElement("span");
         bar.className = "zd-week-plan__bar";
         bar.style.gridColumn = `${start + 1} / ${end + 2}`;
+        if (meta.continuesStart) bar.dataset.continuesStart = "true";
+        if (meta.continuesEnd) bar.dataset.continuesEnd = "true";
+        if (meta.startOnly) bar.dataset.startOnly = "true";
+        if (meta.overdue) bar.dataset.overdue = "true";
         track.appendChild(bar);
       }
 

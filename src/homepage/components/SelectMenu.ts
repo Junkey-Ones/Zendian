@@ -2,7 +2,7 @@
  * SelectMenu — 山隐 5.0 轻量自定义下拉选择器（纯标准 DOM）
  *
  * 规避各平台原生 <select> 在自定义箭头下仍渲染系统三角的双箭头问题。
- * 支持点击展开、点击外部或按 Escape 收起、方向键上下切换与 Enter 确认。
+ * 支持点击展开、视口自适应向上翻转、点击外部或按 Escape 收起、方向键上下切换与 Enter 确认。
  */
 
 export interface SelectMenuOption {
@@ -38,6 +38,7 @@ function createChevron(doc: Document): SVGSVGElement {
 }
 
 export function createSelectMenu(doc: Document, props: SelectMenuProps): HTMLElement {
+  const win = doc.defaultView ?? window;
   const wrap = doc.createElement("div");
   wrap.className = "zd-select-menu";
 
@@ -67,23 +68,61 @@ export function createSelectMenu(doc: Document, props: SelectMenuProps): HTMLEle
   list.setAttribute("role", "listbox");
   list.hidden = true;
 
+  const updatePlacement = () => {
+    const vv = win.visualViewport;
+    const vpTop = vv ? vv.offsetTop : 0;
+    const vpHeight = vv ? vv.height : win.innerHeight;
+    const margin = 12;
+    const rect = trigger.getBoundingClientRect();
+    const spaceBelow = vpTop + vpHeight - margin - rect.bottom - 4;
+    const spaceAbove = rect.top - 4 - (vpTop + margin);
+    const desired = Math.min(240, Math.max(80, props.options.length * 36 + 8));
+    const openTop = spaceBelow < desired && spaceAbove > spaceBelow;
+    wrap.dataset.placement = openTop ? "top" : "bottom";
+    const maxH = Math.max(120, Math.round(openTop ? spaceAbove : spaceBelow));
+    wrap.style.setProperty("--zd-sm-max-h", `${maxH}px`);
+  };
+
   const close = () => {
     list.hidden = true;
     wrap.dataset.open = "false";
+    delete wrap.dataset.placement;
     trigger.setAttribute("aria-expanded", "false");
-    doc.removeEventListener("click", handleOutside, true);
+    doc.removeEventListener("pointerdown", handleOutside, true);
+    win.removeEventListener("resize", handleViewportChange);
+    win.removeEventListener("scroll", handleViewportChange, true);
+    win.visualViewport?.removeEventListener("resize", handleViewportChange);
   };
 
   const handleOutside = (event: Event) => {
     if (!wrap.isConnected || !wrap.contains(event.target as Node)) close();
   };
 
-  const open = () => {
+  const handleViewportChange = (event: Event) => {
+    if (!wrap.isConnected) {
+      close();
+      return;
+    }
+    if (event.type === "scroll" && event.target instanceof Node && list.contains(event.target)) {
+      return;
+    }
+    updatePlacement();
+  };
+
+  const open = (focusOption = false) => {
     if (!wrap.isConnected) return;
+    updatePlacement();
     list.hidden = false;
     wrap.dataset.open = "true";
     trigger.setAttribute("aria-expanded", "true");
-    doc.addEventListener("click", handleOutside, true);
+    doc.addEventListener("pointerdown", handleOutside, true);
+    win.addEventListener("resize", handleViewportChange);
+    win.addEventListener("scroll", handleViewportChange, true);
+    win.visualViewport?.addEventListener("resize", handleViewportChange);
+    if (focusOption && optionEls.length > 0) {
+      const idx = Math.max(0, props.options.findIndex((o) => o.value === props.value));
+      optionEls[idx]?.focus();
+    }
   };
 
   const optionEls: HTMLLIElement[] = [];
@@ -105,6 +144,7 @@ export function createSelectMenu(doc: Document, props: SelectMenuProps): HTMLEle
       const idx = optionEls.indexOf(item);
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         close();
         trigger.focus();
       } else if (event.key === "ArrowDown" && idx < optionEls.length - 1) {
@@ -125,17 +165,18 @@ export function createSelectMenu(doc: Document, props: SelectMenuProps): HTMLEle
 
   trigger.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (list.hidden) open();
+    if (list.hidden) open(false);
     else close();
   });
 
   trigger.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !list.hidden) {
       event.preventDefault();
+      event.stopPropagation();
       close();
     } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && list.hidden) {
       event.preventDefault();
-      open();
+      open(true);
     }
   });
 

@@ -20,6 +20,18 @@ export interface TaskDrawerModalOptions {
  * - 编辑模式保留乐观并发冲突检测与草稿，支持备注与子任务增删。
  */
 export class TaskDrawerModal extends Modal {
+  constructor(app: App, private options: TaskDrawerModalOptions) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("zendian-shared-modal");
+    new TaskDrawerController(this.contentEl, this.options, () => this.close()).render();
+  }
+}
+
+/** 同一份草稿和保存逻辑可挂载到工作区侧栏或独立弹窗。 */
+export class TaskDrawerController {
   private draft: TaskDetailDraft;
   private subtasks: Array<{ text: string; completed: boolean }>;
   private dirty = false;
@@ -28,8 +40,11 @@ export class TaskDrawerModal extends Modal {
   private conflictNotice = "";
   private readonly requestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-  constructor(app: App, private options: TaskDrawerModalOptions) {
-    super(app);
+  constructor(
+    private host: HTMLElement,
+    private options: TaskDrawerModalOptions,
+    private close: () => void,
+  ) {
     const t = options.task;
     const initialProject = t?.projectPath
       ?? options.defaultProjectKey
@@ -47,15 +62,9 @@ export class TaskDrawerModal extends Modal {
     this.subtasks = (t?.subtasks ?? []).map((s) => ({ text: s.text, completed: Boolean(s.completed) }));
   }
 
-  onOpen(): void {
-    this.modalEl.addClass("zendian-shared-modal");
-    this.render();
-  }
-
-  private render(): void {
-    const host = this.contentEl;
+  render(): void {
     const { mode, task, projects, taskSyncService } = this.options;
-    renderTaskDetailDrawer(host, {
+    renderTaskDetailDrawer(this.host, {
       mode,
       draft: this.draft,
       projects: projects.map((p) => ({ key: p.key, name: p.name })),

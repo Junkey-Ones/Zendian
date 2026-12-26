@@ -378,7 +378,10 @@ const searchApp = {
     },
   },
   metadataCache: {
-    getFileCache: f => f === fHead ? { headings: [{ heading: "9.2 换算截面", position: { start: { line: 1 } } }] } : null,
+    getFileCache: f => f === fHead ? {
+      frontmatter: { aliases: ["换算截面笔记"] },
+      headings: [{ heading: "9.2 换算截面", position: { start: { line: 1 } } }],
+    } : null,
   },
 };
 const searchHits = await searchWorkspaceContent(searchApp, {
@@ -392,6 +395,8 @@ assert.equal(searchHits[1].kind, "title");
 assert.equal(searchHits[1].path, fPdf.path);
 assert.equal(searchHits[2].kind, "heading");
 assert.equal(searchHits[2].path, fHead.path);
+assert.equal(searchHits[2].line, 1);
+assert.equal((await searchWorkspaceContent(searchApp, { query: "换算截面笔记" }))[0].kind, "alias");
 assert.equal(searchHits.some(h => h.kind === "body" && h.path === fBody.path), true);
 assert.equal(searchHits.some(h => h.kind === "task"), true);
 const aborted = new AbortController();

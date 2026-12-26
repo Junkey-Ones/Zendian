@@ -325,7 +325,7 @@ const ProjectCreateStateHarness = new Function('Base', projectCreateStateJs)(cla
 const projectDraftView = new ProjectCreateStateHarness();
 let projectDraftRenders = 0;
 projectDraftView.onOpen = async () => { projectDraftRenders++; };
-const projectDraft = { version: 1, selectedIcon: 'lucide-book-open', name: '未提交项目', number: '1103', description: '保留简介', typeFolder: '课程', parentPath: '工作/2026' };
+const projectDraft = { version: 1, selectedIcon: 'lucide-book-open', name: '未提交项目', number: '1103', description: '保留简介', notes: '保留备忘', typeFolder: '课程', parentPath: '工作/2026' };
 await projectDraftView.setState(projectDraft, {});
 assert.deepEqual(projectDraftView.getState(), projectDraft);
 const projectDraftCopy = projectDraftView.getState();

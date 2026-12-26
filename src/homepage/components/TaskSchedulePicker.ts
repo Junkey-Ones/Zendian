@@ -24,15 +24,36 @@ function parseDate(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+function getViewportBounds(win: Window): { left: number; top: number; width: number; height: number } {
+  const vv = win.visualViewport;
+  if (vv) {
+    return {
+      left: vv.offsetLeft,
+      top: vv.offsetTop,
+      width: vv.width,
+      height: vv.height,
+    };
+  }
+  return {
+    left: 0,
+    top: 0,
+    width: win.innerWidth,
+    height: win.innerHeight,
+  };
+}
+
 export function createTaskSchedulePicker(
   parent: HTMLElement,
   value: TaskScheduleValue,
   onChange: (value: TaskScheduleValue) => void,
 ): () => void {
   const doc = parent.ownerDocument;
+  const win = doc.defaultView ?? window;
   let current = { ...value };
   let panel: HTMLElement | null = null;
+  let backdrop: HTMLElement | null = null;
   let activeTrigger: HTMLButtonElement | null = null;
+  let rafId: number | null = null;
 
   const dateTrigger = createTrigger(parent, "calendar", "选择日期", "选择截止日期");
   const timeTrigger = createTrigger(parent, "clock", "选择时间", "选择截止时间");
@@ -48,7 +69,21 @@ export function createTaskSchedulePicker(
     onChange({ ...current });
   };
 
+  const cancelRaf = (): void => {
+    if (rafId !== null) {
+      win.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  };
+
+  const removeBackdrop = (): void => {
+    backdrop?.remove();
+    backdrop = null;
+  };
+
   const closePanel = (): void => {
+    cancelRaf();
+    removeBackdrop();
     panel?.remove();
     panel = null;
     activeTrigger?.setAttribute("aria-expanded", "false");
@@ -57,16 +92,75 @@ export function createTaskSchedulePicker(
 
   const positionPanel = (): void => {
     if (!panel || !activeTrigger) return;
-    const anchorRect = activeTrigger.getBoundingClientRect();
-    const panelRect = panel.getBoundingClientRect();
+    const vp = getViewportBounds(win);
     const margin = 10;
+    const gap = 8;
+    const isPhoneClass = doc.body.classList.contains("is-phone");
+    const isCompact = isPhoneClass || vp.width <= 520 || vp.height <= 520;
+
+    if (isCompact) {
+      if (!backdrop) {
+        backdrop = doc.body.createDiv({ cls: "zendian-schedule-backdrop" });
+        backdrop.addEventListener("click", () => closePanel());
+      }
+      panel.classList.add("is-compact-sheet");
+      // 适配移动端软键盘与动态工具栏：跟随 visualViewport 底部定位并限制最大高度
+      const bottomInset = Math.max(margin, Math.round(win.innerHeight - (vp.top + vp.height) + margin));
+      const maxH = Math.max(200, Math.round(vp.height - margin * 2 - 8));
+      panel.style.setProperty("--zd-sp-bottom", `${bottomInset}px`);
+      panel.style.setProperty("--zd-sp-max-h", `${maxH}px`);
+      panel.style.left = "";
+      panel.style.top = "";
+      panel.style.visibility = "visible";
+      return;
+    }
+
+    removeBackdrop();
+    panel.classList.remove("is-compact-sheet");
+    panel.style.removeProperty("--zd-sp-bottom");
+
+    const anchorRect = activeTrigger.getBoundingClientRect();
+    // 先解除高度限制以读取自然高度
+    panel.style.setProperty("--zd-sp-max-h", `${Math.max(200, Math.round(vp.height - margin * 2))}px`);
+    const panelRect = panel.getBoundingClientRect();
+
+    const vpRight = vp.left + vp.width;
+    const vpBottom = vp.top + vp.height;
+    const spaceBelow = vpBottom - margin - (anchorRect.bottom + gap);
+    const spaceAbove = anchorRect.top - gap - (vp.top + margin);
+
+    const openAbove = spaceBelow < panelRect.height && spaceAbove > spaceBelow;
+    const availableSpace = Math.max(180, Math.round(openAbove ? spaceAbove : spaceBelow));
+    const effectiveHeight = Math.min(panelRect.height, availableSpace);
+
     let left = anchorRect.left;
-    let top = anchorRect.bottom + 8;
-    if (left + panelRect.width > window.innerWidth - margin) left = window.innerWidth - panelRect.width - margin;
-    if (top + panelRect.height > window.innerHeight - margin) top = anchorRect.top - panelRect.height - 8;
-    panel.style.left = `${Math.max(margin, left)}px`;
-    panel.style.top = `${Math.max(margin, top)}px`;
+    if (left + panelRect.width > vpRight - margin) {
+      left = vpRight - panelRect.width - margin;
+    }
+    left = Math.max(vp.left + margin, left);
+
+    let top = openAbove
+      ? anchorRect.top - effectiveHeight - gap
+      : anchorRect.bottom + gap;
+    top = Math.max(vp.top + margin, Math.min(vpBottom - margin - effectiveHeight, top));
+
+    panel.style.setProperty("--zd-sp-max-h", `${availableSpace}px`);
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
     panel.style.visibility = "visible";
+  };
+
+  const schedulePosition = (event?: Event): void => {
+    if (!panel) return;
+    // 忽略弹层内部滚动（如时间列滑动），避免抖动与重排
+    if (event?.type === "scroll" && event.target instanceof Node && panel.contains(event.target)) {
+      return;
+    }
+    cancelRaf();
+    rafId = win.requestAnimationFrame(() => {
+      rafId = null;
+      positionPanel();
+    });
   };
 
   const openPanel = (trigger: HTMLButtonElement, kind: "date" | "time"): void => {
@@ -84,36 +178,48 @@ export function createTaskSchedulePicker(
     panel.style.visibility = "hidden";
     if (kind === "date") renderCalendar(panel, current.date, emit, closePanel);
     else renderTimePicker(panel, current.time, emit, closePanel);
-    requestAnimationFrame(positionPanel);
+    schedulePosition();
   };
 
-  dateTrigger.addEventListener("click", () => openPanel(dateTrigger, "date"));
-  timeTrigger.addEventListener("click", () => openPanel(timeTrigger, "time"));
+  const onDateClick = () => openPanel(dateTrigger, "date");
+  const onTimeClick = () => openPanel(timeTrigger, "time");
+  dateTrigger.addEventListener("click", onDateClick);
+  timeTrigger.addEventListener("click", onTimeClick);
 
   const onPointerDown = (event: PointerEvent): void => {
+    if (!panel) return;
     const target = event.target as Node;
-    if (panel?.contains(target) || parent.contains(target)) return;
+    if (panel.contains(target) || parent.contains(target) || backdrop?.contains(target)) return;
     closePanel();
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && panel) {
+      event.stopPropagation();
       const trigger = activeTrigger;
       closePanel();
       trigger?.focus();
     }
   };
+  const onResizeOrScroll = (event: Event): void => schedulePosition(event);
+
   doc.addEventListener("pointerdown", onPointerDown);
-  doc.addEventListener("keydown", onKeyDown);
-  window.addEventListener("resize", positionPanel);
-  window.addEventListener("scroll", positionPanel, true);
+  doc.addEventListener("keydown", onKeyDown, true);
+  win.addEventListener("resize", onResizeOrScroll);
+  win.addEventListener("scroll", onResizeOrScroll, true);
+  win.visualViewport?.addEventListener("resize", onResizeOrScroll);
+  win.visualViewport?.addEventListener("scroll", onResizeOrScroll);
   refreshTriggers();
 
   return () => {
     closePanel();
+    dateTrigger.removeEventListener("click", onDateClick);
+    timeTrigger.removeEventListener("click", onTimeClick);
     doc.removeEventListener("pointerdown", onPointerDown);
-    doc.removeEventListener("keydown", onKeyDown);
-    window.removeEventListener("resize", positionPanel);
-    window.removeEventListener("scroll", positionPanel, true);
+    doc.removeEventListener("keydown", onKeyDown, true);
+    win.removeEventListener("resize", onResizeOrScroll);
+    win.removeEventListener("scroll", onResizeOrScroll, true);
+    win.visualViewport?.removeEventListener("resize", onResizeOrScroll);
+    win.visualViewport?.removeEventListener("scroll", onResizeOrScroll);
   };
 }
 
@@ -237,7 +343,8 @@ function renderTimePicker(
     close();
   });
 
-  requestAnimationFrame(() => {
+  const win = panel.ownerDocument.defaultView ?? window;
+  win.requestAnimationFrame(() => {
     hourColumn.querySelector(".is-selected")?.scrollIntoView({ block: "center" });
     minuteColumn.querySelector(".is-selected")?.scrollIntoView({ block: "center" });
   });

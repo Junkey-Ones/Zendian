@@ -11,6 +11,7 @@ export interface ProjectCreationOptions {
   parentPath: string;
   category: string;
   description: string;
+  notes?: string;
   icon: string;
   subfolders: Array<{ name: string; icon?: string }>;
 }
@@ -33,11 +34,11 @@ export function previewProjectCreation(
   const targetPath = [parent, folderName].filter(Boolean).join("/");
   const tree = [
     `${targetPath}/`,
-    `${targetPath}/${PROJECT_HOME_FILENAME}`,
+    `  ${PROJECT_HOME_FILENAME}`,
     ...options.subfolders
       .map((s) => s.name.trim())
       .filter(Boolean)
-      .map((sub) => `${targetPath}/${sub}/`),
+      .map((sub) => `  ${sub}/`),
   ];
   const overlaps = (folder: string) =>
     !folder || folder === "/" || targetPath === folder || targetPath.startsWith(`${folder}/`) || folder.startsWith(`${targetPath}/`);
@@ -102,7 +103,9 @@ export class ProjectCreationService {
         await this.app.vault.createFolder(directory);
         if (template.icon) icons[`${path}/${template.name}`] = template.icon;
       }
-      await this.app.vault.create(`${stagePath}/${PROJECT_HOME_FILENAME}`, JSON.stringify(createDefaultConsoleData(name, options.icon, options.category || "未分类", options.description.trim()), null, 2));
+      const data = createDefaultConsoleData(name, options.icon, options.category || "未分类", options.description.trim());
+      if (options.notes?.trim()) data.overview = { markdown: options.notes };
+      await this.app.vault.create(`${stagePath}/${PROJECT_HOME_FILENAME}`, JSON.stringify(data, null, 2));
       const stage = this.app.vault.getAbstractFileByPath(stagePath);
       if (!stage) throw new Error("项目暂存目录未创建");
       for (let i = 1; i < segments.length; i++) {

@@ -235,17 +235,22 @@ export function renderMonthCalendar(
     if (!day.inMonth) cell.dataset.outside = "true";
     if (day.today) cell.dataset.today = "true";
     if (day.selected) cell.dataset.selected = "true";
+    cell.addEventListener("click", () => {
+      model.onSelectDay(day.key);
+    });
 
     const dayBtn = doc.createElement("button");
     dayBtn.type = "button";
     dayBtn.className = "zd-month-cal__day-btn";
     dayBtn.setAttribute("aria-pressed", day.selected ? "true" : "false");
+    if (day.today) dayBtn.setAttribute("aria-current", "date");
     const countTotal = day.bars.length + (day.overflowCount ?? 0);
     dayBtn.setAttribute(
       "aria-label",
       `${day.key}${day.today ? "，今天" : ""}${countTotal > 0 ? `，${countTotal} 项任务` : ""}`,
     );
-    dayBtn.addEventListener("click", () => {
+    dayBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
       model.onSelectDay(day.key);
     });
 

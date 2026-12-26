@@ -56,6 +56,9 @@ const PRIORITY_LABEL: Record<TaskListPriority, string> = {
   low: "低",
 };
 
+// 按宿主容器保存搜索词，重渲染时不丢失，不污染外部模型
+const searchQueryByHost = new WeakMap<HTMLElement, string>();
+
 function toneOf(value: number | undefined, fallback: number): string {
   const n = typeof value === "number" && Number.isFinite(value) ? Math.abs(Math.trunc(value)) : fallback;
   return String(n % TONE_COUNT);
@@ -90,6 +93,28 @@ function createListIcon(doc: Document): SVGSVGElement {
   return svg;
 }
 
+function createSearchIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.9");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const circle = doc.createElementNS(SVG_NS, "circle");
+  circle.setAttribute("cx", "11");
+  circle.setAttribute("cy", "11");
+  circle.setAttribute("r", "7");
+  svg.appendChild(circle);
+  const handle = doc.createElementNS(SVG_NS, "path");
+  handle.setAttribute("d", "M16.5 16.5L21 21");
+  svg.appendChild(handle);
+  return svg;
+}
+
 function createChevronDownIcon(doc: Document): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -117,6 +142,7 @@ export function renderTaskListPanel(
 ): void {
   const doc = container.ownerDocument;
   const heading = model.title?.trim() || "任务列表";
+  const initialQuery = searchQueryByHost.get(container) ?? "";
 
   const root = doc.createElement("section");
   root.className = "zd-task-list";
@@ -159,38 +185,6 @@ export function renderTaskListPanel(
 
   root.appendChild(header);
 
-  // ── 筛选标签栏 ──
-  if (model.filters && model.filters.length > 0) {
-    const filterBar = doc.createElement("div");
-    filterBar.className = "zd-task-list__filters";
-    filterBar.setAttribute("role", "group");
-    filterBar.setAttribute("aria-label", "任务筛选");
-
-    for (const chip of model.filters) {
-      const btn = doc.createElement("button");
-      btn.type = "button";
-      btn.className = "zd-task-list__filter-chip";
-      btn.setAttribute("aria-pressed", chip.active ? "true" : "false");
-      if (chip.active) btn.dataset.active = "true";
-      btn.addEventListener("click", () => chip.onSelect());
-
-      const labelSpan = doc.createElement("span");
-      labelSpan.textContent = chip.label;
-      btn.appendChild(labelSpan);
-
-      if (typeof chip.count === "number") {
-        const countSpan = doc.createElement("span");
-        countSpan.className = "zd-task-list__filter-count";
-        countSpan.textContent = String(chip.count);
-        btn.appendChild(countSpan);
-      }
-
-      filterBar.appendChild(btn);
-    }
-
-    root.appendChild(filterBar);
-  }
-
   // ── 错误态 ──
   if (model.error) {
     const errBox = doc.createElement("div");
@@ -216,8 +210,120 @@ export function renderTaskListPanel(
     return;
   }
 
-  // ── 空态 ──
   const visibleGroups = model.groups.filter((g) => g.rows.length > 0);
+  const showToolbar = Boolean((model.filters && model.filters.length > 0) || visibleGroups.length > 0 || initialQuery);
+
+  let searchInput: HTMLInputElement | null = null;
+  let clearSearchBtn: HTMLButtonElement | null = null;
+  const groupRecords: Array<{
+    el: HTMLElement;
+    countEl: HTMLElement;
+    rowsWrap: HTMLElement | null;
+    searchRows: Array<{ el: HTMLElement; haystack: string }>;
+  }> = [];
+  let noMatchEl: HTMLElement | null = null;
+
+  const applySearch = (rawQuery: string) => {
+    const needle = rawQuery.trim().toLowerCase();
+    searchQueryByHost.set(container, rawQuery);
+    if (clearSearchBtn) clearSearchBtn.hidden = !rawQuery;
+
+    let totalMatched = 0;
+    for (const rec of groupRecords) {
+      let groupMatched = 0;
+      for (const r of rec.searchRows) {
+        const match = !needle || r.haystack.includes(needle);
+        r.el.hidden = !match;
+        if (match) groupMatched++;
+      }
+      rec.el.hidden = needle.length > 0 && groupMatched === 0;
+      rec.countEl.textContent = needle.length > 0 ? `${groupMatched} 项` : `${rec.searchRows.length} 项`;
+      if (needle.length > 0 && groupMatched > 0 && rec.rowsWrap) {
+        rec.rowsWrap.hidden = false;
+      }
+      totalMatched += groupMatched;
+    }
+    if (noMatchEl) {
+      noMatchEl.hidden = !(needle.length > 0 && totalMatched === 0);
+    }
+  };
+
+  if (showToolbar) {
+    const toolbar = doc.createElement("div");
+    toolbar.className = "zd-task-list__toolbar";
+
+    if (model.filters && model.filters.length > 0) {
+      const filterBar = doc.createElement("div");
+      filterBar.className = "zd-task-list__filters";
+      filterBar.setAttribute("role", "group");
+      filterBar.setAttribute("aria-label", "任务筛选");
+
+      for (const chip of model.filters) {
+        const btn = doc.createElement("button");
+        btn.type = "button";
+        btn.className = "zd-task-list__filter-chip";
+        btn.setAttribute("aria-pressed", chip.active ? "true" : "false");
+        if (chip.active) btn.dataset.active = "true";
+        btn.addEventListener("click", () => chip.onSelect());
+
+        const labelSpan = doc.createElement("span");
+        labelSpan.textContent = chip.label;
+        btn.appendChild(labelSpan);
+
+        if (typeof chip.count === "number") {
+          const countSpan = doc.createElement("span");
+          countSpan.className = "zd-task-list__filter-count";
+          countSpan.textContent = String(chip.count);
+          btn.appendChild(countSpan);
+        }
+
+        filterBar.appendChild(btn);
+      }
+
+      toolbar.appendChild(filterBar);
+    }
+
+    if (visibleGroups.length > 0 || initialQuery) {
+      const searchWrap = doc.createElement("div");
+      searchWrap.className = "zd-task-list__search-wrap";
+
+      const sIcon = doc.createElement("span");
+      sIcon.className = "zd-task-list__search-icon";
+      sIcon.setAttribute("aria-hidden", "true");
+      sIcon.appendChild(createSearchIcon(doc));
+
+      searchInput = doc.createElement("input");
+      searchInput.type = "search";
+      searchInput.className = "zd-task-list__search-input";
+      searchInput.value = initialQuery;
+      searchInput.placeholder = "搜索任务…";
+      searchInput.setAttribute("aria-label", "搜索当前列表中的任务");
+      searchInput.addEventListener("input", () => {
+        applySearch(searchInput?.value ?? "");
+      });
+
+      clearSearchBtn = doc.createElement("button");
+      clearSearchBtn.type = "button";
+      clearSearchBtn.className = "zd-task-list__search-clear";
+      clearSearchBtn.textContent = "×";
+      clearSearchBtn.setAttribute("aria-label", "清除搜索");
+      clearSearchBtn.hidden = !initialQuery;
+      clearSearchBtn.addEventListener("click", () => {
+        if (searchInput) {
+          searchInput.value = "";
+          applySearch("");
+          searchInput.focus();
+        }
+      });
+
+      searchWrap.append(sIcon, searchInput, clearSearchBtn);
+      toolbar.appendChild(searchWrap);
+    }
+
+    root.appendChild(toolbar);
+  }
+
+  // ── 空态 ──
   if (visibleGroups.length === 0) {
     const empty = doc.createElement("div");
     empty.className = "zd-task-list__empty";
@@ -264,80 +370,118 @@ export function renderTaskListPanel(
 
     groupEl.appendChild(groupHeader);
 
-    if (!group.collapsed) {
-      const rowsWrap = doc.createElement("div");
-      rowsWrap.className = "zd-task-list__rows";
+    const rowsWrap = doc.createElement("div");
+    rowsWrap.className = "zd-task-list__rows";
+    rowsWrap.hidden = Boolean(group.collapsed);
 
-      for (const row of group.rows) {
-        const rowEl = doc.createElement("div");
-        rowEl.className = "zd-task-list__row";
-        if (row.completed) rowEl.dataset.completed = "true";
-        if (row.overdue && !row.completed) rowEl.dataset.overdue = "true";
+    const searchRows: Array<{ el: HTMLElement; haystack: string }> = [];
+    for (const row of group.rows) {
+      const rowEl = doc.createElement("div");
+      rowEl.className = "zd-task-list__row";
+      if (row.completed) rowEl.dataset.completed = "true";
+      if (row.overdue && !row.completed) rowEl.dataset.overdue = "true";
 
-        const checkbox = doc.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.className = "zd-task-list__checkbox";
-        checkbox.checked = row.completed;
-        checkbox.setAttribute(
-          "aria-label",
-          row.completed ? `取消完成：${row.title}` : `标记完成：${row.title}`,
-        );
-        checkbox.addEventListener("change", () => {
-          row.onToggle(checkbox.checked);
-        });
+      const checkWrap = doc.createElement("label");
+      checkWrap.className = "zd-task-list__check-wrap";
+      const checkbox = doc.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "zd-task-list__checkbox";
+      checkbox.checked = row.completed;
+      checkbox.setAttribute(
+        "aria-label",
+        row.completed ? `取消完成：${row.title}` : `标记完成：${row.title}`,
+      );
+      checkbox.addEventListener("change", () => {
+        row.onToggle(checkbox.checked);
+      });
+      checkWrap.appendChild(checkbox);
 
-        const openBtn = doc.createElement("button");
-        openBtn.type = "button";
-        openBtn.className = "zd-task-list__row-btn";
-        openBtn.setAttribute("aria-label", row.label);
-        openBtn.title = row.label;
-        openBtn.addEventListener("click", () => row.onOpen());
+      const openBtn = doc.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "zd-task-list__row-btn";
+      openBtn.setAttribute("aria-label", row.label);
+      openBtn.title = row.label;
+      openBtn.addEventListener("click", () => row.onOpen());
 
-        const titleSpan = doc.createElement("span");
-        titleSpan.className = "zd-task-list__row-title";
-        titleSpan.textContent = row.title.trim() || "未命名任务";
-        openBtn.appendChild(titleSpan);
+      const titleSpan = doc.createElement("span");
+      titleSpan.className = "zd-task-list__row-title";
+      titleSpan.textContent = row.title.trim() || "未命名任务";
+      openBtn.appendChild(titleSpan);
 
-        const meta = doc.createElement("span");
-        meta.className = "zd-task-list__row-meta";
+      const meta = doc.createElement("span");
+      meta.className = "zd-task-list__row-meta";
 
-        if (row.dateLabel) {
-          const dateSpan = doc.createElement("span");
-          dateSpan.className = "zd-task-list__date";
-          dateSpan.textContent = row.dateLabel;
-          meta.appendChild(dateSpan);
-        }
-
-        if (row.point) {
-          const pointDot = doc.createElement("span");
-          pointDot.className = "zd-task-list__point";
-          pointDot.setAttribute("aria-hidden", "true");
-          meta.appendChild(pointDot);
-        }
-
-        if (row.priority !== "normal") {
-          const pri = doc.createElement("span");
-          pri.className = "zd-task-list__priority";
-          pri.dataset.priority = row.priority;
-          pri.textContent = PRIORITY_LABEL[row.priority];
-          meta.appendChild(pri);
-        }
-
-        if (meta.childElementCount > 0) {
-          openBtn.appendChild(meta);
-        }
-
-        rowEl.appendChild(checkbox);
-        rowEl.appendChild(openBtn);
-        rowsWrap.appendChild(rowEl);
+      if (row.dateLabel) {
+        const dateSpan = doc.createElement("span");
+        dateSpan.className = "zd-task-list__date";
+        dateSpan.textContent = row.dateLabel;
+        meta.appendChild(dateSpan);
       }
 
-      groupEl.appendChild(rowsWrap);
+      if (row.overdue && !row.completed && !(row.dateLabel?.includes("逾期"))) {
+        const overdueTag = doc.createElement("span");
+        overdueTag.className = "zd-task-list__overdue";
+        overdueTag.textContent = "逾期";
+        meta.appendChild(overdueTag);
+      }
+
+      if (row.point) {
+        const pointDot = doc.createElement("span");
+        pointDot.className = "zd-task-list__point";
+        pointDot.setAttribute("aria-hidden", "true");
+        meta.appendChild(pointDot);
+      }
+
+      if (row.priority !== "normal") {
+        const pri = doc.createElement("span");
+        pri.className = "zd-task-list__priority";
+        pri.dataset.priority = row.priority;
+        pri.textContent = PRIORITY_LABEL[row.priority];
+        meta.appendChild(pri);
+      }
+
+      if (meta.childElementCount > 0) {
+        openBtn.appendChild(meta);
+      }
+
+      rowEl.appendChild(checkWrap);
+      rowEl.appendChild(openBtn);
+      rowsWrap.appendChild(rowEl);
+
+      searchRows.push({
+        el: rowEl,
+        haystack: `${group.name} ${row.title} ${row.dateLabel ?? ""} ${PRIORITY_LABEL[row.priority]}`.toLowerCase(),
+      });
     }
 
+    groupEl.appendChild(rowsWrap);
+    groupRecords.push({ el: groupEl, countEl: groupCount, rowsWrap, searchRows });
     body.appendChild(groupEl);
   });
 
+  noMatchEl = doc.createElement("div");
+  noMatchEl.className = "zd-task-list__empty";
+  noMatchEl.hidden = true;
+  const noMatchText = doc.createElement("span");
+  noMatchText.textContent = "未找到匹配任务";
+  const resetBtn = doc.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.className = "zd-task-list__filter-chip";
+  resetBtn.textContent = "清除搜索";
+  resetBtn.addEventListener("click", () => {
+    if (searchInput) {
+      searchInput.value = "";
+      applySearch("");
+      searchInput.focus();
+    }
+  });
+  noMatchEl.append(noMatchText, resetBtn);
+  body.appendChild(noMatchEl);
+
   root.appendChild(body);
   container.replaceChildren(root);
+
+  if (initialQuery) {
+    applySearch(initialQuery);
+  }
 }

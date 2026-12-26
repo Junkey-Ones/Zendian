@@ -10,7 +10,7 @@
   --zd-pf-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
   --zd-pf-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
   --zd-pf-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
-  --zd-pf-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
+  --zd-pf-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #5f6f66)));
   --zd-pf-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
 
   box-sizing: border-box;
@@ -34,14 +34,20 @@
 
 .theme-dark .zd-proj-form {
   --zd-pf-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+  --zd-pf-text-faint: var(--zd-ui-text-faint, var(--text-faint, #9aa59e));
 }
 
-.zd-proj-form__header {
+.zd-proj-form > .zd-proj-form__header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
   border-bottom: 1px solid var(--zd-pf-border);
+  border-radius: 14px 14px 0 0;
+  background: var(--zd-shanyin-paper, var(--zd-pf-surface));
 }
 
 .zd-proj-form__title {
@@ -51,14 +57,18 @@
 }
 
 .zd-proj-form__close-btn {
-  width: 28px;
-  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: none;
   border-radius: var(--zd-radius-full, 9999px);
   background: transparent;
   color: var(--zd-pf-text-muted);
   font-size: 18px;
+  line-height: 1;
   cursor: pointer;
 }
 
@@ -72,6 +82,7 @@
   padding: 8px 12px;
   border-radius: var(--zd-radius-md, 8px);
   font-size: 12px;
+  line-height: 1.45;
 }
 
 .zd-proj-form__alert--warn {
@@ -92,7 +103,7 @@
 }
 
 .zd-proj-form__readonly-path {
-  padding: 7px 10px;
+  padding: 8px 11px;
   border: 1px solid var(--zd-pf-border);
   border-radius: var(--zd-radius-md, 8px);
   background: var(--zd-pf-surface-alt);
@@ -103,8 +114,8 @@
 }
 
 .zd-proj-form__hint {
-  margin: -6px 0 0;
-  font-size: 11px;
+  margin: -1px 0 0;
+  font-size: 11.5px;
   color: var(--zd-pf-text-faint);
 }
 
@@ -112,6 +123,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
 }
 
 .zd-proj-form__label {
@@ -120,10 +132,17 @@
   color: var(--zd-pf-text-muted);
 }
 
+.zd-proj-form__label--inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .zd-proj-form__input,
 .zd-proj-form__select,
 .zd-proj-form__textarea {
   width: 100%;
+  min-width: 0;
   min-height: 36px;
   padding: 7px 12px;
   border: 1px solid var(--zd-pf-border-strong);
@@ -133,6 +152,11 @@
   font-family: inherit;
   font-size: 13px;
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.zd-proj-form__input--mono {
+  font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
+  font-size: 12.5px;
 }
 
 .zd-proj-form__input:hover,
@@ -160,11 +184,15 @@
   border: 1px solid color-mix(in srgb, var(--zd-pf-accent) 24%, var(--zd-pf-border));
   border-radius: var(--zd-radius-md, 8px);
   background: color-mix(in srgb, var(--zd-pf-accent) 7%, var(--zd-pf-surface));
+  min-width: 0;
 }
 
 .zd-proj-form__preview-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: var(--zd-font-semibold, 600);
   color: var(--zd-pf-accent);
 }
@@ -175,50 +203,79 @@
   list-style: none;
   font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.7;
   color: var(--zd-pf-text-muted);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .zd-proj-form__preview-item {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   white-space: pre;
 }
 
 .zd-proj-form__preview-branch {
-  color: var(--zd-pf-border-strong);
+  color: color-mix(in srgb, var(--zd-pf-text-faint) 68%, transparent);
   user-select: none;
+}
+
+.zd-proj-form__preview-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+  color: var(--zd-pf-accent);
+  opacity: 0.85;
+  flex-shrink: 0;
 }
 
 .zd-proj-form__preview-name {
   color: var(--zd-pf-text-muted);
 }
 
-.zd-proj-form__footer {
+.zd-proj-form__preview-name--folder {
+  color: var(--zd-pf-text);
+}
+
+.zd-proj-form > .zd-proj-form__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--zd-pf-border);
-  background: color-mix(in srgb, var(--zd-pf-surface-alt) 55%, var(--zd-pf-surface));
+  border-radius: 0 0 14px 14px;
+  background: var(--zd-shanyin-paper, var(--zd-pf-surface));
 }
 
 .zd-proj-form__primary-btn,
 .zd-proj-form__secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 32px;
   padding: 0 14px;
-  border-radius: var(--zd-radius-full, 9999px);
+  border-radius: var(--zd-radius-md, 8px);
   font-family: inherit;
   font-size: 12px;
   font-weight: var(--zd-font-medium, 500);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .zd-proj-form__primary-btn {
   border: 1px solid transparent;
   background: var(--zd-pf-accent);
   color: var(--zd-pf-btn-text);
+}
+
+.zd-proj-form__primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .zd-proj-form__secondary-btn {
@@ -230,4 +287,37 @@
 .zd-proj-form :is(button, input, select, textarea):focus-visible {
   outline: var(--zd-ui-focus-ring, 2px solid var(--zd-pf-accent));
   outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .zd-proj-form__input,
+  .zd-proj-form__textarea {
+    font-size: 16px;
+    min-height: 40px;
+  }
+
+  .zd-proj-form__close-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .zd-proj-form > .zd-proj-form__footer :is(.zd-proj-form__primary-btn, .zd-proj-form__secondary-btn) {
+    min-height: 38px;
+    height: 38px;
+  }
+}
+
+@media (pointer: coarse) {
+  .zd-proj-form__primary-btn,
+  .zd-proj-form__secondary-btn {
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zd-proj-form__input,
+  .zd-proj-form__select,
+  .zd-proj-form__textarea {
+    transition: none;
+  }
 }

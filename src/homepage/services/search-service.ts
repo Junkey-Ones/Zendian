@@ -117,7 +117,9 @@ export async function searchWorkspaceContent(
           ? [rawAliases]
           : [];
       const aliasHit = aliases.find((a) => a.toLocaleLowerCase().includes(needle));
-      if (aliasHit) {
+      // A partial alias should not hide a direct jump to a matching section.
+      const headingHit = cache?.headings?.find((h) => h.heading.toLocaleLowerCase().includes(needle));
+      if (aliasHit && (!headingHit || aliasHit.toLocaleLowerCase() === needle)) {
         hits.push({
           id: `alias:${file.path}`,
           kind: "alias",
@@ -132,7 +134,6 @@ export async function searchWorkspaceContent(
         continue;
       }
 
-      const headingHit = cache?.headings?.find((h) => h.heading.toLocaleLowerCase().includes(needle));
       if (headingHit) {
         hits.push({
           id: `heading:${file.path}#${headingHit.heading}`,
