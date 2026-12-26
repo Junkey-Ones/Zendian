@@ -206,7 +206,7 @@ writeJson(`${courseDir}/项目主页.home`, makeHomeData({
   description: 'P0 基线测试课程项目：包含第八/九章、嵌入复习资料、同名文件及 >200 文件目录。',
   tasks: UNIFIED_TASKS.course,
   milestones: [
-    { id: 'ms-course-1', title: '期末考试复习节点', dueDate: '2027-01-08', completed: false },
+    { id: 'ms-course-1', title: '期末考试复习节点', deadline: '2027-01-08', deliverables: [], completed: false },
   ],
 }));
 
@@ -337,8 +337,8 @@ writeJson(`${compDir}/项目主页.home`, makeHomeData({
   description: 'P0 基线测试竞赛项目：包含交付物、同名任务（数据复核）与已完成任务。',
   tasks: UNIFIED_TASKS.competition,
   deliverables: [
-    { id: 'del-comp-1', name: '计算书初稿.pdf', status: 'draft', updatedAt: NOW },
-    { id: 'del-comp-2', name: '模型导出包.zip', status: 'exported', updatedAt: NOW },
+    { id: 'del-comp-1', name: '计算书初稿.pdf', path: '交付物/计算书初稿', status: 'in-progress', description: '初稿', updatedAt: NOW },
+    { id: 'del-comp-2', name: '模型导出包.zip', path: '交付物/模型导出包', status: 'in-progress', description: '已导出，尚未提交', updatedAt: NOW },
   ],
 }));
 writeFile(`${compDir}/交付物/说明.md`, `# 交付清单说明\n\n区分三个状态：完成制作、已导出、已提交。\n`);
