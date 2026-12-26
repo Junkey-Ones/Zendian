@@ -136,7 +136,7 @@ body.theme-dark:not(.theme-dark-apple) {
   --border-color: #2c2c2e;
   --primary-color: var(--color-accent, #0a84ff);
   --secondary-color: var(--color-accent-2, #5e5ce6);
-  --accent-color: #30d158;
+  --accent-color: var(--interactive-accent, var(--color-accent, #0a84ff));
   --glow-color: rgba(10, 132, 255, 0.5);
   --hover-background-color: #0a84ff;
   --select-text-bg-color: rgba(10, 132, 255, 0.35);
@@ -1273,7 +1273,7 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
   transform-origin: center;
   min-width: 1.2em;
   text-align: right;
-  font-family: "Cascadia Code", "Lucida Console", monospace;
+  font-family: var(--font-monospace);
   font-weight: 700;
   color: var(--primary-color);
   transition: transform 0.25s ease, text-shadow 0.25s ease, color 0.25s ease
@@ -1474,7 +1474,7 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
 
 .markdown-source-view.mod-cm6 .list-number {
   color: var(--primary-color) !important;
-  font-family: "Cascadia Code", "Lucida Console", monospace !important;
+  font-family: var(--font-monospace) !important;
   font-weight: bold;
   margin-right: 4px;
   display: inline-block;

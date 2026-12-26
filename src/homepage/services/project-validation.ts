@@ -1,3 +1,4 @@
+import { isTaskScheduleValid } from "../../services/task-schedule";
 import type { ProjectConsoleData } from "../types";
 import { isPortableProjectPath } from "../../utils/project-path";
 
@@ -30,6 +31,9 @@ export function isProjectData(value: unknown): value is ProjectConsoleData {
   if (data.updatedAt !== undefined && (typeof data.updatedAt !== "string" || !Number.isFinite(Date.parse(data.updatedAt)))) return false;
   if (!data.tasks.every(task => task && typeof task === "object" && typeof task.text === "string" && typeof task.completed === "boolean")) return false;
   if (!uniqueIds(data.tasks, true)) return false;
+  // Legacy tasks without a planned start retain the original import contract.
+  if (!data.tasks.every(task => task.startDate === undefined ||
+      isTaskScheduleValid(task.due, task.dueTime, task.startDate))) return false;
   if (!data.tasks.every(task => task.linkedFile === undefined || (typeof task.linkedFile === "string" && !/[\\:]/.test(task.linkedFile) && !task.linkedFile.startsWith("/") && task.linkedFile.split("/").every((part: string) => part && part !== "." && part !== "..")))) return false;
   if (data.deliverables !== undefined && !Array.isArray(data.deliverables)) return false;
   if (Array.isArray(data.deliverables)) {

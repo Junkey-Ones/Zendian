@@ -1,0 +1,646 @@
+/* ============================================================
+   ZENdian 5.0「山隐」— 七日甘特图纯展示组件
+   ============================================================ */
+
+.zd-week-plan {
+  --zd-wp-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
+  --zd-wp-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
+  --zd-wp-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
+  --zd-wp-hover: var(--zd-ui-control-hover, var(--zd-bg-hover, rgba(0, 0, 0, 0.04)));
+  --zd-wp-border: var(--zd-ui-divider, var(--zd-border-default, var(--background-modifier-border, #e5e7eb)));
+  --zd-wp-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
+  --zd-wp-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
+  --zd-wp-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
+  --zd-wp-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
+  --zd-wp-today-bg: color-mix(in srgb, var(--zd-wp-accent) 9%, transparent);
+  --zd-wp-today-line: color-mix(in srgb, var(--zd-wp-accent) 45%, transparent);
+  --zd-wp-slot-idle: color-mix(in srgb, var(--zd-wp-text) 7%, transparent);
+  --zd-wp-label-col: minmax(148px, 1.35fr);
+  --zd-wp-days: 7;
+
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--zd-space-4, 16px);
+  border: 1px solid var(--zd-wp-border);
+  border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
+  background: var(--zd-wp-surface);
+  color: var(--zd-wp-text);
+  box-shadow: var(--zd-ui-shadow-card, var(--zd-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.05)));
+}
+
+.zd-week-plan *,
+.zd-week-plan *::before,
+.zd-week-plan *::after {
+  box-sizing: border-box;
+}
+
+/* ── 分组山隐色板 ── */
+.zd-week-plan__group[data-tone="0"] {
+  --zd-wp-group-color: #5b9a78;
+}
+
+.zd-week-plan__group[data-tone="1"] {
+  --zd-wp-group-color: #6596bd;
+}
+
+.zd-week-plan__group[data-tone="2"] {
+  --zd-wp-group-color: #d99b52;
+}
+
+.zd-week-plan__group[data-tone="3"] {
+  --zd-wp-group-color: #968392;
+}
+
+.zd-week-plan__group[data-tone="4"] {
+  --zd-wp-group-color: #5f9ea0;
+}
+
+.theme-dark .zd-week-plan {
+  --zd-wp-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+  --zd-wp-today-bg: color-mix(in srgb, var(--zd-wp-accent) 14%, transparent);
+  --zd-wp-today-line: color-mix(in srgb, var(--zd-wp-accent) 55%, transparent);
+  --zd-wp-slot-idle: color-mix(in srgb, var(--zd-wp-text) 10%, transparent);
+}
+
+.theme-dark .zd-week-plan__group[data-tone="0"] {
+  --zd-wp-group-color: #6bb08b;
+}
+
+.theme-dark .zd-week-plan__group[data-tone="1"] {
+  --zd-wp-group-color: #77aad2;
+}
+
+.theme-dark .zd-week-plan__group[data-tone="2"] {
+  --zd-wp-group-color: #e3aa66;
+}
+
+.theme-dark .zd-week-plan__group[data-tone="3"] {
+  --zd-wp-group-color: #ab98a7;
+}
+
+.theme-dark .zd-week-plan__group[data-tone="4"] {
+  --zd-wp-group-color: #70b2b4;
+}
+
+/* ── 顶部栏 ── */
+.zd-week-plan__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zd-space-2, 8px) var(--zd-space-3, 12px);
+  margin-bottom: var(--zd-space-3, 12px);
+}
+
+.zd-week-plan__title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zd-space-2, 8px);
+  min-width: 0;
+}
+
+.zd-week-plan__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--zd-radius-md, 8px);
+  background: color-mix(in srgb, var(--zd-wp-accent) 12%, transparent);
+  color: var(--zd-wp-accent);
+  flex-shrink: 0;
+}
+
+.zd-week-plan__title {
+  margin: 0;
+  font-size: var(--zd-text-base, 15px);
+  font-weight: var(--zd-font-semibold, 600);
+  line-height: var(--zd-leading-snug, 1.375);
+  color: var(--zd-wp-text);
+}
+
+.zd-week-plan__unscheduled {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--zd-radius-full, 9999px);
+  border: 1px solid color-mix(in srgb, var(--zd-wp-accent) 22%, var(--zd-wp-border));
+  background: color-mix(in srgb, var(--zd-wp-accent) 9%, transparent);
+  color: var(--zd-wp-text-muted);
+  font-size: var(--zd-text-xs, 11px);
+  font-weight: var(--zd-font-medium, 500);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.zd-week-plan__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zd-space-2, 8px);
+  margin-left: auto;
+}
+
+.zd-week-plan__today-btn,
+.zd-week-plan__nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--zd-wp-text);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.zd-week-plan__today-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--zd-radius-full, 9999px);
+  border-color: var(--zd-wp-border);
+  background: var(--zd-wp-surface-alt);
+  font-size: var(--zd-text-xs, 11px);
+  font-weight: var(--zd-font-medium, 500);
+  white-space: nowrap;
+}
+
+.zd-week-plan__today-btn:hover {
+  border-color: color-mix(in srgb, var(--zd-wp-accent) 36%, var(--zd-wp-border-strong));
+  background: color-mix(in srgb, var(--zd-wp-accent) 10%, var(--zd-wp-surface-alt));
+  color: var(--zd-wp-accent);
+}
+
+.zd-week-plan__pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 4px;
+  border: 1px solid var(--zd-wp-border);
+  border-radius: var(--zd-radius-full, 9999px);
+  background: var(--zd-wp-surface-alt);
+}
+
+.zd-week-plan__nav-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--zd-radius-full, 9999px);
+  color: var(--zd-wp-text-muted);
+}
+
+.zd-week-plan__nav-btn:hover {
+  background: var(--zd-wp-hover);
+  color: var(--zd-wp-text);
+}
+
+.zd-week-plan__range {
+  padding: 0 6px;
+  font-size: var(--zd-text-xs, 11px);
+  font-weight: var(--zd-font-medium, 500);
+  color: var(--zd-wp-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.zd-week-plan__today-btn:focus-visible,
+.zd-week-plan__nav-btn:focus-visible,
+.zd-week-plan__row:focus-visible {
+  outline: var(--zd-ui-focus-ring, 2px solid var(--zd-wp-accent));
+  outline-offset: 2px;
+}
+
+/* ── 桌面端表头 ── */
+.zd-week-plan__grid-head {
+  display: grid;
+  grid-template-columns: var(--zd-wp-label-col) minmax(0, 7fr);
+  align-items: stretch;
+  border: 1px solid var(--zd-wp-border);
+  border-bottom: none;
+  border-radius: var(--zd-radius-md, 8px) var(--zd-radius-md, 8px) 0 0;
+  background: var(--zd-wp-surface-alt);
+  overflow: hidden;
+}
+
+.zd-week-plan__axis-label {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-right: 1px solid var(--zd-wp-border);
+  font-size: var(--zd-text-xs, 11px);
+  font-weight: var(--zd-font-medium, 500);
+  color: var(--zd-wp-text-muted);
+}
+
+.zd-week-plan__days-head {
+  display: grid;
+  grid-template-columns: repeat(var(--zd-wp-days, 7), minmax(0, 1fr));
+  min-width: 0;
+}
+
+.zd-week-plan__day-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border-left: 1px solid var(--zd-wp-border);
+  text-align: center;
+}
+
+.zd-week-plan__day-cell:first-child {
+  border-left: none;
+}
+
+.zd-week-plan__day-cell[data-today="true"] {
+  background: var(--zd-wp-today-bg);
+}
+
+.zd-week-plan__day-date {
+  font-size: var(--zd-text-xs, 11px);
+  font-weight: var(--zd-font-semibold, 600);
+  color: var(--zd-wp-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.zd-week-plan__day-cell[data-today="true"] .zd-week-plan__day-date {
+  color: var(--zd-wp-accent);
+}
+
+.zd-week-plan__day-weekday {
+  font-size: 10px;
+  color: var(--zd-wp-text-faint);
+  line-height: 1.2;
+}
+
+.zd-week-plan__day-today-tag {
+  margin-top: 1px;
+  padding: 0 5px;
+  border-radius: var(--zd-radius-full, 9999px);
+  background: color-mix(in srgb, var(--zd-wp-accent) 16%, transparent);
+  color: var(--zd-wp-accent);
+  font-size: 10px;
+  font-weight: var(--zd-font-semibold, 600);
+  line-height: 1.4;
+}
+
+/* ── 主体表格 ── */
+.zd-week-plan__body {
+  border: 1px solid var(--zd-wp-border);
+  border-radius: 0 0 var(--zd-radius-md, 8px) var(--zd-radius-md, 8px);
+  overflow: hidden;
+}
+
+.zd-week-plan__group-header {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-top: 1px solid var(--zd-wp-border);
+  background: color-mix(in srgb, var(--zd-wp-group-color) 11%, var(--zd-wp-surface));
+}
+
+.zd-week-plan__group:first-child .zd-week-plan__group-header {
+  border-top: none;
+}
+
+.theme-dark .zd-week-plan__group-header {
+  background: color-mix(in srgb, var(--zd-wp-group-color) 16%, var(--zd-wp-surface));
+}
+
+.zd-week-plan__group-name {
+  font-size: var(--zd-text-sm, 12px);
+  font-weight: var(--zd-font-semibold, 600);
+  color: var(--zd-wp-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zd-week-plan__rows {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── 原生按钮行 ── */
+.zd-week-plan__row {
+  display: grid;
+  grid-template-columns: var(--zd-wp-label-col) minmax(0, 7fr);
+  align-items: stretch;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-top: 1px solid color-mix(in srgb, var(--zd-wp-border) 72%, transparent);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.zd-week-plan__row:hover {
+  background: var(--zd-wp-hover);
+}
+
+.zd-week-plan__row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-right: 1px solid var(--zd-wp-border);
+}
+
+.zd-week-plan__row-title {
+  min-width: 0;
+  font-size: var(--zd-text-sm, 12px);
+  font-weight: var(--zd-font-medium, 500);
+  color: var(--zd-wp-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zd-week-plan__row-range {
+  display: none;
+  flex-shrink: 0;
+  font-size: var(--zd-text-xs, 11px);
+  color: var(--zd-wp-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 七日轨道与条形/单点 ── */
+.zd-week-plan__track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--zd-wp-days, 7), minmax(0, 1fr));
+  align-items: center;
+  min-width: 0;
+}
+
+.zd-week-plan__slot {
+  grid-row: 1;
+  position: relative;
+  height: 100%;
+  border-left: 1px solid color-mix(in srgb, var(--zd-wp-text) 6%, transparent);
+}
+
+.zd-week-plan__slot:first-child {
+  border-left: none;
+}
+
+.zd-week-plan__slot[data-today="true"] {
+  background: var(--zd-wp-today-bg);
+}
+
+.zd-week-plan__slot[data-today="true"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  border-left: 1px dashed var(--zd-wp-today-line);
+  transform: translateX(-0.5px);
+  pointer-events: none;
+}
+
+.zd-week-plan__bar {
+  grid-row: 1;
+  position: relative;
+  z-index: 1;
+  height: 10px;
+  margin: 0 5px;
+  border-radius: var(--zd-radius-full, 9999px);
+  background: var(--zd-wp-group-color);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--zd-wp-group-color) 30%, transparent);
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.zd-week-plan__row:hover .zd-week-plan__bar {
+  filter: brightness(0.95);
+}
+
+.theme-dark .zd-week-plan__row:hover .zd-week-plan__bar {
+  filter: brightness(1.08);
+}
+
+.zd-week-plan__point {
+  grid-row: 1;
+  justify-self: center;
+  position: relative;
+  z-index: 1;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--zd-wp-surface);
+  border-radius: 3px;
+  background: var(--zd-wp-group-color);
+  transform: rotate(45deg);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--zd-wp-group-color) 40%, transparent);
+  transition: transform 140ms ease;
+}
+
+.theme-dark .zd-week-plan__point {
+  border-color: color-mix(in srgb, var(--zd-wp-text) 78%, var(--zd-wp-surface));
+}
+
+.zd-week-plan__row:hover .zd-week-plan__point {
+  transform: rotate(45deg) scale(1.12);
+}
+
+/* ── 空态 ── */
+.zd-week-plan__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 16px;
+  border: 1px dashed var(--zd-wp-border-strong);
+  border-radius: 0 0 var(--zd-radius-md, 8px) var(--zd-radius-md, 8px);
+  background: color-mix(in srgb, var(--zd-wp-surface-alt) 65%, transparent);
+  text-align: center;
+}
+
+.zd-week-plan__empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--zd-radius-full, 9999px);
+  background: color-mix(in srgb, var(--zd-wp-accent) 10%, transparent);
+  color: var(--zd-wp-accent);
+}
+
+.zd-week-plan__empty-title {
+  margin: 0;
+  font-size: var(--zd-text-sm, 13px);
+  font-weight: var(--zd-font-medium, 500);
+  color: var(--zd-wp-text-muted);
+}
+
+.zd-week-plan__empty-hint {
+  margin: 0;
+  font-size: var(--zd-text-xs, 11px);
+  color: var(--zd-wp-text-faint);
+}
+
+/* ── 紧凑桌面横条（双栏开侧栏时仍保留甘特横条与今天虚线） ── */
+@container (min-width: 481px) and (max-width: 720px) {
+  .zd-week-plan {
+    --zd-wp-label-col: minmax(108px, 124px);
+    padding: 12px 14px;
+  }
+
+  .zd-week-plan__controls {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .zd-week-plan__axis-label,
+  .zd-week-plan__row-head {
+    padding-left: 10px;
+    padding-right: 8px;
+  }
+
+  .zd-week-plan__day-cell {
+    padding: 5px 2px;
+  }
+
+  .zd-week-plan__day-today-tag {
+    display: none;
+  }
+
+  .zd-week-plan__bar {
+    height: 9px;
+    margin: 0 3px;
+  }
+}
+
+/* ── 窄容器（手机上下两行布局） ── */
+@container (max-width: 480px) {
+  .zd-week-plan {
+    padding: var(--zd-space-3, 12px);
+  }
+
+  .zd-week-plan__controls {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .zd-week-plan__grid-head {
+    grid-template-columns: minmax(0, 1fr);
+    border-bottom: 1px solid var(--zd-wp-border);
+    border-radius: var(--zd-radius-md, 8px);
+    margin-bottom: var(--zd-space-2, 8px);
+  }
+
+  .zd-week-plan__axis-label {
+    display: none;
+  }
+
+  .zd-week-plan__day-cell {
+    padding: 6px 2px;
+  }
+
+  .zd-week-plan__day-today-tag {
+    display: none;
+  }
+
+  .zd-week-plan__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--zd-space-2, 8px);
+    max-height: none;
+    border: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  .zd-week-plan__group {
+    flex-shrink: 0;
+    border: 1px solid var(--zd-wp-border);
+    border-radius: var(--zd-radius-md, 8px);
+    overflow: hidden;
+    background: var(--zd-wp-surface);
+  }
+
+  .zd-week-plan__group-header {
+    border-top: none;
+    padding: 7px 12px;
+  }
+
+  .zd-week-plan__row {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 12px;
+  }
+
+  .zd-week-plan__row-head {
+    padding: 0;
+    border-right: none;
+  }
+
+  .zd-week-plan__row-title {
+    font-size: var(--zd-text-sm, 13px);
+  }
+
+  .zd-week-plan__row-range {
+    display: inline-block;
+  }
+
+  .zd-week-plan__track {
+    gap: 4px;
+    height: 10px;
+  }
+
+  .zd-week-plan__slot {
+    height: 8px;
+    border-left: none;
+    border-radius: var(--zd-radius-full, 9999px);
+    background: var(--zd-wp-slot-idle);
+  }
+
+  .zd-week-plan__slot[data-today="true"]::after {
+    display: none;
+  }
+
+  .zd-week-plan__slot[data-active="true"] {
+    background: var(--zd-wp-group-color);
+  }
+
+  .zd-week-plan__slot[data-point="true"] {
+    background: color-mix(in srgb, var(--zd-wp-group-color) 28%, transparent);
+  }
+
+  .zd-week-plan__bar {
+    display: none;
+  }
+
+  .zd-week-plan__point {
+    width: 10px;
+    height: 10px;
+    border-width: 1.5px;
+  }
+
+  .zd-week-plan__empty {
+    border-radius: var(--zd-radius-md, 8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zd-week-plan__today-btn,
+  .zd-week-plan__nav-btn,
+  .zd-week-plan__row {
+    transition: none;
+  }
+}

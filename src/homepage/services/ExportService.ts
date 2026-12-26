@@ -153,9 +153,10 @@ export class ExportService {
         lines.push("");
         for (const task of pending) {
           const priority = task.priority ? ` [${task.priority}]` : "";
+          const start = task.startDate ? ` (开始: ${task.startDate})` : "";
           const due = task.due ? ` (截止: ${task.due})` : "";
           const tags = task.tags && task.tags.length > 0 ? ` #${task.tags.join(" #")}` : "";
-          lines.push(`- [ ] ${task.text}${priority}${due}${tags}`);
+          lines.push(`- [ ] ${task.text}${priority}${start}${due}${tags}`);
         }
         lines.push("");
       }
@@ -164,7 +165,8 @@ export class ExportService {
         lines.push("### 已完成");
         lines.push("");
         for (const task of done) {
-          lines.push(`- [x] ${task.text}`);
+          const start = task.startDate ? ` (开始: ${task.startDate})` : "";
+          lines.push(`- [x] ${task.text}${start}`);
         }
         lines.push("");
       }
@@ -276,7 +278,7 @@ export class ExportService {
     // 任务列表
     if (options.includeTasks !== false && data.tasks.length > 0) {
       lines.push("任务列表");
-      lines.push("状态,优先级,任务内容,截止日期,标签");
+      lines.push("状态,优先级,任务内容,截止日期,标签,计划开始日期");
 
       for (const task of data.tasks) {
         const status = task.completed ? "已完成" : "进行中";
@@ -284,7 +286,7 @@ export class ExportService {
         const text = task.text;
         const due = task.due || "";
         const tags = task.tags ? task.tags.join(";") : "";
-        lines.push([status, priority, text, due, tags].map(cell).join(","));
+        lines.push([status, priority, text, due, tags, task.startDate || ""].map(cell).join(","));
       }
 
       lines.push("");

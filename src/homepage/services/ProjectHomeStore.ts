@@ -195,6 +195,32 @@ export async function loadProjectHome(
   return task;
 }
 
+/** Hydrate legacy files against the same .home snapshot used for the eventual compare-and-swap. */
+async function hydrateProject(app: App, path: string, parsed: ProjectConsoleData): Promise<ProjectConsoleData> {
+  const data = normalizeData(parsed).data;
+  registerDeliverablePaths(app, path, data.deliverables);
+  if (!data.overview?.migratedAt && !data.overview?.markdown) {
+    const overview = findProjectOverviewFile(app, path);
+    if (overview) data.overview = { markdown: await app.vault.read(overview) };
+  }
+  // Legacy content remains available without moving or deleting the source notes.
+  if (!data.timeline?.migratedAt) {
+    const timeline = findProjectTimelineFile(app, path);
+    if (timeline) {
+      const legacy = parseLegacyTimeline(await app.vault.read(timeline));
+      const signatures = new Set(data.tasks.map(taskSignature));
+      for (const task of legacy.tasks) {
+        if (!signatures.has(taskSignature(task))) {
+          data.tasks.push(task);
+          signatures.add(taskSignature(task));
+        }
+      }
+      data.timeline = { ...data.timeline, milestones: data.timeline?.milestones?.length ? data.timeline.milestones : legacy.milestones };
+    }
+  }
+  return data;
+}
+
 /** Reading a project is deliberately free of filesystem mutations. */
 async function readProjectHome(app: App, path: string, name?: string): Promise<ProjectHomeRecord | null> {
   const file = findProjectHomeFile(app, path, name);
@@ -202,28 +228,7 @@ async function readProjectHome(app: App, path: string, name?: string): Promise<P
   try {
     const parsed = JSON.parse(await app.vault.read(file)) as ProjectConsoleData;
     if (!isProjectData(parsed)) return null;
-    const data = normalizeData(parsed).data;
-    registerDeliverablePaths(app, path, data.deliverables);
-    if (!data.overview?.migratedAt && !data.overview?.markdown) {
-      const overview = findProjectOverviewFile(app, path);
-      if (overview) data.overview = { markdown: await app.vault.read(overview) };
-    }
-    // Legacy content remains available without moving or deleting the source notes.
-    if (!data.timeline?.migratedAt) {
-      const timeline = findProjectTimelineFile(app, path);
-      if (timeline) {
-        const legacy = parseLegacyTimeline(await app.vault.read(timeline));
-        const signatures = new Set(data.tasks.map(taskSignature));
-        for (const task of legacy.tasks) {
-          if (!signatures.has(taskSignature(task))) {
-            data.tasks.push(task);
-            signatures.add(taskSignature(task));
-          }
-        }
-        data.timeline = { ...data.timeline, milestones: data.timeline?.milestones?.length ? data.timeline.milestones : legacy.milestones };
-      }
-    }
-    return { file, data };
+    return { file, data: await hydrateProject(app, path, parsed) };
   } catch (error) {
     console.error(`[ProjectHomeStore] 无法读取项目，已保留原文件: ${path}`, error);
     return null;
@@ -240,31 +245,27 @@ export async function mutateProjectHome(
   mutator: (data: ProjectConsoleData) => boolean | void | Promise<boolean | void>,
 ): Promise<boolean> {
   return enqueueProjectWrite(app, projectPath, async () => {
-    const record = await loadProjectHome(app, projectPath);
-    if (!record) return false;
+    const file = findProjectHomeFile(app, projectPath);
+    if (!file) return false;
+    const filePath = file.path;
     try {
-      const before = await app.vault.read(record.file);
-      // Re-read instead of trusting a possibly shared read promise or a UI cache.
+      const before = await app.vault.read(file);
       const latest = JSON.parse(before) as ProjectConsoleData;
       if (!isProjectData(latest)) return false;
-      const current = normalizeData(latest).data;
-      if (!current.timeline?.migratedAt) {
-        current.tasks = record.data.tasks;
-        current.timeline = record.data.timeline;
-      }
-      if (!current.overview?.markdown && record.data.overview?.markdown) current.overview = record.data.overview;
+      const current = await hydrateProject(app, projectPath, latest);
       const previous = structuredClone(current);
       const shouldSave = await mutator(current);
       if (shouldSave === false) return false;
       recordProjectChanges(previous, current);
-      if (latest.schemaVersion !== 2 || !latest.projectId) {
+      if (previous.schemaVersion !== 2 || !previous.projectId) {
         const backupPath = getPluginDataPath(app, `project-backup-${globalThis.crypto.randomUUID()}.json`);
         await app.vault.adapter.write(backupPath, before);
       }
       const normalized = prepareWrite(current);
       if (!isProjectData(normalized)) throw new Error("修改后的项目数据格式无效，原主页未覆盖");
-      await app.vault.process(record.file, content => {
-        if (content !== before) throw new Error("项目已被外部修改，请刷新后重试；原文件未覆盖");
+      if (file.path !== filePath || findProjectHomeFile(app, projectPath) !== file) return false;
+      await app.vault.process(file, content => {
+        if (file.path !== filePath || content !== before) throw new Error("项目已被外部修改，请刷新后重试；原文件未覆盖");
         return JSON.stringify(normalized, null, 2);
       });
       try {

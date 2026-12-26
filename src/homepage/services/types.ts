@@ -115,6 +115,7 @@ export interface TaskData {
   text: string;
   completed: boolean;
   created: string;
+  startDate?: string;
   due?: string;
   dueTime?: string;
   priority?: "P0" | "P1" | "P2" | "P3";

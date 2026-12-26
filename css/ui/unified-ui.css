@@ -777,3 +777,610 @@ body {
     :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-sticky-body { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* ============================================================
+   山隐 5.0 统一视觉打磨层（全局控件与现有界面对齐）
+   ============================================================ */
+
+/* 1. 宣纸暖白 / 夜山墨灰 表面层次统一 */
+body.theme-light,
+.theme-light body {
+    --zd-ui-surface-raised: #fdfcf9;
+    --zd-ui-surface-soft: color-mix(in srgb, var(--zd-ui-surface) 92%, var(--zd-primary) 8%);
+    --zd-ui-divider: #e4e0d6;
+    --zd-ui-divider-strong: #d4cfc3;
+}
+
+body.theme-dark,
+.theme-dark body {
+    --zd-ui-surface-raised: color-mix(in srgb, var(--background-primary) 92%, #ffffff 8%);
+    --zd-ui-surface-soft: color-mix(in srgb, var(--background-primary) 86%, var(--zd-primary) 14%);
+}
+
+/* 2. 统一所有山隐 5.0 新控件的主色与过渡节奏 */
+:is(
+    .zd-resume-panel,
+    .zd-week-plan,
+    .zd-month-cal,
+    .zd-task-list,
+    .zd-dir-tree,
+    .zd-ver-panel,
+    .zd-search-panel,
+    .zd-review-panel,
+    .zd-stats-panel,
+    .zd-proj-overview,
+    .zd-task-drawer,
+    .zd-proj-form
+) {
+    font-family: var(--font-interface, var(--zd-font-sans, sans-serif));
+}
+
+/* 3. 主页现有控件向山隐 5.0 胶囊/细边风格收敛 */
+.zendian-homepage .homepage-wrapper {
+    background-image:
+        radial-gradient(circle at 82% 0%, color-mix(in srgb, var(--zd-primary) 10%, transparent), transparent 36%),
+        radial-gradient(circle at 10% 100%, color-mix(in srgb, var(--zd-primary) 5%, transparent), transparent 38%);
+}
+
+.zendian-homepage :is(.homepage-btn, .homepage-action-btn, .hp-all-action-btn) {
+    border-radius: var(--zd-radius-full, 9999px);
+    font-weight: var(--zd-font-medium, 500);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.zendian-homepage .homepage-search-bar {
+    border-radius: var(--zd-radius-full, 9999px);
+    border: 1px solid var(--zd-ui-divider);
+    background: var(--zd-ui-control);
+    box-shadow: var(--zd-shadow-xs);
+}
+
+.zendian-homepage .homepage-search-bar:focus-within {
+    border-color: color-mix(in srgb, var(--zd-primary) 50%, var(--zd-ui-divider-strong));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--zd-primary) 14%, transparent);
+}
+
+.zendian-homepage .homepage-card-title {
+    letter-spacing: -0.01em;
+}
+
+.zendian-homepage :is(.homepage-stat-value, .hp-detail-stat-value, .homepage-todo-date) {
+    font-variant-numeric: tabular-nums;
+}
+
+/* 4. 项目控制台现有控件统一（保留布局架构，升级视觉原语） */
+.zc-root :is(.zc-card, .zc-panel, .zc-section, .zc-task-card, .zc-milestone-card, .zc-deliverable-card) {
+    border-color: var(--zd-ui-divider);
+    border-radius: var(--zd-ui-radius-card);
+    box-shadow: var(--zd-ui-shadow-card);
+    transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.zc-root :is(.zc-card, .zc-panel, .zc-task-card, .zc-milestone-card, .zc-deliverable-card):hover {
+    border-color: var(--zd-ui-divider-strong);
+}
+
+.zc-root :is(.zc-btn, .zc-tab, .zc-filter-btn, .zc-chip, .zc-badge) {
+    border-radius: var(--zd-radius-full, 9999px);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.zc-root .zc-tab.is-active,
+.zc-root .zc-tab[aria-selected="true"] {
+    background: var(--zd-primary);
+    color: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+    border-color: transparent;
+}
+
+.zc-root :is(.zc-stat-value, .zc-progress-text, .zc-date, .zc-count) {
+    font-variant-numeric: tabular-nums;
+}
+
+/* 5. 设置中心现有控件向山隐 8961 风格收敛 */
+.zendian-settings-wrapper .zendian-nav-item {
+    border-radius: var(--zd-ui-radius-control);
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.zendian-settings-wrapper .zendian-nav-item.is-active {
+    background: color-mix(in srgb, var(--zd-primary) 14%, transparent);
+    color: var(--zd-ui-text);
+    font-weight: var(--zd-font-semibold, 600);
+}
+
+.zendian-settings-wrapper .zendian-section-card .setting-item {
+    border-top: 1px solid color-mix(in srgb, var(--zd-ui-divider) 72%, transparent);
+}
+
+.zendian-settings-wrapper .zendian-section-card .setting-item:first-child {
+    border-top: none;
+}
+
+.zendian-settings-wrapper .zendian-search-input {
+    border-radius: var(--zd-radius-full, 9999px);
+    min-height: 36px;
+}
+
+/* 6. 弹窗 / 弹出面板 / 专注时钟 / 图谱控制面板 细部统一 */
+.modal.zendian-shared-modal .modal-content {
+    border: 1px solid var(--zd-ui-divider);
+}
+
+.modal.zendian-shared-modal :is(button.mod-cta),
+.zendian-popout-form :is(button.mod-cta) {
+    border-radius: var(--zd-radius-full, 9999px);
+    font-weight: var(--zd-font-medium, 500);
+}
+
+.zendian-schedule-popover {
+    border: 1px solid var(--zd-ui-divider);
+    border-radius: var(--zd-ui-radius-card);
+    background: var(--zd-ui-page);
+    box-shadow: var(--zd-ui-shadow-dialog);
+}
+
+.zendian-focus-clock-panel,
+.zendian-focus-clock-popout {
+    font-variant-numeric: tabular-nums;
+}
+
+/* 7. 尊重减少动态效果偏好 */
+@media (prefers-reduced-motion: reduce) {
+    .zendian-homepage :is(.homepage-btn, .homepage-action-btn, .hp-all-action-btn),
+    .zc-root :is(.zc-card, .zc-panel, .zc-section, .zc-task-card, .zc-milestone-card, .zc-deliverable-card, .zc-btn, .zc-tab, .zc-filter-btn, .zc-chip, .zc-badge),
+    .zendian-settings-wrapper .zendian-nav-item {
+        transition: none;
+    }
+}
+
+/* 8. 山隐 5.0 触感精修层（微光内高光、按钮按压反馈、统一字阶） */
+.theme-light :is(
+    .zd-resume-panel,
+    .zd-week-plan,
+    .zd-month-cal__main,
+    .zd-month-cal__side,
+    .zd-task-list,
+    .zd-dir-tree,
+    .zd-ver-panel,
+    .zd-search-panel,
+    .zd-review-panel__card,
+    .zd-stats-panel__card,
+    .zd-stats-panel__table-card,
+    .zd-proj-overview__hero,
+    .zd-proj-overview__card,
+    .zd-task-drawer,
+    .zd-proj-form
+) {
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.72),
+        0 1px 2px rgba(24, 34, 29, 0.045),
+        0 4px 12px -4px rgba(24, 34, 29, 0.04);
+}
+
+.theme-dark :is(
+    .zd-resume-panel,
+    .zd-week-plan,
+    .zd-month-cal__main,
+    .zd-month-cal__side,
+    .zd-task-list,
+    .zd-dir-tree,
+    .zd-ver-panel,
+    .zd-search-panel,
+    .zd-review-panel__card,
+    .zd-stats-panel__card,
+    .zd-stats-panel__table-card,
+    .zd-proj-overview__hero,
+    .zd-proj-overview__card,
+    .zd-task-drawer,
+    .zd-proj-form
+) {
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.045),
+        0 2px 6px rgba(0, 0, 0, 0.24),
+        0 10px 24px -10px rgba(0, 0, 0, 0.34);
+}
+
+:is(
+    .zd-resume-panel__btn--primary,
+    .zd-task-list__create-btn,
+    .zd-dir-tree__create-btn,
+    .zd-ver-panel__primary-btn,
+    .zd-search-panel__primary-btn,
+    .zd-review-panel__primary-btn,
+    .zd-stats-panel__retry-btn,
+    .zd-proj-overview__primary-btn,
+    .zd-task-drawer__primary-btn,
+    .zd-proj-form__primary-btn
+) {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #2b5e46 0%, #3d765a 100%);
+    color: #fdfcf9;
+    box-shadow: none;
+    transition: filter 120ms ease, opacity 120ms ease;
+}
+
+:is(body.theme-dark, .theme-dark) :is(
+    .zd-resume-panel__btn--primary,
+    .zd-task-list__create-btn,
+    .zd-dir-tree__create-btn,
+    .zd-ver-panel__primary-btn,
+    .zd-search-panel__primary-btn,
+    .zd-review-panel__primary-btn,
+    .zd-stats-panel__retry-btn,
+    .zd-proj-overview__primary-btn,
+    .zd-task-drawer__primary-btn,
+    .zd-proj-form__primary-btn
+) {
+    background: linear-gradient(135deg, #3c7058 0%, #50896d 100%);
+    color: #f4f7f5;
+    box-shadow: none;
+}
+
+:is(
+    .zd-resume-panel__btn--primary,
+    .zd-task-list__create-btn,
+    .zd-dir-tree__create-btn,
+    .zd-ver-panel__primary-btn,
+    .zd-search-panel__primary-btn,
+    .zd-review-panel__primary-btn,
+    .zd-stats-panel__retry-btn,
+    .zd-proj-overview__primary-btn,
+    .zd-task-drawer__primary-btn,
+    .zd-proj-form__primary-btn
+):hover {
+    filter: brightness(1.06);
+}
+
+:is(
+    .zd-resume-panel__btn--primary,
+    .zd-task-list__create-btn,
+    .zd-dir-tree__create-btn,
+    .zd-ver-panel__primary-btn,
+    .zd-search-panel__primary-btn,
+    .zd-review-panel__primary-btn,
+    .zd-stats-panel__retry-btn,
+    .zd-proj-overview__primary-btn,
+    .zd-task-drawer__primary-btn,
+    .zd-proj-form__primary-btn
+):active {
+    filter: brightness(0.95);
+    transform: none;
+}
+
+:is(
+    .zd-resume-panel__btn--secondary,
+    .zd-ver-panel__secondary-btn,
+    .zd-search-panel__secondary-btn,
+    .zd-task-drawer__secondary-btn,
+    .zd-proj-form__secondary-btn,
+    .zd-week-plan__today-btn,
+    .zd-month-cal__today-btn,
+    .zd-review-panel__today-btn
+) {
+    border-radius: 8px;
+    box-shadow: none;
+}
+
+/* 9. 统一全套山隐 5.0 卡片与分组外边框（消除发蓝/发绿/发黑不一致） */
+body.theme-light,
+.theme-light body {
+    --zd-border-hairline: #e4e0d6;
+    --zd-border-hairline-strong: #d4cfc3;
+    --zd-shanyin-paper: #fdfcf9;
+    --zd-shanyin-wash: #f5f3ed;
+    --zd-shanyin-ink: #1f2a24;
+    --zd-shanyin-pine: #2a5a44;
+    --zd-shanyin-line-soft: rgba(31, 42, 36, 0.065);
+    --zd-shanyin-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235a6860' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
+
+body.theme-dark,
+.theme-dark body {
+    --zd-border-hairline: rgba(255, 255, 255, 0.11);
+    --zd-border-hairline-strong: rgba(255, 255, 255, 0.18);
+    --zd-shanyin-paper: #202422;
+    --zd-shanyin-wash: #1a1e1c;
+    --zd-shanyin-ink: #e8ece9;
+    --zd-shanyin-pine: #6ba389;
+    --zd-shanyin-line-soft: rgba(255, 255, 255, 0.07);
+    --zd-shanyin-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23aeb8b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    --text-faint: #9aa59e;
+}
+
+:is(
+    .zd-resume-panel,
+    .zd-week-plan,
+    .zd-month-cal__main,
+    .zd-month-cal__side,
+    .zd-task-list,
+    .zd-dir-tree,
+    .zd-ver-panel,
+    .zd-search-panel,
+    .zd-review-panel__card,
+    .zd-review-panel__stat,
+    .zd-stats-panel__card,
+    .zd-stats-panel__table-card,
+    .zd-proj-overview__hero,
+    .zd-proj-overview__card,
+    .zd-task-drawer,
+    .zd-proj-form
+) {
+    background-color: var(--zd-shanyin-paper);
+    border: 1px solid var(--zd-border-hairline, var(--zd-ui-divider));
+    border-radius: 14px;
+}
+
+:is(
+    .zd-resume-panel,
+    .zd-week-plan,
+    .zd-month-cal__main,
+    .zd-month-cal__side,
+    .zd-task-list,
+    .zd-dir-tree,
+    .zd-ver-panel,
+    .zd-search-panel,
+    .zd-review-panel__card,
+    .zd-stats-panel__card,
+    .zd-stats-panel__table-card,
+    .zd-proj-overview__hero,
+    .zd-proj-overview__card,
+    .zd-task-drawer,
+    .zd-proj-form
+):hover {
+    border-color: var(--zd-border-hairline, var(--zd-ui-divider));
+}
+
+/* 10. 山隐 5.0 表单、输入框、下拉框统一暖纸细边（彻底去除发蓝系统框） */
+:is(
+    .zd-task-drawer,
+    .zd-proj-form,
+    .zd-search-panel
+) :is(input:not([type="checkbox"]), select, textarea) {
+    background-color: var(--zd-shanyin-paper);
+    border: 1px solid var(--zd-border-hairline-strong);
+    color: var(--zd-shanyin-ink);
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.02);
+}
+
+:is(
+    .zd-task-drawer,
+    .zd-proj-form
+) select {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    padding-right: 32px;
+    background-image: var(--zd-shanyin-chevron);
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 14px 14px;
+    cursor: pointer;
+}
+
+/* 10.1 自定义下拉选择器（消除各平台原生 <select> 双箭头差异） */
+.zd-select-menu {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+}
+
+.zd-select-menu__trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
+    padding: 7px 12px;
+    border: 1px solid var(--zd-border-hairline-strong, var(--zd-ui-divider-strong));
+    border-radius: var(--zd-ui-radius-control, 8px);
+    background-color: var(--zd-shanyin-paper, var(--zd-ui-page));
+    color: var(--zd-shanyin-ink, var(--zd-ui-text));
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: none;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.zd-select-menu__trigger:hover {
+    border-color: color-mix(in srgb, var(--zd-shanyin-pine, var(--zd-primary)) 40%, var(--zd-border-hairline-strong));
+}
+
+.zd-select-menu[data-open="true"] .zd-select-menu__trigger,
+.zd-select-menu__trigger:focus-visible {
+    border-color: var(--zd-shanyin-pine, var(--zd-primary));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--zd-shanyin-pine, var(--zd-primary)) 14%, transparent);
+    outline: none;
+}
+
+.zd-select-menu__value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.zd-select-menu__value--placeholder {
+    color: var(--zd-ui-text-faint, var(--text-faint));
+}
+
+.zd-select-menu__chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--zd-ui-text-muted, var(--text-muted));
+    flex-shrink: 0;
+    transition: transform 140ms ease;
+}
+
+.zd-select-menu[data-open="true"] .zd-select-menu__chevron {
+    transform: rotate(180deg);
+}
+
+.zd-select-menu__list {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 60;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    border: 1px solid var(--zd-border-hairline-strong, var(--zd-ui-divider-strong));
+    border-radius: 10px;
+    background: var(--zd-shanyin-paper, var(--zd-ui-page));
+    box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.14);
+}
+
+.zd-select-menu__option {
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--zd-shanyin-ink, var(--zd-ui-text));
+    cursor: pointer;
+}
+
+.zd-select-menu__option:hover,
+.zd-select-menu__option:focus {
+    background: color-mix(in srgb, var(--zd-shanyin-pine, var(--zd-primary)) 10%, transparent);
+    outline: none;
+}
+
+.zd-select-menu__option[data-selected="true"] {
+    background: color-mix(in srgb, var(--zd-shanyin-pine, var(--zd-primary)) 14%, transparent);
+    color: var(--zd-shanyin-pine, var(--zd-primary));
+    font-weight: 500;
+}
+
+/* 12. 统一按钮高度（双阶：工具栏 30px / 主操作 32px） */
+:is(
+    .zd-week-plan__today-btn,
+    .zd-month-cal__today-btn,
+    .zd-review-panel__today-btn,
+    .zd-task-list__create-btn,
+    .zd-dir-tree__create-btn,
+    .zd-ver-panel__primary-btn,
+    .zd-ver-panel__secondary-btn,
+    .zd-proj-overview__primary-btn,
+    .zd-stats-panel__retry-btn
+) {
+    height: 30px;
+}
+
+:is(
+    .zd-resume-panel__btn,
+    .zd-search-panel__primary-btn,
+    .zd-search-panel__secondary-btn,
+    .zd-task-drawer__primary-btn,
+    .zd-task-drawer__secondary-btn,
+    .zd-task-drawer__danger-btn,
+    .zd-proj-form__primary-btn,
+    .zd-proj-form__secondary-btn
+) {
+    height: 32px;
+    min-height: 32px;
+}
+
+:is(
+    .zd-task-drawer,
+    .zd-proj-form,
+    .zd-search-panel
+) :is(input:not([type="checkbox"]), select, textarea):hover {
+    border-color: var(--zd-border-hairline-strong);
+}
+
+.zd-search-panel__input-wrap {
+    border: 1px solid var(--zd-border-hairline);
+    background: var(--zd-shanyin-paper);
+    border-radius: 9999px;
+}
+
+.zd-search-panel__input-wrap input {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+/* 11. 山隐 5.0 内层容器减噪与排版韵味（去框套框、松墨标题节奏） */
+:is(
+    .zd-week-plan__title,
+    .zd-month-cal__title,
+    .zd-month-cal__side-title,
+    .zd-task-list__title,
+    .zd-dir-tree__title,
+    .zd-ver-panel__title,
+    .zd-stats-panel__table-title,
+    .zd-review-panel__card-title,
+    .zd-proj-overview__title,
+    .zd-task-drawer__title,
+    .zd-proj-form__title
+) {
+    letter-spacing: -0.015em;
+    color: var(--zd-shanyin-ink);
+}
+
+:is(
+    .zd-week-plan__icon,
+    .zd-month-cal__icon,
+    .zd-month-cal__side-icon,
+    .zd-task-list__icon,
+    .zd-dir-tree__icon,
+    .zd-ver-panel__icon
+) {
+    background: transparent;
+    width: 20px;
+    height: 20px;
+    color: var(--zd-shanyin-pine);
+}
+
+:is(
+    .zd-stats-panel__card-val,
+    .zd-review-panel__stat-val
+) {
+    font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+
+:is(
+    .zd-task-drawer__footer,
+    .zd-proj-form__footer
+) {
+    background: transparent;
+    border-top: 1px solid var(--zd-shanyin-line-soft);
+}
+
+:is(
+    .zd-task-drawer__header,
+    .zd-proj-form__header
+) {
+    border-bottom: 1px solid var(--zd-shanyin-line-soft);
+}
+
+:is(
+    .zd-ver-panel__list-col,
+    .zd-ver-panel__diff-col,
+    .zd-search-panel__list,
+    .zd-search-panel__preview,
+    .zd-stats-panel__list,
+    .zd-dir-tree__list--root,
+    .zd-task-list__group
+) {
+    border-color: var(--zd-border-hairline);
+}
+
+.zd-proj-form__preview {
+    border: 1px solid var(--zd-border-hairline);
+    background: var(--zd-shanyin-wash);
+}
+
+:is(
+    .zd-week-plan__grid-head,
+    .zd-week-plan__body,
+    .zd-month-cal__weekdays,
+    .zd-month-cal__grid
+) {
+    border-color: var(--zd-border-hairline);
+}
+

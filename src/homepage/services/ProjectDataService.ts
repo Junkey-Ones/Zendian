@@ -22,6 +22,7 @@ import type {
   ServiceConfig,
 } from "./types";
 import type { ProjectConsoleData, ProjectConsoleTask, ProjectConsoleDeliverable } from "../types";
+import { isTaskScheduleValid } from "../../services/task-schedule";
 import type { TaskSyncService } from "../../services/TaskSyncService";
 import { normalizeProjectStatus, normalizeStatusBeforePause } from "../project-status";
 import {
@@ -268,11 +269,13 @@ export class ProjectDataService {
    * 添加任务
    */
   async addTask(projectPath: string, task: Partial<TaskData>): Promise<boolean> {
+    if (!isTaskScheduleValid(task.due, task.dueTime, task.startDate)) return false;
     const newTask: ProjectConsoleTask = {
       id: `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       text: task.text || "",
       completed: false,
       created: formatDate(new Date()),
+      startDate: task.startDate || undefined,
       due: task.due,
       dueTime: task.dueTime,
       priority: task.priority,
@@ -292,6 +295,7 @@ export class ProjectDataService {
     return this.mutateProjectConsoleData(projectPath, (data) => {
       const task = data.tasks[taskIndex];
       if (!task) return false;
+      if ("startDate" in updates) task.startDate = updates.startDate || undefined;
       if (updates.text !== undefined) task.text = updates.text;
       if (updates.completed !== undefined) {
         task.completed = updates.completed;
@@ -299,6 +303,7 @@ export class ProjectDataService {
       }
       if (updates.due !== undefined) task.due = updates.due;
       if (updates.dueTime !== undefined) task.dueTime = updates.dueTime;
+      if (!isTaskScheduleValid(task.due, task.dueTime, task.startDate)) return false;
       if (updates.priority !== undefined) task.priority = updates.priority;
       if (updates.tags !== undefined) task.tags = updates.tags;
       task.updatedAt = new Date().toISOString();
@@ -346,7 +351,7 @@ export class ProjectDataService {
       .filter(f => f.extension !== "home") // 排除 .home 文件
       .map(f => ({
         path: f.path,
-        name: f.basename,
+        name: f.extension && f.extension !== "md" ? f.name : f.basename,
         extension: f.extension,
         created: f.stat.ctime,
         modified: f.stat.mtime,
@@ -444,6 +449,7 @@ export class ProjectDataService {
       text: task.text,
       completed: task.completed,
       created: task.created || "",
+      startDate: task.startDate || undefined,
       due: task.due,
       dueTime: task.dueTime,
       priority: task.priority,

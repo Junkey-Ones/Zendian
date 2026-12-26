@@ -256,7 +256,7 @@ const TaskStateHarness = new Function('Base',taskStateJs)(class { async setState
 const draftView = new TaskStateHarness();
 let draftRenders = 0;
 draftView.onOpen = async () => { draftRenders++; };
-const draft = {projectPath:'原项目',projectId:'stable-id',text:'未提交\n草稿',due:'2026-11-03',dueTime:'18:00',priority:'P1',tags:['计划','复核']};
+const draft = {projectPath:'原项目',projectId:'stable-id',text:'未提交\n草稿',startDate:'2026-11-01',due:'2026-11-03',dueTime:'18:00',priority:'P1',tags:['计划','复核']};
 await draftView.setState(draft,{});
 assert.deepEqual(draftView.getState(),draft);
 const escapedDraft = draftView.getState(); escapedDraft.tags.push('外部修改');
@@ -343,7 +343,7 @@ const HomepageTaskStateHarness = new Function('Base', homepageTaskStateJs)(class
 const homepageTaskDraftView = new HomepageTaskStateHarness();
 let homepageTaskDraftRenders = 0;
 homepageTaskDraftView.onOpen = async () => { homepageTaskDraftRenders++; };
-const homepageTaskDraft = { version: 1, projectPath: '原项目', projectId: 'stable-id', text: '首页草稿', due: '2026-11-03', dueTime: '18:00', priority: 'high' };
+const homepageTaskDraft = { version: 1, projectPath: '原项目', projectId: 'stable-id', text: '首页草稿', startDate: '2026-11-01', due: '2026-11-03', dueTime: '18:00', priority: 'high' };
 await homepageTaskDraftView.setState(homepageTaskDraft, {});
 assert.deepEqual(homepageTaskDraftView.getState(), homepageTaskDraft);
 homepageTaskDraftView.saving = true;

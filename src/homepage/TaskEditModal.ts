@@ -1,3 +1,4 @@
+import { addTaskStartDate } from "./components/TaskStartDate";
 import { App, Modal, Notice, Setting } from "obsidian";
 import type { Task, TaskPriority, TaskSyncService } from "../services/TaskSyncService";
 import { isTaskScheduleValid } from "../services/TaskSyncService";
@@ -12,16 +13,18 @@ export class TaskEditModal extends Modal {
     let linkedFile = this.task.linkedFile || "";
     new Setting(c).setName("关联文件").setDesc("项目内相对路径，例如 笔记/方案.md；留空解除关联").addText(input => input.setValue(linkedFile).onChange(value => { linkedFile = value; }));
     new Setting(c).setName("任务内容").addTextArea(input => input.setValue(text).onChange(value => { text = value; }));
+    let startDate = this.task.startDate || "";
+    addTaskStartDate(c, startDate, value => { startDate = value; });
     new Setting(c).setName("截止日期").addText(input => { input.inputEl.type = "date"; input.setValue(due).onChange(value => { due = value; }); });
     new Setting(c).setName("截止时间").addText(input => { input.inputEl.type = "time"; input.setValue(time).onChange(value => { time = value; }); });
     new Setting(c).setName("优先级").addDropdown(input => input.addOptions({ urgent: "紧急", high: "重要", medium: "普通", low: "较低" }).setValue(priority).onChange(value => { priority = value as TaskPriority; }));
     new Setting(c).setName("标签").setDesc("使用逗号分隔").addText(input => input.setValue(tags).onChange(value => { tags = value; }));
     new Setting(c).addButton(button => button.setButtonText("取消").onClick(() => this.close())).addButton(button => button.setButtonText("保存").setCta().onClick(async () => {
       if (!text.trim()) { new Notice("请填写任务内容"); return; }
-      if (!isTaskScheduleValid(due, time)) { new Notice("请检查截止日期和时间；时间必须配合有效日期"); return; }
+      if (!isTaskScheduleValid(due, time, startDate)) { new Notice("请检查起止顺序和日期，截止时间需要截止日"); return; }
       button.setDisabled(true);
       try {
-        if (!await this.service.updateTask(this.task.projectPath, this.task.id, { text, linkedFile, due, dueTime: time, priority, tags: tags.split(/[,，]/) }, this.task)) throw new Error("未保存：任务可能已变化，或关联文件路径无效，请核对后重试");
+        if (!await this.service.updateTask(this.task.projectPath, this.task.id, { text, linkedFile, startDate, due, dueTime: time, priority, tags: tags.split(/[,，]/) }, this.task)) throw new Error("未保存：任务可能已变化，或关联文件路径无效，请核对后重试");
       } catch (error) { new Notice(String(error)); button.setDisabled(false); return; }
       this.close();
       try { await this.onSaved(); }

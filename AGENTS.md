@@ -22,9 +22,9 @@ ZENdian 是 Obsidian 的工作空间增强插件（桌面端 + 移动端），Ty
 | `npm run build:js` | 仅构建 JS（esbuild） |
 | `npm run build:css` | 仅合并 CSS 到 `dist/styles.css` |
 | `npm run typecheck` | 严格类型 + 未使用/不可达代码检查（`tsc --noEmit`） |
-| `npm run check` | 运行全部静态契约检查（见下） |
+| `npm run check` | 运行类型、契约及行为回归检查（见下） |
 
-`npm run check` 依次执行：`typecheck` + `check:settings` + `check:safety` + `check:css` + `check:typewriter` + `check:projects`（含 3 个子脚本）。这些是 `scripts/check-*.mjs` 的契约回归脚本，**没有单元测试框架**。
+`npm run check` 依次执行：`typecheck` + `check:settings` + `check:safety` + `check:css` + `check:typewriter` + `check:projects`（含 3 个子脚本）。除类型检查外，`scripts/check-*.mjs` 还会检查源码契约，并模拟 Vault 和视图生命周期执行行为回归。项目**没有单元测试框架**。
 
 发布产物：`dist/main.js`、`dist/styles.css`、`manifest.json`。
 

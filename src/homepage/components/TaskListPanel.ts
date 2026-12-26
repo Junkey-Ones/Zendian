@@ -1,0 +1,343 @@
+/**
+ * TaskListPanel — 山隐任务列表面板（纯展示控件）
+ *
+ * 仅负责将传入的只读模型渲染到目标容器，不包含业务逻辑，不读写 Vault。
+ */
+
+export type TaskListPriority = "urgent" | "high" | "normal" | "low";
+
+export interface TaskListRow {
+  id: string;
+  title: string;
+  completed: boolean;
+  dateLabel?: string;
+  priority: TaskListPriority;
+  overdue?: boolean;
+  point?: boolean;
+  label: string;
+  onToggle: (completed: boolean) => void;
+  onOpen: () => void;
+}
+
+export interface TaskListGroup {
+  key: string;
+  name: string;
+  tone?: number;
+  collapsed?: boolean;
+  rows: readonly TaskListRow[];
+  onToggleCollapse?: () => void;
+}
+
+export interface TaskListFilterChip {
+  key: string;
+  label: string;
+  count?: number;
+  active: boolean;
+  onSelect: () => void;
+}
+
+export interface TaskListPanelModel {
+  title?: string;
+  scheduledCount: number;
+  unscheduledCount: number;
+  filters?: readonly TaskListFilterChip[];
+  groups: readonly TaskListGroup[];
+  error?: string;
+  onRetry?: () => void;
+  onCreate?: () => void;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const TONE_COUNT = 5;
+const PRIORITY_LABEL: Record<TaskListPriority, string> = {
+  urgent: "紧急",
+  high: "高",
+  normal: "普通",
+  low: "低",
+};
+
+function toneOf(value: number | undefined, fallback: number): string {
+  const n = typeof value === "number" && Number.isFinite(value) ? Math.abs(Math.trunc(value)) : fallback;
+  return String(n % TONE_COUNT);
+}
+
+function createListIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  for (const y of ["6", "12", "18"]) {
+    const line = doc.createElementNS(SVG_NS, "line");
+    line.setAttribute("x1", "9");
+    line.setAttribute("y1", y);
+    line.setAttribute("x2", "20");
+    line.setAttribute("y2", y);
+    svg.appendChild(line);
+
+    const dot = doc.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", "4.5");
+    dot.setAttribute("cy", y);
+    dot.setAttribute("r", "1");
+    svg.appendChild(dot);
+  }
+  return svg;
+}
+
+function createChevronDownIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const path = doc.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M6 9l6 6 6-6");
+  svg.appendChild(path);
+  return svg;
+}
+
+/**
+ * 将山隐任务列表面板渲染到目标容器。
+ */
+export function renderTaskListPanel(
+  container: HTMLElement,
+  model: TaskListPanelModel,
+): void {
+  const doc = container.ownerDocument;
+  const heading = model.title?.trim() || "任务列表";
+
+  const root = doc.createElement("section");
+  root.className = "zd-task-list";
+  root.setAttribute("aria-label", heading);
+
+  // ── 顶部栏 ──
+  const header = doc.createElement("header");
+  header.className = "zd-task-list__header";
+
+  const titleWrap = doc.createElement("div");
+  titleWrap.className = "zd-task-list__title-wrap";
+
+  const iconEl = doc.createElement("span");
+  iconEl.className = "zd-task-list__icon";
+  iconEl.setAttribute("aria-hidden", "true");
+  iconEl.appendChild(createListIcon(doc));
+
+  const titleEl = doc.createElement("h3");
+  titleEl.className = "zd-task-list__title";
+  titleEl.textContent = heading;
+
+  const summary = doc.createElement("span");
+  summary.className = "zd-task-list__summary";
+  const total = model.scheduledCount + model.unscheduledCount;
+  summary.textContent = `共 ${total} 项 · 已排期 ${model.scheduledCount} · 未排期 ${model.unscheduledCount}`;
+
+  titleWrap.appendChild(iconEl);
+  titleWrap.appendChild(titleEl);
+  titleWrap.appendChild(summary);
+  header.appendChild(titleWrap);
+
+  if (model.onCreate) {
+    const createBtn = doc.createElement("button");
+    createBtn.type = "button";
+    createBtn.className = "zd-task-list__create-btn";
+    createBtn.textContent = "+ 新建任务";
+    createBtn.addEventListener("click", () => model.onCreate?.());
+    header.appendChild(createBtn);
+  }
+
+  root.appendChild(header);
+
+  // ── 筛选标签栏 ──
+  if (model.filters && model.filters.length > 0) {
+    const filterBar = doc.createElement("div");
+    filterBar.className = "zd-task-list__filters";
+    filterBar.setAttribute("role", "group");
+    filterBar.setAttribute("aria-label", "任务筛选");
+
+    for (const chip of model.filters) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "zd-task-list__filter-chip";
+      btn.setAttribute("aria-pressed", chip.active ? "true" : "false");
+      if (chip.active) btn.dataset.active = "true";
+      btn.addEventListener("click", () => chip.onSelect());
+
+      const labelSpan = doc.createElement("span");
+      labelSpan.textContent = chip.label;
+      btn.appendChild(labelSpan);
+
+      if (typeof chip.count === "number") {
+        const countSpan = doc.createElement("span");
+        countSpan.className = "zd-task-list__filter-count";
+        countSpan.textContent = String(chip.count);
+        btn.appendChild(countSpan);
+      }
+
+      filterBar.appendChild(btn);
+    }
+
+    root.appendChild(filterBar);
+  }
+
+  // ── 错误态 ──
+  if (model.error) {
+    const errBox = doc.createElement("div");
+    errBox.className = "zd-task-list__error";
+    errBox.setAttribute("role", "alert");
+
+    const errMsg = doc.createElement("p");
+    errMsg.className = "zd-task-list__error-text";
+    errMsg.textContent = model.error;
+    errBox.appendChild(errMsg);
+
+    if (model.onRetry) {
+      const retryBtn = doc.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "zd-task-list__retry-btn";
+      retryBtn.textContent = "重试";
+      retryBtn.addEventListener("click", () => model.onRetry?.());
+      errBox.appendChild(retryBtn);
+    }
+
+    root.appendChild(errBox);
+    container.replaceChildren(root);
+    return;
+  }
+
+  // ── 空态 ──
+  const visibleGroups = model.groups.filter((g) => g.rows.length > 0);
+  if (visibleGroups.length === 0) {
+    const empty = doc.createElement("div");
+    empty.className = "zd-task-list__empty";
+    empty.textContent = "当前筛选下暂无任务";
+    root.appendChild(empty);
+    container.replaceChildren(root);
+    return;
+  }
+
+  // ── 分组列表 ──
+  const body = doc.createElement("div");
+  body.className = "zd-task-list__body";
+
+  visibleGroups.forEach((group, groupIndex) => {
+    const groupEl = doc.createElement("section");
+    groupEl.className = "zd-task-list__group";
+    groupEl.dataset.tone = toneOf(group.tone, groupIndex);
+    if (group.collapsed) groupEl.dataset.collapsed = "true";
+
+    const groupHeaderTag = group.onToggleCollapse ? "button" : "div";
+    const groupHeader = doc.createElement(groupHeaderTag);
+    groupHeader.className = "zd-task-list__group-header";
+    if (groupHeader instanceof HTMLButtonElement) {
+      groupHeader.type = "button";
+      groupHeader.setAttribute("aria-expanded", group.collapsed ? "false" : "true");
+      groupHeader.addEventListener("click", () => group.onToggleCollapse?.());
+
+      const chevron = doc.createElement("span");
+      chevron.className = "zd-task-list__group-chevron";
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.appendChild(createChevronDownIcon(doc));
+      groupHeader.appendChild(chevron);
+    }
+
+    const groupName = doc.createElement("span");
+    groupName.className = "zd-task-list__group-name";
+    groupName.textContent = group.name.trim() || "未分组";
+    groupHeader.appendChild(groupName);
+
+    const groupCount = doc.createElement("span");
+    groupCount.className = "zd-task-list__group-count";
+    groupCount.textContent = `${group.rows.length} 项`;
+    groupHeader.appendChild(groupCount);
+
+    groupEl.appendChild(groupHeader);
+
+    if (!group.collapsed) {
+      const rowsWrap = doc.createElement("div");
+      rowsWrap.className = "zd-task-list__rows";
+
+      for (const row of group.rows) {
+        const rowEl = doc.createElement("div");
+        rowEl.className = "zd-task-list__row";
+        if (row.completed) rowEl.dataset.completed = "true";
+        if (row.overdue && !row.completed) rowEl.dataset.overdue = "true";
+
+        const checkbox = doc.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "zd-task-list__checkbox";
+        checkbox.checked = row.completed;
+        checkbox.setAttribute(
+          "aria-label",
+          row.completed ? `取消完成：${row.title}` : `标记完成：${row.title}`,
+        );
+        checkbox.addEventListener("change", () => {
+          row.onToggle(checkbox.checked);
+        });
+
+        const openBtn = doc.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "zd-task-list__row-btn";
+        openBtn.setAttribute("aria-label", row.label);
+        openBtn.title = row.label;
+        openBtn.addEventListener("click", () => row.onOpen());
+
+        const titleSpan = doc.createElement("span");
+        titleSpan.className = "zd-task-list__row-title";
+        titleSpan.textContent = row.title.trim() || "未命名任务";
+        openBtn.appendChild(titleSpan);
+
+        const meta = doc.createElement("span");
+        meta.className = "zd-task-list__row-meta";
+
+        if (row.dateLabel) {
+          const dateSpan = doc.createElement("span");
+          dateSpan.className = "zd-task-list__date";
+          dateSpan.textContent = row.dateLabel;
+          meta.appendChild(dateSpan);
+        }
+
+        if (row.point) {
+          const pointDot = doc.createElement("span");
+          pointDot.className = "zd-task-list__point";
+          pointDot.setAttribute("aria-hidden", "true");
+          meta.appendChild(pointDot);
+        }
+
+        if (row.priority !== "normal") {
+          const pri = doc.createElement("span");
+          pri.className = "zd-task-list__priority";
+          pri.dataset.priority = row.priority;
+          pri.textContent = PRIORITY_LABEL[row.priority];
+          meta.appendChild(pri);
+        }
+
+        if (meta.childElementCount > 0) {
+          openBtn.appendChild(meta);
+        }
+
+        rowEl.appendChild(checkbox);
+        rowEl.appendChild(openBtn);
+        rowsWrap.appendChild(rowEl);
+      }
+
+      groupEl.appendChild(rowsWrap);
+    }
+
+    body.appendChild(groupEl);
+  });
+
+  root.appendChild(body);
+  container.replaceChildren(root);
+}

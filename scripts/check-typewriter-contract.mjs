@@ -172,6 +172,16 @@ assert.equal(
   false,
 );
 
+requireCondition(
+  extension.includes('addEventListener("pointercancel", this.onPointerCancel') &&
+    extension.includes('removeEventListener("pointercancel", this.onPointerCancel'),
+  "打字机指针选择状态必须同时处理并清理 pointercancel，避免手势取消后卡死",
+);
+requireCondition(
+  /scrollDOM\.clientHeight\s*<=\s*0/.test(extension),
+  "隐藏或零高度面板不得执行打字机滚动计算并清空 Spacer",
+);
+
 if (failures.length) {
   console.error("打字机契约检查失败：");
   failures.forEach((failure) => console.error(`- ${failure}`));

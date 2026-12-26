@@ -15,7 +15,7 @@ import { Events } from "../core/event-bus";
 import { getPluginDataPath, getPluginDataRoot } from "../utils/plugin-paths";
 
 /** 活动类型 */
-export type ActivityType = "note_created" | "note_edited" | "task_completed" | "file_opened";
+export type ActivityType = "note_created" | "note_edited" | "task_completed" | "task_reopened" | "file_opened";
 
 /** 单条活动记录 */
 export interface ActivityRecord {
@@ -23,6 +23,38 @@ export interface ActivityRecord {
   timestamp: number;
   filePath: string;
   metadata?: Record<string, any>;
+}
+
+/** 按日去重的活动明细（仅存必要标识与时间，不存正文） */
+export interface ActivityDetailEntry {
+  type: ActivityType;
+  path: string;
+  projectId?: string;
+  projectName?: string;
+  taskId?: string;
+  /** 可识别的自动变更（批量标签/恢复检查点），不计为手工编辑 */
+  automated?: boolean;
+  firstAt: number;
+  lastAt: number;
+  count: number;
+}
+
+/** 区间去重统计结果（供每日回顾与统计面板下钻） */
+export interface ActivityRangeStats {
+  startDate: string;
+  endDate: string;
+  uniqueFiles: number;
+  createdFiles: number;
+  editEvents: number;
+  taskCompleted: number;
+  taskReopened: number;
+  activeDays: number;
+  activeProjects: string[];
+  focusSeconds: number;
+  /** 最早拥有文件级明细的日期；早于此日期仅有汇总计数 */
+  detailSinceDate: string | null;
+  hasLegacyOnlyDays: boolean;
+  entries: Array<ActivityDetailEntry & { date: string }>;
 }
 
 /** 每日活动汇总 */
@@ -89,10 +121,15 @@ export interface TodayActivity {
 /** 持久化数据结构 */
 interface ActivityLogData {
   dailyActivities: Record<string, DailyActivity>;  // key: YYYY-MM-DD
+  detailLog?: Record<string, ActivityDetailEntry[]>; // key: YYYY-MM-DD（按日去重明细）
+  detailLoggingEnabled?: boolean;
   lastSyncTime: number;
   activeFocusSession?: ActiveFocusSession;
   focusSessions?: FocusSessionRecord[];
 }
+
+const MAX_DETAIL_DAYS = 90;
+const MAX_DETAILS_PER_DAY = 500;
 
 function validFocusSegments(segments: FocusSegment[]): boolean {
   return Array.isArray(segments) && segments.every((segment, index) => segment &&
@@ -114,6 +151,7 @@ export class ActivityLogService {
   private saveQueue: Promise<void> = Promise.resolve();
   private persistedText: string | null = null;
   private storageError: Error | null = null;
+  private automatedPaths = new Map<string, number>();
   private readonly SAVE_DEBOUNCE = 2000;  // 2 秒防抖保存
 
   constructor(private app: App, private events?: EventBus) {
@@ -129,12 +167,13 @@ export class ActivityLogService {
         const content = await adapter.read(this.dataPath);
         const parsed = JSON.parse(content);
         const object = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value);
-        if (!object(parsed) || (parsed.dailyActivities !== undefined && (!object(parsed.dailyActivities) || !Object.values(parsed.dailyActivities).every(object))) || (parsed.focusSessions !== undefined && (!Array.isArray(parsed.focusSessions) || !parsed.focusSessions.every(object)))) throw new Error("活动日志结构无效");
+        if (!object(parsed) || (parsed.dailyActivities !== undefined && (!object(parsed.dailyActivities) || !Object.values(parsed.dailyActivities).every(object))) || (parsed.detailLog !== undefined && (!object(parsed.detailLog) || !Object.values(parsed.detailLog).every(Array.isArray))) || (parsed.focusSessions !== undefined && (!Array.isArray(parsed.focusSessions) || !parsed.focusSessions.every(object)))) throw new Error("活动日志结构无效");
         const active = parsed.activeFocusSession;
         if (active && (!object(active) || !["running", "paused"].includes(active.status) || typeof active.id !== "string" || !Number.isFinite(active.startedAt) || !Number.isFinite(active.plannedSeconds) || active.plannedSeconds <= 0 || active.plannedSeconds > 86400 || !validFocusSegments(active.segments) || (active.activeSegmentStartedAt !== undefined && (!Number.isFinite(active.activeSegmentStartedAt) || active.activeSegmentStartedAt < 0)))) throw new Error("未结束专注会话格式无效");
         this.data = parsed;
         this.persistedText = content;
         this.data.dailyActivities ??= {};
+        this.data.detailLog ??= {};
         this.data.focusSessions ??= [];
         for (const activity of Object.values(this.data.dailyActivities)) {
           activity.noteCreated = Number(activity.noteCreated) || 0;
@@ -163,9 +202,10 @@ export class ActivityLogService {
     }
   }
 
-  /** 记录活动 */
-  logActivity(type: ActivityType, _filePath: string, _metadata?: Record<string, any>): void {
+  /** 记录活动（同时维护按日去重明细，不存储任何正文） */
+  logActivity(type: ActivityType, filePath: string, metadata?: Record<string, any>): void {
     const today = this.getToday();
+    const nowMs = Date.now();
 
     // 确保今日记录存在
     if (!this.data.dailyActivities[today]) {
@@ -182,25 +222,188 @@ export class ActivityLogService {
     const dailyRecord = this.data.dailyActivities[today];
     const wasActiveDay = this.isActiveDay(dailyRecord);
 
-    // 更新计数
+    // 标记为自动/恢复操作期间的变更，不计入普通手工编辑
+    const automatedUntil = this.automatedPaths.get(filePath);
+    const isAutomated = Boolean(
+      metadata?.automated ||
+      (automatedUntil && automatedUntil >= nowMs),
+    );
+    if (automatedUntil && automatedUntil < nowMs) this.automatedPaths.delete(filePath);
+
+    // 更新计数（自动/恢复变更不污染手工编辑计数）
     switch (type) {
       case "note_created":
-        dailyRecord.noteCreated++;
+        if (!isAutomated) dailyRecord.noteCreated++;
         break;
       case "note_edited":
-        dailyRecord.noteEdited++;
+        if (!isAutomated) dailyRecord.noteEdited++;
         break;
       case "task_completed":
         dailyRecord.taskCompleted++;
+        break;
+      case "task_reopened":
         break;
       case "file_opened":
         dailyRecord.fileOpened++;
         break;
     }
 
+    // 写入按日去重明细（尊重用户的「关闭明细记录」开关）
+    const cleanPath = typeof filePath === "string" ? filePath.trim() : "";
+    if (cleanPath && this.isDetailLoggingEnabled()) {
+      this.data.detailLog ??= {};
+      const dayEntries = (this.data.detailLog[today] ??= []);
+      const taskId = typeof metadata?.taskId === "string" ? metadata.taskId : undefined;
+      const projectId = typeof metadata?.projectId === "string" ? metadata.projectId : undefined;
+      const projectName = typeof metadata?.projectName === "string" ? metadata.projectName : undefined;
+      const existing = dayEntries.find(
+        (entry) =>
+          entry.type === type &&
+          entry.path === cleanPath &&
+          (entry.taskId ?? "") === (taskId ?? "") &&
+          Boolean(entry.automated) === isAutomated,
+      );
+      if (existing) {
+        existing.lastAt = nowMs;
+        existing.count++;
+        if (projectId && !existing.projectId) existing.projectId = projectId;
+        if (projectName && !existing.projectName) existing.projectName = projectName;
+      } else if (dayEntries.length < MAX_DETAILS_PER_DAY) {
+        dayEntries.push({
+          type,
+          path: cleanPath,
+          ...(projectId ? { projectId } : {}),
+          ...(projectName ? { projectName } : {}),
+          ...(taskId ? { taskId } : {}),
+          ...(isAutomated ? { automated: true } : {}),
+          firstAt: nowMs,
+          lastAt: nowMs,
+          count: 1,
+        });
+      }
+      this.pruneDetailLog(today);
+    }
+
     // 防抖保存
     this.scheduleSave();
     if (!wasActiveDay || type === "note_created" || type === "task_completed") this.scheduleStatsNotification();
+  }
+
+  hasStorageError(): boolean {
+    return this.storageError !== null;
+  }
+
+  getStorageError(): string | null {
+    return this.storageError?.message ?? null;
+  }
+
+  getDailyDetails(date: string): ActivityDetailEntry[] {
+    const list = this.data.detailLog?.[date];
+    return Array.isArray(list) ? list.map((item) => ({ ...item })) : [];
+  }
+
+  isDetailLoggingEnabled(): boolean {
+    return this.data.detailLoggingEnabled !== false;
+  }
+
+  setDetailLoggingEnabled(enabled: boolean): void {
+    this.data.detailLoggingEnabled = Boolean(enabled);
+    this.scheduleSave();
+  }
+
+  /** 短暂标记指定路径为自动/恢复变更（如批量标签维护、Git 恢复），避免污染手工编辑统计。 */
+  markAutomatedPath(filePath: string, durationMs = 5000): void {
+    if (!filePath) return;
+    this.automatedPaths.set(filePath, Date.now() + Math.max(500, durationMs));
+  }
+
+  clearDetailLog(): void {
+    this.data.detailLog = {};
+    this.scheduleSave();
+    this.scheduleStatsNotification();
+  }
+
+  /**
+   * 区间去重统计（[startDate, endDate]，闭区间）：
+   * 同一文件跨天重复保存只计 1 篇；同名不同路径计 2 篇；自动变更不计入 uniqueFiles 手工篇数。
+   * 早于明细采集日期的历史汇总仍保留，但通过 hasLegacyOnlyDays 明确标记。
+   */
+  getRangeStats(startDate: string, endDate: string): ActivityRangeStats {
+    const uniqueFileSet = new Set<string>();
+    const createdFileSet = new Set<string>();
+    const projectSet = new Set<string>();
+    const entries: Array<ActivityDetailEntry & { date: string }> = [];
+    let editEvents = 0;
+    let taskCompleted = 0;
+    let taskReopened = 0;
+    let activeDays = 0;
+    let focusSeconds = 0;
+    let hasLegacyOnlyDays = false;
+
+    const allDetailDates = Object.keys(this.data.detailLog ?? {}).filter((d) => (this.data.detailLog?.[d]?.length ?? 0) > 0).sort();
+    const detailSinceDate = allDetailDates[0] ?? null;
+
+    const allDates = new Set<string>([
+      ...Object.keys(this.data.dailyActivities),
+      ...allDetailDates,
+    ]);
+
+    for (const date of Array.from(allDates).sort()) {
+      if (date < startDate || date > endDate) continue;
+      const summary = this.data.dailyActivities[date];
+      const dayDetails = this.data.detailLog?.[date] ?? [];
+      if (summary) {
+        editEvents += summary.noteEdited;
+        taskCompleted += summary.taskCompleted;
+        focusSeconds += summary.focusSeconds ?? Math.round(summary.focusMinutes * 60);
+        if (this.isActiveDay(summary)) activeDays++;
+        if (dayDetails.length === 0 && (summary.noteCreated > 0 || summary.noteEdited > 0 || summary.taskCompleted > 0)) {
+          hasLegacyOnlyDays = true;
+        }
+      }
+      for (const entry of dayDetails) {
+        entries.push({ ...entry, date });
+        if (entry.type === "task_reopened") {
+          taskReopened += entry.count;
+        } else if (!entry.automated) {
+          if (entry.type === "note_created") {
+            uniqueFileSet.add(entry.path);
+            createdFileSet.add(entry.path);
+          } else if (entry.type === "note_edited") {
+            uniqueFileSet.add(entry.path);
+          }
+        }
+        const projKey = entry.projectId || entry.projectName;
+        if (projKey && !entry.automated) projectSet.add(projKey);
+      }
+    }
+
+    return {
+      startDate,
+      endDate,
+      uniqueFiles: uniqueFileSet.size,
+      createdFiles: createdFileSet.size,
+      editEvents,
+      taskCompleted,
+      taskReopened,
+      activeDays,
+      activeProjects: Array.from(projectSet),
+      focusSeconds,
+      detailSinceDate,
+      hasLegacyOnlyDays,
+      entries,
+    };
+  }
+
+  private pruneDetailLog(referenceDate: string): void {
+    if (!this.data.detailLog) return;
+    const cutoff = new Date(`${referenceDate}T12:00:00`);
+    if (!Number.isFinite(cutoff.getTime())) return;
+    cutoff.setDate(cutoff.getDate() - MAX_DETAIL_DAYS);
+    const cutoffKey = this.formatDate(cutoff);
+    for (const date of Object.keys(this.data.detailLog)) {
+      if (date < cutoffKey) delete this.data.detailLog[date];
+    }
   }
 
   /** 记录专注时长（分钟） */
@@ -261,6 +464,19 @@ export class ActivityLogService {
   getProjectFocusSummary(projectId: string): { sessions: number; seconds: number } {
     const records = (this.data.focusSessions || []).filter(record => record.projectId === projectId && ["completed", "ended"].includes(record.status) && Number.isFinite(record.focusedSeconds) && record.focusedSeconds >= 0);
     return { sessions: records.length, seconds: records.reduce((sum, record) => sum + Math.max(0, Number(record.focusedSeconds) || 0), 0) };
+  }
+
+  /** 按本地日期区间汇总各 projectId 的真实专注秒数（不猜测无 projectId 的旧记录）。 */
+  getProjectFocusSecondsInRange(startDate: string, endDate: string): Record<string, number> {
+    const totals: Record<string, number> = {};
+    for (const record of this.data.focusSessions || []) {
+      if (!record.projectId || !["completed", "ended"].includes(record.status)) continue;
+      if (!Number.isFinite(record.focusedSeconds) || record.focusedSeconds <= 0) continue;
+      const day = this.formatDate(new Date(record.startedAt));
+      if (day < startDate || day > endDate) continue;
+      totals[record.projectId] = (totals[record.projectId] ?? 0) + record.focusedSeconds;
+    }
+    return totals;
   }
 
   /** 获取指定日期的活动 */

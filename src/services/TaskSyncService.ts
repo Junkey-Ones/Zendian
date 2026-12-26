@@ -11,13 +11,8 @@ import { loadProjectHome, mutateProjectHome } from "../homepage/services/Project
 import { ProjectRegistry } from "../homepage/services/ProjectRegistry";
 import type { ActivityLogService } from "./ActivityLogService";
 
-export function isTaskScheduleValid(due?: string, time?: string): boolean {
-  if (time && (!due || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) return false;
-  if (!due) return true;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return false;
-  const date = new Date(`${due}T12:00:00`);
-  return Number.isFinite(date.getTime()) && date.getFullYear() === Number(due.slice(0, 4)) && date.getMonth() + 1 === Number(due.slice(5, 7)) && date.getDate() === Number(due.slice(8, 10));
-}
+import { isTaskScheduleValid } from "./task-schedule";
+export { isTaskScheduleValid };
 
 function formatLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -36,6 +31,12 @@ export function getWeekDueRange(referenceDate = new Date()): { startDate: string
   return { startDate: formatLocalDate(referenceDate), endDate: formatLocalDate(end) };
 }
 
+/** “未来七天”滚动窗口：从本地今天起连续 7 天（含第 7 天）。 */
+export function getNextSevenDaysRange(referenceDate = new Date()): { startDate: string; endDate: string } {
+  const end = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate() + 6, 12);
+  return { startDate: formatLocalDate(referenceDate), endDate: formatLocalDate(end) };
+}
+
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 
 export interface Task {
@@ -45,6 +46,12 @@ export interface Task {
   text: string;
   completed: boolean;
   created?: string;
+  startDate?: string;
+  subtasks?: ProjectConsoleTask["subtasks"];
+  progress?: number;
+  notes?: string;
+  /** Immutable storage snapshot for conditional deletion and lossless undo, including future fields. */
+  readonly storageSnapshot?: string;
   due?: string;
   dueTime?: string;
   priority?: TaskPriority;
@@ -85,6 +92,8 @@ const PRIORITY_ORDER: Record<TaskPriority, number> = {
 };
 
 export class TaskSyncService {
+  private readonly submittedRequestIds = new Set<string>();
+
   constructor(private app: App, private activityLog?: ActivityLogService) {}
 
   async getTasks(projectPath: string): Promise<Task[]> {
@@ -107,7 +116,9 @@ export class TaskSyncService {
   }
 
   async toggleTask(projectPath: string, lineNumber: number, expectedRaw?: string, expectedCompleted?: boolean, expectedProjectId?: string | null): Promise<boolean> {
-    let completedTaskId: string | null = null;
+    let toggledTaskId: string | null = null;
+    let nowCompleted = false;
+    let resolvedProjectId: string | undefined;
     const saved = await mutateProjectHome(this.app, projectPath, (data) => {
       if (expectedProjectId !== undefined && (data.projectId ?? null) !== expectedProjectId) return false;
       const index = this.resolveTaskIndex(data.tasks, lineNumber, expectedRaw);
@@ -118,10 +129,16 @@ export class TaskSyncService {
       task.completedAt = task.completed ? new Date().toISOString() : undefined;
       task.updatedAt = new Date().toISOString();
       (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: task.completed ? "task-completed" : "task-reopened", taskId: task.id!, text: task.text, timestamp: task.updatedAt });
-      if (task.completed) completedTaskId = task.id ?? expectedRaw ?? null;
+      toggledTaskId = task.id ?? expectedRaw ?? null;
+      nowCompleted = task.completed;
+      resolvedProjectId = data.projectId;
     });
-    if (saved && completedTaskId) {
-      this.activityLog?.logActivity("task_completed", projectPath, { taskId: completedTaskId });
+    if (saved && toggledTaskId) {
+      this.activityLog?.logActivity(
+        nowCompleted ? "task_completed" : "task_reopened",
+        projectPath,
+        { taskId: toggledTaskId, ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}) },
+      );
     }
     return saved;
   }
@@ -130,6 +147,7 @@ export class TaskSyncService {
     projectPath: string,
     text: string,
     options?: {
+      startDate?: string;
       due?: string;
       dueTime?: string;
       priority?: TaskPriority;
@@ -139,13 +157,14 @@ export class TaskSyncService {
     },
   ): Promise<boolean> {
     const cleanText = text.trim();
-    if (!cleanText || !isTaskScheduleValid(options?.due, options?.dueTime)) return false;
+    if (!cleanText || !isTaskScheduleValid(options?.due, options?.dueTime, options?.startDate)) return false;
     const now = new Date();
     const task: ProjectConsoleTask = {
       id: `task-${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       text: cleanText,
       completed: false,
       created: options?.created || this.formatDate(now),
+      startDate: options?.startDate || undefined,
       due: options?.due,
       dueTime: options?.dueTime,
       priority: options?.priority ? TO_STORAGE_PRIORITY[options.priority] : "P2",
@@ -160,38 +179,176 @@ export class TaskSyncService {
     });
   }
 
+  /**
+   * 完整任务创建入口（供 TaskDetailDrawer 创建模式共用）：
+   * - 支持 startDate / due / dueTime / priority / tags / linkedFile / notes / subtasks（自动算 progress）；
+   * - 校验 linkedFile 相对路径安全且目标文件存在；
+   * - 通过可选 `requestId` 保证双击提交只写入一次。
+   */
+  async createTaskWithDetails(
+    projectPath: string,
+    input: {
+      text: string;
+      startDate?: string;
+      due?: string;
+      dueTime?: string;
+      priority?: TaskPriority;
+      tags?: string[];
+      linkedFile?: string;
+      notes?: string;
+      subtasks?: ProjectConsoleTask["subtasks"];
+      expectedProjectId?: string | null;
+      requestId?: string;
+    },
+  ): Promise<{ ok: boolean; taskId?: string; duplicate?: boolean; reason?: string }> {
+    if (input.requestId && this.submittedRequestIds.has(input.requestId)) {
+      return { ok: true, duplicate: true };
+    }
+    const cleanText = input.text.trim();
+    if (!cleanText) return { ok: false, reason: "请填写任务名称" };
+    if (!isTaskScheduleValid(input.due, input.dueTime, input.startDate)) {
+      return { ok: false, reason: input.dueTime && !input.due ? "填写截止时刻前请先选择截止日期" : "开始日期不能晚于截止日期" };
+    }
+    const linked = input.linkedFile?.trim();
+    if (linked && (linked.startsWith("/") || /[\\:]/.test(linked) || linked.split("/").some(part => !part || part === ".." || part === "."))) {
+      return { ok: false, reason: "关联笔记路径无效" };
+    }
+    if (linked && !(this.app.vault.getAbstractFileByPath(`${projectPath}/${linked}`) instanceof TFile)) {
+      return { ok: false, reason: "关联笔记不存在于当前项目中" };
+    }
+
+    const now = new Date();
+    const id = `task-${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const cleanSubtasks = input.subtasks?.map(sub => ({ text: sub.text.trim(), completed: Boolean(sub.completed) })).filter(sub => sub.text);
+    const hasSubtasks = Boolean(cleanSubtasks && cleanSubtasks.length > 0);
+    const progress = hasSubtasks
+      ? Math.round((cleanSubtasks!.filter(sub => sub.completed).length / cleanSubtasks!.length) * 100)
+      : undefined;
+    const cleanNotes = input.notes?.trim();
+
+    const task: ProjectConsoleTask = {
+      id,
+      text: cleanText,
+      completed: false,
+      created: this.formatDate(now),
+      startDate: input.startDate || undefined,
+      due: input.due || undefined,
+      dueTime: input.dueTime || undefined,
+      priority: input.priority ? TO_STORAGE_PRIORITY[input.priority] : "P2",
+      tags: [...new Set(input.tags?.map(t => t.trim()).filter(Boolean) || [])],
+      linkedFile: linked || undefined,
+      notes: cleanNotes || undefined,
+      subtasks: hasSubtasks ? cleanSubtasks : undefined,
+      progress,
+      updatedAt: now.toISOString(),
+    };
+
+    const saved = await mutateProjectHome(this.app, projectPath, (data) => {
+      if (input.expectedProjectId !== undefined && (data.projectId ?? null) !== input.expectedProjectId) return false;
+      data.tasks.push(task);
+      (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: "task-created", taskId: id, text: task.text, timestamp: now.toISOString() });
+      data.updatedAt = this.formatDate(now);
+    });
+    if (!saved) return { ok: false, reason: "保存失败：项目身份变化或已被外部修改" };
+    if (input.requestId) this.submittedRequestIds.add(input.requestId);
+    return { ok: true, taskId: id };
+  }
+
   async deleteTask(projectPath: string, lineNumber: number, expectedRaw?: string, expectedProjectId?: string | null): Promise<boolean> {
-    return mutateProjectHome(this.app, projectPath, (data) => {
+    return (await this.removeTask(projectPath, lineNumber, expectedRaw, expectedProjectId)) !== null;
+  }
+
+  /** Capture the actual row and identity inside the write queue; return them only after commit. */
+  async deleteTaskWithUndo(source: Task): Promise<Task | null> {
+    return this.removeTask(source.projectPath, source.line, source.id, source.projectId, source);
+  }
+
+  private async removeTask(
+    projectPath: string,
+    lineNumber: number,
+    expectedRaw?: string,
+    expectedProjectId?: string | null,
+    expected?: Task,
+  ): Promise<Task | null> {
+    let deleted: Task | null = null;
+    const saved = await mutateProjectHome(this.app, projectPath, (data) => {
       if (expectedProjectId !== undefined && (data.projectId ?? null) !== expectedProjectId) return false;
       const index = this.resolveTaskIndex(data.tasks, lineNumber, expectedRaw);
       if (index < 0) return false;
-      const [task] = data.tasks.splice(index, 1);
+      const task = data.tasks[index];
+      if (expected && expected.storageSnapshot !== JSON.stringify(task)) return false;
+      // Assign the same identity that prepareWrite would generate for a legacy project.
+      data.projectId ||= globalThis.crypto.randomUUID();
+      deleted = this.toTask(task, index, projectPath, data.projectId);
+      data.tasks.splice(index, 1);
       (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: "task-deleted", taskId: task.id!, text: task.text, timestamp: new Date().toISOString() });
       data.updatedAt = this.getToday();
     });
+    return saved ? deleted : null;
   }
 
-  async updateTask(projectPath: string, id: string, updates: { text: string; due?: string; dueTime?: string; priority?: TaskPriority; tags?: string[]; linkedFile?: string }, expected?: Task): Promise<boolean> {
-    if (!updates.text.trim() || !isTaskScheduleValid(updates.due, updates.dueTime)) return false;
+  async updateTask(
+    projectPath: string,
+    id: string,
+    updates: {
+      text: string;
+      startDate?: string;
+      due?: string;
+      dueTime?: string;
+      priority?: TaskPriority;
+      tags?: string[];
+      linkedFile?: string;
+      notes?: string;
+      subtasks?: ProjectConsoleTask["subtasks"];
+    },
+    expected?: Task,
+  ): Promise<boolean> {
+    if (!updates.text.trim() || (expected && expected.id !== id)) return false;
     const linked = updates.linkedFile?.trim();
     if (linked && (linked.startsWith("/") || /[\\:]/.test(linked) || linked.split("/").some(part => !part || part === ".." || part === "."))) return false;
     return mutateProjectHome(this.app, projectPath, data => {
       if (expected?.projectId !== undefined && (data.projectId ?? null) !== expected.projectId) return false;
       const task = data.tasks.find(task => task.id === id);
       if (!task) return false;
+      // Forms predating startDate omit the key. Explicit empty values clear the date.
+      const startDate = "startDate" in updates ? updates.startDate : task.startDate;
+      if (!isTaskScheduleValid(updates.due, updates.dueTime, startDate)) return false;
       // A missing existing attachment must not prevent editing the task itself.
       if (linked && linked !== task.linkedFile && !(this.app.vault.getAbstractFileByPath(projectPath + "/" + linked) instanceof TFile)) return false;
       if (expected) {
         const current = this.toTask(task, 0, projectPath);
-        const editable = (value: Task) => JSON.stringify([value.text, value.due || "", value.dueTime || "", value.priority || "medium", value.linkedFile || "", value.tags || []]);
+        const editable = (value: Task) => JSON.stringify([
+          value.text,
+          value.startDate || "",
+          value.due || "",
+          value.dueTime || "",
+          value.priority || "medium",
+          value.linkedFile || "",
+          value.tags || [],
+          ...("notes" in updates ? [value.notes || ""] : []),
+          ...("subtasks" in updates ? [value.subtasks || []] : []),
+        ]);
         if (editable(current) !== editable(expected)) return false;
       }
       task.text = updates.text.trim();
       task.linkedFile = linked || undefined;
+      task.startDate = startDate || undefined;
       task.due = updates.due || undefined;
       task.dueTime = updates.dueTime || undefined;
       task.priority = updates.priority ? TO_STORAGE_PRIORITY[updates.priority] : "P2";
       task.tags = [...new Set(updates.tags?.map(tag => tag.trim()).filter(Boolean) || [])];
+      if ("notes" in updates) {
+        const cleanNotes = updates.notes?.trim() ?? "";
+        task.notes = cleanNotes || undefined;
+      }
+      if ("subtasks" in updates) {
+        const cleanSubtasks = updates.subtasks?.map(sub => ({ text: sub.text.trim(), completed: Boolean(sub.completed) })).filter(sub => sub.text);
+        task.subtasks = cleanSubtasks && cleanSubtasks.length > 0 ? cleanSubtasks : undefined;
+        if (task.subtasks) {
+          const done = task.subtasks.filter(sub => sub.completed).length;
+          task.progress = Math.round((done / task.subtasks.length) * 100);
+        }
+      }
       task.updatedAt = new Date().toISOString();
       (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: "task-updated", taskId: task.id!, text: task.text, timestamp: task.updatedAt });
       data.updatedAt = this.getToday();
@@ -204,7 +361,19 @@ export class TaskSyncService {
     return mutateProjectHome(this.app, projectPath, data => {
       if (task.projectId !== undefined && (data.projectId ?? null) !== task.projectId) return false;
       if (data.tasks.some(existing => existing.id === task.id)) return false;
-      const restored = { id: task.id, text: task.text, linkedFile: task.linkedFile, completed: task.completed, completedAt: task.completedAt, created: task.created, due: task.due, dueTime: task.dueTime, priority: task.priority ? TO_STORAGE_PRIORITY[task.priority] : "P2", tags: task.tags, updatedAt: new Date().toISOString() };
+      const restored: ProjectConsoleTask = task.storageSnapshot
+        ? JSON.parse(task.storageSnapshot)
+        : {
+            id: task.id, text: task.text, linkedFile: task.linkedFile, completed: task.completed,
+            completedAt: task.completedAt, created: task.created, startDate: task.startDate,
+            due: task.due, dueTime: task.dueTime, tags: task.tags,
+            priority: task.priority ? TO_STORAGE_PRIORITY[task.priority] : "P2",
+            progress: task.progress, subtasks: task.subtasks, notes: task.notes,
+          };
+      if (restored.id !== task.id) return false;
+      // A lossless undo must still work for historical rows with legacy deadline text.
+      if (!task.storageSnapshot && !isTaskScheduleValid(restored.due, restored.dueTime, restored.startDate)) return false;
+      restored.updatedAt = new Date().toISOString();
       // Keep the user's original task order when the snapshot still carries a
       // usable index; an externally changed list may have shrunk, so clamp
       // rather than refusing a safe restore.
@@ -266,10 +435,15 @@ export class TaskSyncService {
       linkedFile: task.linkedFile,
       completed: Boolean(task.completed),
       created: task.created,
+      storageSnapshot: JSON.stringify(task),
+      startDate: task.startDate,
+      subtasks: structuredClone(task.subtasks),
+      progress: task.progress,
+      notes: task.notes,
       due: task.due,
       dueTime: task.dueTime,
       priority: task.priority ? FROM_STORAGE_PRIORITY[task.priority] : undefined,
-      tags: task.tags,
+      tags: task.tags?.slice(),
       completedAt: task.completedAt,
       line: index,
       raw: id,

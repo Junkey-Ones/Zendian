@@ -15,6 +15,7 @@ import { DonationModal, type DonationChannel } from "./donation-modal";
 import { confirmAction } from "./confirm-modal";
 import { getProjectSubfolderName, validateProjectSubfolderTemplate } from "../homepage/project-subfolders";
 import { isPortableProjectPath } from "../utils/project-path";
+import { detectGitEnvironment, type GitEnvironmentCheck } from "../homepage/services/project-git-service";
 
 // ============================================================
 // 设置项定义
@@ -87,6 +88,7 @@ interface SectionDef {
   iconSystem?: boolean;
   projectCategories?: boolean;
   projectSubfolders?: boolean;
+  gitEnvCheck?: boolean;
   comingSoon?: boolean;
   hideGroupReset?: boolean;
 }
@@ -266,7 +268,7 @@ const SECTION_SOURCE: TabDef[] = [
       {
         id: "sidebar", title: "Sidebar", titleZh: "侧边栏",
         settings: [
-          toggle("outline-enhanced", "增强大纲样式", (s) => s.outline.enhanced, (s, v) => ({ outline: { ...s.outline, enhanced: v } }), "显示完整的文件名，不因窗口宽度不足而截断"),
+          toggle("outline-enhanced", "增强大纲样式", (s) => s.outline.enhanced, (s, v) => ({ outline: { ...s.outline, enhanced: v } }), "优化大纲层级连线与当前小节高亮，长标题最多两行显示"),
         ],
       },
       {
@@ -306,7 +308,7 @@ const SECTION_SOURCE: TabDef[] = [
         id: "file-tree-basic", title: "File Explorer", titleZh: "文件列表",
         settings: [
           toggle("CTA-BTN-enable", "更大的新建笔记按钮", (s) => s.fileTree.ctaBtnEnable, (s, v) => ({ fileTree: { ...s.fileTree, ctaBtnEnable: v } }), "将文件列表顶部的新建笔记按钮放大并添加背景色，使其更醒目"),
-          toggle("file-names-untrim", "显示完整文件名", (s) => s.fileTree.fileNamesUntrim, (s, v) => ({ fileTree: { ...s.fileTree, fileNamesUntrim: v } }), "允许较长文件名完整显示而不是省略"),
+          toggle("file-names-untrim", "显示完整文件名", (s) => s.fileTree.fileNamesUntrim, (s, v) => ({ fileTree: { ...s.fileTree, fileNamesUntrim: v } }), "允许较长文件名最多两行换行显示，避免单行过早截断"),
           toggle("folder-font-bold", "加粗文件夹字体", (s) => s.fileTree.folderFontBold, (s, v) => ({ fileTree: { ...s.fileTree, folderFontBold: v } })),
         ],
       },
@@ -541,7 +543,48 @@ const SECTION_SOURCE: TabDef[] = [
       },
       {
         id: "plugin-compat", title: "Plugin Compatibility", titleZh: "第三方插件适配",
-        comingSoon: true,
+        gitEnvCheck: true,
+        settings: [
+          toggle(
+            "homepage-git-enabled",
+            "启用本地每项目 Git 检查点",
+            (s) => s.homepage.gitEnabled,
+            (s, v) => ({ homepage: { ...s.homepage, gitEnabled: v } }),
+            "仅桌面端，依赖本机 git（无需安装第三方 Git 插件）；为每个未归档项目自动维护独立 .git（无分支），关闭后不删除已有历史",
+          ),
+          {
+            ...toggle(
+              "homepage-git-auto-stage",
+              "修改后自动暂存",
+              (s) => s.homepage.gitAutoStage,
+              (s, v) => ({ homepage: { ...s.homepage, gitAutoStage: v } }),
+              "编辑项目文件后自动执行 git add -A；提交仍由你在「创建检查点」时手动触发",
+            ),
+            visible: (s) => s.homepage.gitEnabled,
+          },
+          {
+            ...slider(
+              "homepage-git-stage-delay",
+              "自动暂存延迟（秒）",
+              (s) => s.homepage.gitAutoStageDelaySeconds,
+              (s, v) => ({ homepage: { ...s.homepage, gitAutoStageDelaySeconds: v } }),
+              1, 30, 1,
+              "连续编辑时等待多少秒后执行一次自动暂存",
+            ),
+            visible: (s) => s.homepage.gitEnabled && s.homepage.gitAutoStage,
+          },
+          {
+            ...text(
+              "homepage-git-default-ignore",
+              "全局默认忽略规则",
+              (s) => s.homepage.gitDefaultIgnore,
+              (s, v) => ({ homepage: { ...s.homepage, gitDefaultIgnore: v } }),
+              ".DS_Store, *.zip, *.tmp",
+              "逗号分隔，与各项目 .home 中的 gitIgnore 合并写入 .gitignore 受管区块（不覆盖手工规则）",
+            ),
+            visible: (s) => s.homepage.gitEnabled,
+          },
+        ],
       },
     ],
   },
@@ -1032,6 +1075,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
     else if (section.projectSubfolders) this.renderProjectSubfolders(sectionContent);
     else if (section.comingSoon) sectionContent.createDiv("zendian-coming-soon").setText("敬请期待");
     else {
+      if (section.gitEnvCheck) this.renderGitEnvCheck(sectionContent);
       const settings = this.settingsManager.getSettings();
       const visibleDefs = (defs ?? []).filter((def) => !def.visible || def.visible(settings));
       for (const def of visibleDefs.filter((item) => !item.advanced)) this.renderSetting(sectionContent, def);
@@ -1042,6 +1086,99 @@ export class ZENdianSettingTab extends PluginSettingTab {
         for (const def of advancedDefs) this.renderSetting(disclosure, def);
       }
     }
+  }
+
+  private renderGitEnvCheck(containerEl: HTMLElement): void {
+    const box = containerEl.createDiv({ cls: "zendian-git-check is-loading" });
+
+    const renderState = (result: GitEnvironmentCheck | null): void => {
+      if (!box.isConnected) return;
+      box.empty();
+      box.removeClass("is-loading", "is-ok", "is-missing", "is-error", "is-unsupported");
+
+      if (!result) {
+        box.addClass("is-loading");
+        const main = box.createDiv({ cls: "zendian-git-check-main" });
+        main.createSpan({ cls: "zendian-git-check-dot" });
+        const textWrap = main.createDiv({ cls: "zendian-git-check-text" });
+        textWrap.createDiv({ cls: "zendian-git-check-title", text: "正在检测本机 Git 环境…" });
+        return;
+      }
+
+      box.addClass(`is-${result.status}`);
+      const main = box.createDiv({ cls: "zendian-git-check-main" });
+      main.createSpan({ cls: "zendian-git-check-dot" });
+      const textWrap = main.createDiv({ cls: "zendian-git-check-text" });
+
+      const titleText = result.status === "ok"
+        ? `本机 Git 功能正常${result.version ? `（${result.version}）` : ""}`
+        : result.status === "missing"
+          ? "未检测到本机 Git"
+          : result.status === "unsupported"
+            ? "当前平台不支持本机 Git"
+            : "本机 Git 功能异常";
+      textWrap.createDiv({ cls: "zendian-git-check-title", text: titleText });
+
+      const detailParts = [result.detail];
+      if (result.status === "ok" && result.execPath) detailParts.push(result.execPath);
+      if (result.status === "missing" || result.status === "error") detailParts.push(result.installHint);
+      textWrap.createDiv({ cls: "zendian-git-check-desc", text: detailParts.join(" · ") });
+
+      const actions = box.createDiv({ cls: "zendian-git-check-actions" });
+      if (result.status === "missing") {
+        const installBtn = actions.createEl("button", {
+          cls: "zendian-git-check-btn mod-cta",
+          text: "安装 Git",
+          attr: { type: "button" },
+        });
+        installBtn.addEventListener("click", () => {
+          window.open(result.installUrl, "_blank", "noopener,noreferrer");
+        });
+        if (result.installCommand) {
+          const copyBtn = actions.createEl("button", {
+            cls: "zendian-git-check-btn",
+            text: "复制命令",
+            attr: { type: "button", title: result.installCommand },
+          });
+          copyBtn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(result.installCommand ?? "");
+              new Notice(`已复制：${result.installCommand}`);
+            } catch {
+              new Notice(`请在终端执行：${result.installCommand}`);
+            }
+          });
+        }
+      } else if (result.status === "error") {
+        const helpBtn = actions.createEl("button", {
+          cls: "zendian-git-check-btn",
+          text: "重装 / 下载 Git",
+          attr: { type: "button" },
+        });
+        helpBtn.addEventListener("click", () => {
+          window.open(result.installUrl, "_blank", "noopener,noreferrer");
+        });
+      }
+
+      if (result.status !== "unsupported") {
+        const recheckBtn = actions.createEl("button", {
+          cls: "zendian-git-check-btn",
+          text: "重新检测",
+          attr: { type: "button" },
+        });
+        recheckBtn.addEventListener("click", () => {
+          void runCheck();
+        });
+      }
+    };
+
+    const runCheck = async (): Promise<void> => {
+      renderState(null);
+      const result = await detectGitEnvironment(this.app);
+      renderState(result);
+    };
+
+    void runCheck();
   }
 
   private renderProjectCategories(containerEl: HTMLElement): void {

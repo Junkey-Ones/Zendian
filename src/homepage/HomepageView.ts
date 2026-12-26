@@ -1,4 +1,26 @@
-import { ProjectCreationService } from "./services/ProjectCreationService";
+import type { ReadingPositionService } from "../services/ReadingPositionService";
+import { renderResumePanel } from "./components/ResumePanel";
+import { renderWeekPlan } from "./components/WeekPlan";
+import { projectWeek } from "./services/week-plan";
+import { renderSearchResultsPanel, type SearchHitKind as PanelSearchKind } from "./components/SearchResultsPanel";
+import { searchWorkspaceContent, type SearchHit } from "./services/search-service";
+import { renderDailyReviewPanel } from "./components/DailyReviewPanel";
+import { renderStatsPanel } from "./components/StatsPanel";
+import { buildDailyReviewModel, buildStatsPanelModel, type ProjectRef } from "./services/review-stats";
+import { renderProjectDirectoryTree } from "./components/ProjectDirectoryTree";
+import { buildGlobalDirectoryNodes, type GlobalDirectoryProject } from "./services/directory-tree";
+import { TaskDrawerModal } from "./TaskDrawerModal";
+import { renderTaskListPanel } from "./components/TaskListPanel";
+import { renderMonthCalendar } from "./components/MonthCalendar";
+import { renderProjectTimelineView } from "./components/ProjectTimelineView";
+import {
+  projectCrossProjectTaskHub,
+  type TaskListFilterKey,
+  type TimelineZoomScale,
+} from "./services/task-views";
+import { addTaskStartDate } from "./components/TaskStartDate";
+import { ProjectCreationService, previewProjectCreation } from "./services/ProjectCreationService";
+import { renderProjectFormPanel, type ProjectFormDraft } from "./components/ProjectFormPanel";
 import { ProjectImportModal } from "./ProjectImportModal";
 import { RegisterProjectModal } from "./RegisterProjectModal";
 import { ProjectMaintenanceModal } from "./ProjectMaintenanceModal";
@@ -9,7 +31,7 @@ import { ProjectMaintenanceModal } from "./ProjectMaintenanceModal";
  * 集成各数据服务，渲染完整主页。
  */
 
-import { ItemView, type WorkspaceLeaf, type App, TFile, TFolder, getIcon, Modal, Setting, Notice, MarkdownRenderer, Menu } from "obsidian";
+import { ItemView, type WorkspaceLeaf, type App, TFile, TFolder, Modal, Setting, Notice, MarkdownRenderer, Menu } from "obsidian";
 import { HomepageStatsService } from "./HomepageStatsService";
 import { HomepageDataService } from "./HomepageDataService";
 import { HomepageBookmarksService } from "./HomepageBookmarksService";
@@ -18,7 +40,6 @@ import { HomepageProjectScanService } from "./HomepageProjectScanService";
 import { ActivityLogService } from "../services/ActivityLogService";
 import { QuickNoteModal, renderQuickNoteForm } from "./QuickNoteModal";
 import { ProjectRegistry } from "./services/ProjectRegistry";
-import { IconPickerModal } from "../ui/icon-picker-modal";
 import type { HomepageProject, HomepageQuickNote } from "./types";
 import type { ProjectCategory } from "../types/settings.types";
 import { getProjectCategoryFolder, getProjectTypeColor } from "./project-categories";
@@ -56,6 +77,7 @@ export const VIEW_TYPE_PROJECT_CREATE = "zendian-project-create";
 export const VIEW_TYPE_HOMEPAGE_TASK_CREATE = "zendian-homepage-task-create";
 
 export interface HomepageDependencies {
+  reading: ReadingPositionService;
   settingsManager: SettingsManager;
   events: EventBus;
   activityLogService: ActivityLogService;
@@ -117,7 +139,7 @@ function createPopoutContent(leaf: WorkspaceLeaf, cls: string): HTMLElement {
 
 function createCardIconButton(
   parent: HTMLElement,
-  icon: "plus" | "list",
+  icon: "plus" | "list" | "folder",
   label: string,
   onClick: () => void,
 ): HTMLButtonElement {
@@ -132,167 +154,11 @@ function createCardIconButton(
 
 // ── 新建项目 Modal ─────────────────────────────────────────
 
-class ProjectCreateModal extends Modal {
-  private selectedIcon = "lucide-folder";
-  private iconDisplay!: HTMLElement;
-  private scanService: HomepageProjectScanService;
-  private onCreated: () => void;
-
-  constructor(
-    app: App,
-    scanService: HomepageProjectScanService,
-    onCreated: () => void,
-    private settingsManager: SettingsManager,
-  ) {
-    super(app);
-    this.scanService = scanService;
-    this.onCreated = onCreated;
-  }
-
-  onOpen(): void {
-    this.modalEl.addClass("zendian-shared-modal");
-    const { contentEl } = this;
-    const settings = this.settingsManager.getSettings();
-    const categories = settings.homepage.projectCategories;
-    const customIcons: Record<string, string> = settings?.iconSystem?.customIcons || {};
-
-    const typeOptions = categories.map((category) => ({
-      folder: getProjectCategoryFolder(category),
-      label: category.name,
-    }));
-
-    contentEl.createEl("h2", { text: "新建项目" });
-
-    // 项目编号 + 名称
-    const nameSetting = new Setting(contentEl)
-      .setName("项目名称")
-      .setDesc("编号可留空；分类与存放位置分别设置");
-    nameSetting.settingEl.addClass("homepage-project-name-setting");
-    nameSetting.controlEl.addClass("homepage-project-name-control");
-    nameSetting.addText((text) => {
-      this.numberInput = text.inputEl;
-      text.inputEl.addClass("homepage-project-number-input");
-      text.inputEl.inputMode = "numeric";
-      text.setPlaceholder("编号（可选）").onChange((value) => (this.numberValue = value));
-    });
-    nameSetting.addText((text) => {
-      text.inputEl.addClass("homepage-project-name-input");
-      text.setPlaceholder("输入项目名称").onChange((value) => (this.nameValue = value));
-    });
-
-    // 项目简介
-    const descriptionSetting = new Setting(contentEl).setName("项目简介");
-    descriptionSetting.settingEl.addClass("homepage-project-description-setting");
-    descriptionSetting.addTextArea((text) => {
-      text.setPlaceholder("输入项目简介，支持 Markdown 和换行").onChange((v) => (this.descValue = v));
-      text.inputEl.addClass("homepage-project-description-input");
-    });
-
-    // 项目类型
-    const typeSetting = new Setting(contentEl).setName("项目类型");
-    const select = typeSetting.controlEl.createEl("select");
-    for (const opt of typeOptions) {
-      select.createEl("option", { value: opt.folder, text: opt.label });
-    }
-    select.createEl("option", { value: "", text: "未分类" });
-    this.typeSelect = select;
-    new Setting(contentEl).setName("存放目录")
-      .setDesc("留空使用分类默认目录；输入 / 放在知识库根目录，也可输入任意相对目录，如 工作/2026")
-      .addText(text => text.setPlaceholder("分类默认目录").onChange(value => { this.parentPathValue = value; }));
-
-    // 项目图标
-    const iconSetting = new Setting(contentEl).setName("项目图标");
-    this.iconDisplay = iconSetting.controlEl.createDiv({ cls: "homepage-project-modal-icon-current" });
-    this.refreshIconDisplay();
-    const changeBtn = iconSetting.controlEl.createEl("button", { text: "更换" });
-    changeBtn.addEventListener("click", () => {
-      const installedLibs = settings?.iconSystem?.installedLibraries || [];
-      const picker = new IconPickerModal(this.app, installedLibs, (iconId) => {
-        // 不依赖 picker 内部 close，直接在这里处理
-        if (iconId) {
-          this.selectedIcon = iconId;
-          // 用 innerHTML 直接替换，避免 DOM 归属问题
-          const name = iconId.startsWith("lucide-") ? iconId.slice(7) : iconId;
-          const svg = getIcon(name);
-          if (svg) {
-            this.iconDisplay.innerHTML = svg.outerHTML;
-          }
-        }
-      });
-      picker.open();
-    });
-
-    // 创建按钮
-    new Setting(contentEl).addButton((btn) =>
-      btn
-        .setButtonText("创建")
-        .setCta()
-        .onClick(async () => {
-          await this.createProject(customIcons);
-        })
-    );
-
-    // 自动聚焦
-    setTimeout(() => {
-      this.numberInput?.focus();
-    }, 50);
-  }
-
-  onClose(): void {
-    this.contentEl.empty();
-  }
-
-  private nameValue = "";
-  private numberValue = "";
-  private descValue = "";
-  private numberInput!: HTMLInputElement;
-  private typeSelect!: HTMLSelectElement;
-  private parentPathValue = "";
-  private creating = false;
-
-  private refreshIconDisplay(): void {
-    const iconName = this.selectedIcon.startsWith("lucide-") ? this.selectedIcon.slice(7) : this.selectedIcon;
-    const svg = getIcon(iconName);
-    if (svg) {
-      this.iconDisplay.innerHTML = svg.outerHTML;
-    } else {
-      this.iconDisplay.innerHTML = SVG_ICON.folder;
-    }
-  }
-
-  private async createProject(_customIcons: Record<string, string>): Promise<void> {
-    if (this.creating) return;
-    this.creating = true;
-    try {
-      const typeFolder = this.typeSelect.value;
-      const settings = this.settingsManager.getSettings();
-      const category = settings.homepage.projectCategories.find(item => getProjectCategoryFolder(item) === typeFolder);
-      const result = await new ProjectCreationService(this.app).create({
-        name: this.nameValue, number: this.numberValue,
-        parentPath: this.parentPathValue.trim() || typeFolder,
-        category: category?.name || "未分类", description: this.descValue,
-        icon: this.selectedIcon,
-        subfolders: (category ? settings.homepage.projectSubfolders[category.number] ?? [] : []).map(template => ({name: getProjectSubfolderName(template), icon: template.icon})),
-      });
-      try {
-        if (Object.keys(result.icons).length) await this.settingsManager.update("iconSystem", { customIcons: { ...this.settingsManager.getSettings().iconSystem.customIcons, ...result.icons } });
-      } catch (error) { console.error("[ProjectCreation] 项目已创建，图标设置未保存", error); }
-      new Notice("项目已创建：" + result.path);
-      this.close(); this.scanService.markDirty(); this.onCreated();
-    } catch (error) { new Notice(String(error)); }
-    finally { this.creating = false; }
-  }
-
-}
-
 export class ProjectCreatePopoutView extends ItemView {
   private selectedIcon = "lucide-folder";
-  private iconDisplay!: HTMLElement;
   private nameValue = "";
   private numberValue = "";
   private descValue = "";
-  private numberInput!: HTMLInputElement;
-  private typeSelect!: HTMLSelectElement;
   private typeFolder: string | null = null;
   private parentPathValue = "";
   private creating = false;
@@ -343,111 +209,123 @@ export class ProjectCreatePopoutView extends ItemView {
     const persistDraft = () => this.app.workspace.requestSaveLayout();
     const settings = this.settingsManager.getSettings();
     const categories = settings.homepage.projectCategories;
-    const customIcons: Record<string, string> = settings?.iconSystem?.customIcons || {};
-    const typeOptions = categories.map((category) => ({
-      folder: getProjectCategoryFolder(category),
-      label: category.name,
-    }));
+    const categoryNames = categories.map((c) => c.name);
+    const existingPaths = (await this.scanService.getProjects(categories, settings.homepage.projectArchiveFolder)).map((p) => p.folderPath);
 
-    contentEl.createEl("h2", { text: "新建项目" });
+    let validationError = "";
+    let conflictNotice = "";
 
-    const nameSetting = new Setting(contentEl)
-      .setName("项目名称")
-      .setDesc("编号可留空；分类与存放位置分别设置");
-    nameSetting.settingEl.addClass("homepage-project-name-setting");
-    nameSetting.controlEl.addClass("homepage-project-name-control");
-    nameSetting.addText((text) => {
-      this.numberInput = text.inputEl;
-      text.inputEl.addClass("homepage-project-number-input");
-      text.inputEl.inputMode = "numeric";
-      text.setPlaceholder("编号（可选）").setValue(this.numberValue).onChange((value) => { this.numberValue = value; persistDraft(); });
-    });
-    nameSetting.addText((text) => {
-      text.inputEl.addClass("homepage-project-name-input");
-      text.setPlaceholder("输入项目名称").setValue(this.nameValue).onChange((value) => { this.nameValue = value; persistDraft(); });
-    });
+    const getCategoryByFolder = (folder: string | null) =>
+      folder ? categories.find((c) => getProjectCategoryFolder(c) === folder) : undefined;
+    const getCategoryByName = (name: string) =>
+      categories.find((c) => c.name === name);
+    const getSubfolders = (categoryName: string) => {
+      const cat = getCategoryByName(categoryName);
+      return (cat ? settings.homepage.projectSubfolders[cat.number] ?? [] : []).map((tpl) => ({
+        name: getProjectSubfolderName(tpl),
+        icon: tpl.icon,
+      }));
+    };
 
-    const descriptionSetting = new Setting(contentEl).setName("项目简介");
-    descriptionSetting.settingEl.addClass("homepage-project-description-setting");
-    descriptionSetting.addTextArea((text) => {
-      text.setPlaceholder("输入项目简介，支持 Markdown 和换行").setValue(this.descValue).onChange((v) => { this.descValue = v; persistDraft(); });
-      text.inputEl.addClass("homepage-project-description-input");
-    });
+    const initialCat = getCategoryByFolder(this.typeFolder) ?? categories[0];
+    if (this.typeFolder === null) this.typeFolder = initialCat ? getProjectCategoryFolder(initialCat) : "";
+    let currentCategoryName = initialCat?.name || "未分类";
 
-    const typeSetting = new Setting(contentEl).setName("项目类型");
-    const select = typeSetting.controlEl.createEl("select");
-    for (const opt of typeOptions) select.createEl("option", { value: opt.folder, text: opt.label });
-    select.createEl("option", { value: "", text: "未分类" });
-    this.typeSelect = select;
-    if (this.typeFolder === null) this.typeFolder = select.value;
-    else if (this.typeFolder === "") select.value = "";
-    else if (typeOptions.some(option => option.folder === this.typeFolder)) select.value = this.typeFolder;
-    else { select.value = ""; this.typeFolder = ""; }
-    select.addEventListener("change", () => { this.typeFolder = select.value; persistDraft(); });
-    new Setting(contentEl).setName("存放目录")
-      .setDesc("留空使用分类默认目录；输入 / 放在知识库根目录，也可输入任意相对目录，如 工作/2026")
-      .addText(text => text.setPlaceholder("分类默认目录").setValue(this.parentPathValue).onChange(value => { this.parentPathValue = value; persistDraft(); }));
+    const renderForm = () => {
+      const cat = getCategoryByName(currentCategoryName);
+      const effectiveParent = this.parentPathValue.trim() || (cat ? getProjectCategoryFolder(cat) : "");
+      const subfolders = getSubfolders(currentCategoryName);
+      const preview = previewProjectCreation(this.app, {
+        name: this.nameValue,
+        number: this.numberValue,
+        parentPath: effectiveParent,
+        subfolders,
+        existingProjectPaths: existingPaths,
+      });
 
-    const iconSetting = new Setting(contentEl).setName("项目图标");
-    this.iconDisplay = iconSetting.controlEl.createDiv({ cls: "homepage-project-modal-icon-current" });
-    this.refreshIconDisplay();
-    const changeBtn = iconSetting.controlEl.createEl("button", { text: "更换" });
-    changeBtn.addEventListener("click", () => {
-      const installedLibs = settings?.iconSystem?.installedLibraries || [];
-      new IconPickerModal(this.app, installedLibs, (iconId) => {
-        if (!iconId) return;
-        this.selectedIcon = iconId;
-        persistDraft();
-        const name = iconId.startsWith("lucide-") ? iconId.slice(7) : iconId;
-        const svg = getIcon(name);
-        if (svg) this.iconDisplay.innerHTML = svg.outerHTML;
-      }).open();
-    });
+      renderProjectFormPanel(contentEl, {
+        mode: "create",
+        draft: {
+          name: this.nameValue,
+          category: currentCategoryName,
+          parentPath: this.parentPathValue || effectiveParent,
+          summary: this.descValue,
+          notes: "",
+        },
+        categories: categoryNames.length ? categoryNames : ["课程", "研究", "竞赛", "技能", "生活", "通用"],
+        previewTree: preview.tree,
+        conflictNotice: conflictNotice || preview.conflict,
+        validationError: validationError || undefined,
+        saving: this.creating,
+        onChange: (patch) => {
+          if ("name" in patch) this.nameValue = patch.name ?? "";
+          if ("summary" in patch) this.descValue = patch.summary ?? "";
+          if ("parentPath" in patch) this.parentPathValue = patch.parentPath ?? "";
+          if ("category" in patch && patch.category) {
+            currentCategoryName = patch.category;
+            const nextCat = getCategoryByName(patch.category);
+            this.typeFolder = nextCat ? getProjectCategoryFolder(nextCat) : "";
+            if (!("parentPath" in patch)) this.parentPathValue = this.typeFolder;
+          }
+          persistDraft();
+          const hadBanner = Boolean(validationError || conflictNotice);
+          validationError = "";
+          conflictNotice = "";
+          if (hadBanner || "category" in patch) renderForm();
+        },
+        onCancel: () => this.closeLeaf(),
+        onSubmit: () => {
+          if (this.creating) return;
+          if (!this.nameValue.trim()) {
+            validationError = "请输入项目名称";
+            renderForm();
+            return;
+          }
+          const latestCat = getCategoryByName(currentCategoryName);
+          const targetParent = this.parentPathValue.trim() || (latestCat ? getProjectCategoryFolder(latestCat) : "");
+          const check = previewProjectCreation(this.app, {
+            name: this.nameValue,
+            number: this.numberValue,
+            parentPath: targetParent,
+            subfolders: getSubfolders(currentCategoryName),
+            existingProjectPaths: existingPaths,
+          });
+          if (check.conflict) {
+            conflictNotice = check.conflict;
+            renderForm();
+            return;
+          }
+          this.creating = true;
+          renderForm();
+          void (async () => {
+            try {
+              const result = await new ProjectCreationService(this.app).create({
+                name: this.nameValue,
+                number: this.numberValue,
+                parentPath: targetParent,
+                category: currentCategoryName,
+                description: this.descValue,
+                icon: this.selectedIcon,
+                subfolders: getSubfolders(currentCategoryName),
+              });
+              new Notice("项目已创建：" + result.path);
+              this.closeLeaf();
+            } catch (error) {
+              validationError = error instanceof Error ? error.message : String(error);
+              this.creating = false;
+              renderForm();
+            }
+          })();
+        },
+      });
+    };
 
-    const actions = contentEl.createDiv("zendian-popout-form-actions");
-    const cancel = actions.createEl("button", { text: "取消", attr: { type: "button" } });
-    cancel.addEventListener("click", () => this.closeLeaf());
-    const submit = actions.createEl("button", { cls: "mod-cta", text: "创建", attr: { type: "button" } });
-    submit.addEventListener("click", async () => {
-      await this.createProject(customIcons);
-    });
-
-    setTimeout(() => this.numberInput?.focus(), 50);
+    renderForm();
   }
 
   async onClose(): Promise<void> {
     const content = this.containerEl.children[1] as HTMLElement | undefined;
     content?.empty();
-  }
-
-  private refreshIconDisplay(): void {
-    const iconName = this.selectedIcon.startsWith("lucide-") ? this.selectedIcon.slice(7) : this.selectedIcon;
-    const svg = getIcon(iconName);
-    this.iconDisplay.innerHTML = svg ? svg.outerHTML : SVG_ICON.folder;
-  }
-
-  private async createProject(_customIcons: Record<string, string>): Promise<void> {
-    if (this.creating) return;
-    this.creating = true;
-    try {
-      const typeFolder = this.typeSelect.value;
-      this.typeFolder = typeFolder;
-      const settings = this.settingsManager.getSettings();
-      const category = settings.homepage.projectCategories.find(item => getProjectCategoryFolder(item) === typeFolder);
-      const result = await new ProjectCreationService(this.app).create({
-        name: this.nameValue, number: this.numberValue,
-        parentPath: this.parentPathValue.trim() || typeFolder,
-        category: category?.name || "未分类", description: this.descValue,
-        icon: this.selectedIcon,
-        subfolders: (category ? settings.homepage.projectSubfolders[category.number] ?? [] : []).map(template => ({name: getProjectSubfolderName(template), icon: template.icon})),
-      });
-      try {
-        if (Object.keys(result.icons).length) await this.settingsManager.update("iconSystem", { customIcons: { ...this.settingsManager.getSettings().iconSystem.customIcons, ...result.icons } });
-      } catch (error) { console.error("[ProjectCreation] 项目已创建，图标设置未保存", error); }
-      new Notice("项目已创建：" + result.path);
-      this.scanService.markDirty(); this.closeLeaf();
-    } catch (error) { new Notice(String(error)); }
-    finally { this.creating = false; }
   }
 
   private closeLeaf(): void {
@@ -458,6 +336,7 @@ export class ProjectCreatePopoutView extends ItemView {
 class HomepageTaskCreateModal extends Modal {
   private projectPath = "";
   private text = "";
+  private startDate = "";
   private due = "";
   private dueTime = "";
   private priority: StorageTaskPriority = "medium";
@@ -466,10 +345,10 @@ class HomepageTaskCreateModal extends Modal {
   constructor(
     app: App,
     private projects: HomepageProject[],
-    private onSubmit: (projectPath: string, text: string, due: string, dueTime: string, priority: StorageTaskPriority) => Promise<boolean>,
+    private onSubmit: (projectPath: string, text: string, due: string, dueTime: string, priority: StorageTaskPriority, startDate: string) => Promise<boolean>,
   ) {
     super(app);
-    this.projectPath = projects[0]?.folderPath || "";
+    this.projectPath = projects.length === 1 ? projects[0].folderPath : "";
   }
 
   onOpen(): void {
@@ -478,6 +357,7 @@ class HomepageTaskCreateModal extends Modal {
     this.contentEl.createEl("h2", { text: "添加待办" });
 
     new Setting(this.contentEl).setName("项目").addDropdown((dropdown) => {
+      dropdown.addOption("", "请选择项目");
       for (const project of this.projects) dropdown.addOption(project.folderPath, project.name);
       dropdown.setValue(this.projectPath).onChange((value) => { this.projectPath = value; });
     });
@@ -509,11 +389,15 @@ class HomepageTaskCreateModal extends Modal {
           new Notice("请选择项目并填写任务内容");
           return;
         }
+        if (this.startDate && this.due && this.startDate > this.due) {
+          new Notice("开始日期不能晚于截止日期");
+          return;
+        }
         if (this.dueTime && !this.due) {
           new Notice("填写时间前请先选择截止日期");
           return;
         }
-        if (await this.onSubmit(this.projectPath, this.text, this.due, this.dueTime, this.priority)) this.close();
+        if (await this.onSubmit(this.projectPath, this.text, this.due, this.dueTime, this.priority, this.startDate)) this.close();
       });
     });
   }
@@ -530,6 +414,7 @@ export class HomepageTaskCreatePopoutView extends ItemView {
   private projectId: string | null = null;
   private saving = false;
   private text = "";
+  private startDate = "";
   private due = "";
   private dueTime = "";
   private priority: StorageTaskPriority = "medium";
@@ -563,7 +448,7 @@ export class HomepageTaskCreatePopoutView extends ItemView {
       projectPath: this.projectPath,
       projectId: this.projectId,
       text: this.text,
-      due: this.due,
+      ...(this.startDate ? { startDate: this.startDate } : {}), due: this.due,
       dueTime: this.dueTime,
       priority: this.priority,
     };
@@ -574,6 +459,7 @@ export class HomepageTaskCreatePopoutView extends ItemView {
     this.projectPath = typeof state.projectPath === "string" ? state.projectPath : "";
     this.projectId = typeof state.projectId === "string" && state.projectId ? state.projectId : null;
     this.text = typeof state.text === "string" ? state.text : "";
+    this.startDate = typeof state.startDate === "string" ? state.startDate : "";
     this.due = typeof state.due === "string" ? state.due : "";
     this.dueTime = typeof state.dueTime === "string" ? state.dueTime : "";
     this.priority = ["urgent", "high", "medium", "low"].includes(String(state.priority)) ? state.priority as StorageTaskPriority : "medium";
@@ -593,8 +479,8 @@ export class HomepageTaskCreatePopoutView extends ItemView {
     const savedDraftBinding = Boolean(savedProjectPath || savedProjectId);
     const selected = projects.find(project => project.folderPath === savedProjectPath);
     if (!savedDraftBinding) {
-      this.projectPath = projects[0]?.folderPath || "";
-      this.projectId = projects[0] && projects[0].id !== projects[0].folderPath ? projects[0].id : null;
+      this.projectPath = projects.length === 1 ? projects[0].folderPath : "";
+      this.projectId = projects.length === 1 && projects[0].id !== projects[0].folderPath ? projects[0].id : null;
     } else if (!selected || (savedProjectId && selected.id !== savedProjectId)) {
       // A restored draft must never silently move to another project. Keep the
       // old identity as the expected ID so a stale submit fails closed, while
@@ -628,6 +514,7 @@ export class HomepageTaskCreatePopoutView extends ItemView {
       input.inputEl.addClass("homepage-task-content-input");
     });
 
+    addTaskStartDate(contentEl, this.startDate, value => { this.startDate = value; });
     const scheduleSetting = new Setting(contentEl).setName("截止时间");
     scheduleSetting.settingEl.addClass("zendian-task-schedule-setting");
     scheduleSetting.controlEl.addClass("zendian-task-schedule-controls");
@@ -657,6 +544,10 @@ export class HomepageTaskCreatePopoutView extends ItemView {
         new Notice("请选择项目并填写任务内容");
         return;
       }
+      if (this.startDate && this.due && this.startDate > this.due) {
+        new Notice("开始日期不能晚于截止日期");
+        return;
+      }
       if (this.dueTime && !this.due) {
         new Notice("填写时间前请先选择截止日期");
         return;
@@ -666,6 +557,7 @@ export class HomepageTaskCreatePopoutView extends ItemView {
       try {
         const success = await this.taskSyncService.addTask(this.projectPath, this.text, {
           created: formatDate(new Date()),
+          startDate: this.startDate || undefined,
           due: this.due || undefined,
           dueTime: this.dueTime || undefined,
           priority: this.priority,
@@ -677,7 +569,7 @@ export class HomepageTaskCreatePopoutView extends ItemView {
         }
         new Notice("待办已添加");
         this.text = "";
-        this.due = "";
+        this.startDate = ""; this.due = "";
         this.dueTime = "";
         persistDraft();
         this.closeLeaf();
@@ -728,9 +620,209 @@ export class HomepageView extends ItemView {
   private searchBoxEl: HTMLElement | null = null;
   private searchPanelEl: HTMLElement | null = null;
   private searchDebounceTimer: number | null = null;
+  private searchAbortController: AbortController | null = null;
   private animationObserver: IntersectionObserver | null = null;
   /** Invalidates in-flight loaders whenever the dashboard is rebuilt or closed. */
   private renderGeneration = 0;
+
+  private tasksDirty = false;
+  private weekOffset = 0;
+  private todoRequest = 0;
+
+  private showResume(): void {
+    const host = this.containerEl.querySelector<HTMLElement>(".zd-resume-host");
+    if (!host) return;
+    host.empty();
+    const model = this.dependencies.reading.current();
+    if (model) renderResumePanel(host, model);
+  }
+
+  private showWeek(tasks: Task[]): void {
+    const host = this.containerEl.querySelector<HTMLElement>(".zd-week-host");
+    if (!host) return;
+    const refresh = async () => {
+      await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
+    };
+    const edit = (task: Task) => {
+      const projects = this.allProjects.map((p) => ({
+        key: p.folderPath,
+        name: p.name,
+        projectId: p.id !== p.folderPath ? p.id : null,
+      }));
+      new TaskDrawerModal(this.app, {
+        mode: "edit",
+        task,
+        projects,
+        taskSyncService: this.dependencies.taskSyncService,
+        onSaved: refresh,
+        onOpenFile: (projPath, rel) => this.app.workspace.openLinkText(`${projPath}/${rel}`, ""),
+      }).open();
+    };
+    renderWeekPlan(host, {
+      ...projectWeek(tasks, new Date(), this.weekOffset, edit),
+      onShift: delta => { this.weekOffset += delta; this.showWeek(tasks); },
+      onToday: () => { this.weekOffset = 0; this.showWeek(tasks); },
+    });
+    const hubBtn = host.createEl("button", {
+      cls: "homepage-card-action-btn",
+      text: "跨项目任务中心（列表 / 月历 / 甘特）",
+      attr: { type: "button" },
+    });
+    hubBtn.addEventListener("click", () => this.openTaskCenterModal());
+  }
+
+  /** P3 跨项目任务中心弹窗：列表 / 月历 / 甘特共用同一份去重任务集合与过滤上下文 */
+  private openTaskCenterModal(): void {
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    modal.titleEl.setText("全部任务中心");
+    const content = modal.contentEl;
+    let activeView: "list" | "calendar" | "gantt" = "list";
+    let listFilter: TaskListFilterKey = "all";
+    let calYear = new Date().getFullYear();
+    let calMonth = new Date().getMonth();
+    let selectedDateKey = formatDate(new Date());
+    let timelineZoom: TimelineZoomScale = "14d";
+    let timelineOffset = 0;
+
+    const refreshHub = async () => {
+      content.empty();
+      const settings = this.dependencies.settingsManager.getSettings();
+      const projectPaths = await this.getProjectPaths(settings.homepage.projectCategories);
+      const tasks = await this.dependencies.taskSyncService.getAllTasks(projectPaths);
+      if (!content.isConnected) return;
+
+      const projectChoices = this.allProjects.map((p) => ({
+        key: p.folderPath,
+        name: p.name,
+        projectId: p.id !== p.folderPath ? p.id : null,
+      }));
+      const openEdit = (task: Task) => {
+        new TaskDrawerModal(this.app, {
+          mode: "edit",
+          task,
+          projects: projectChoices,
+          taskSyncService: this.dependencies.taskSyncService,
+          onSaved: async () => {
+            await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
+            await refreshHub();
+          },
+          onOpenFile: (projPath, rel) => {
+            this.app.workspace.openLinkText(`${projPath}/${rel}`, "");
+            modal.close();
+          },
+        }).open();
+      };
+      const openCreate = () => {
+        new TaskDrawerModal(this.app, {
+          mode: "create",
+          projects: projectChoices,
+          taskSyncService: this.dependencies.taskSyncService,
+          onSaved: async () => {
+            await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
+            await refreshHub();
+          },
+        }).open();
+      };
+
+      const modeBar = content.createDiv({ cls: "zc-timeline-filters" });
+      for (const m of [
+        { id: "list" as const, label: "列表" },
+        { id: "calendar" as const, label: "月历" },
+        { id: "gantt" as const, label: "甘特" },
+      ]) {
+        const btn = modeBar.createEl("button", {
+          cls: `zc-timeline-filter${activeView === m.id ? " is-active" : ""}`,
+          text: m.label,
+          attr: { type: "button", "aria-pressed": String(activeView === m.id) },
+        });
+        btn.addEventListener("click", () => {
+          if (activeView === m.id) return;
+          activeView = m.id;
+          void refreshHub();
+        });
+      }
+      const createBtn = modeBar.createEl("button", {
+        cls: "mod-cta",
+        text: "+ 新建任务",
+        attr: { type: "button" },
+      });
+      createBtn.addEventListener("click", openCreate);
+
+      const hub = projectCrossProjectTaskHub({
+        tasks,
+        now: new Date(),
+        listFilter,
+        calendarYear: calYear,
+        calendarMonth: calMonth,
+        selectedDateKey,
+        timelineZoom,
+        timelineOffset,
+        onSelectFilter: (key) => { listFilter = key; void refreshHub(); },
+        onToggleTask: (task) => {
+          void (async () => {
+            const ok = await this.dependencies.taskSyncService.toggleTask(task.projectPath, task.line, task.raw, task.completed, task.projectId);
+            if (!ok) new Notice("状态更新失败，任务可能已变化");
+            await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
+            await refreshHub();
+          })();
+        },
+        onOpenTask: openEdit,
+        onPrevMonth: () => {
+          const d = new Date(calYear, calMonth - 1, 1, 12);
+          calYear = d.getFullYear(); calMonth = d.getMonth();
+          void refreshHub();
+        },
+        onNextMonth: () => {
+          const d = new Date(calYear, calMonth + 1, 1, 12);
+          calYear = d.getFullYear(); calMonth = d.getMonth();
+          void refreshHub();
+        },
+        onToday: () => {
+          const now = new Date();
+          calYear = now.getFullYear(); calMonth = now.getMonth();
+          selectedDateKey = formatDate(now);
+          void refreshHub();
+        },
+        onSelectDay: (key) => {
+          selectedDateKey = key;
+          const [y, m] = key.split("-").map(Number);
+          if (Number.isFinite(y) && Number.isFinite(m)) { calYear = y; calMonth = m - 1; }
+          void refreshHub();
+        },
+        onOpenUnscheduled: () => {
+          activeView = "list";
+          listFilter = "unscheduled";
+          void refreshHub();
+        },
+      });
+
+      const host = content.createDiv();
+      if (activeView === "list") {
+        renderTaskListPanel(host, {
+          title: "跨项目任务列表",
+          scheduledCount: hub.scheduledCount,
+          unscheduledCount: hub.unscheduledCount,
+          filters: hub.list.filters,
+          groups: hub.list.groups,
+          onCreate: openCreate,
+        });
+      } else if (activeView === "calendar") {
+        renderMonthCalendar(host, hub.calendar);
+      } else {
+        renderProjectTimelineView(host, {
+          timeline: hub.timeline,
+          onZoom: (zoom) => { timelineZoom = zoom; timelineOffset = 0; void refreshHub(); },
+          onShift: (delta) => { timelineOffset += delta; void refreshHub(); },
+          onToday: () => { timelineOffset = 0; void refreshHub(); },
+          onOpenUnscheduled: () => { activeView = "list"; listFilter = "unscheduled"; void refreshHub(); },
+        });
+      }
+    };
+
+    modal.open();
+    void refreshHub();
+  }
 
   constructor(leaf: WorkspaceLeaf, private dependencies: HomepageDependencies) {
     super(leaf);
@@ -759,6 +851,9 @@ export class HomepageView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
+    this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
+      if (leaf === this.leaf) this.showResume();
+    }));
     const openGeneration = ++this.renderGeneration;
     this.heatmapCleanup?.();
     this.heatmapCleanup = null;
@@ -776,10 +871,11 @@ export class HomepageView extends ItemView {
     this.registerEvent(this.app.vault.on("create", (file) => this.onProjectVaultChange(file.path)));
     this.registerEvent((this.app.workspace as any).on("zendian:project-changed", (path: string) => this.onProjectVaultChange(path)));
     this.registerEvent(this.app.vault.on("modify", (file) => this.onProjectVaultChange(file.path)));
-    this.registerEvent(this.app.vault.on("delete", (file) => this.onProjectVaultChange(file.path)));
+    this.registerEvent(this.app.vault.on("delete", file => { this.showResume(); this.onProjectVaultChange(file.path); }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       this.onProjectVaultChange(file.path);
       this.onProjectVaultChange(oldPath);
+      this.showResume();
     }));
     this.registerDomEvent(document, "click", (event) => {
       const searchBox = this.searchBoxEl;
@@ -805,6 +901,8 @@ export class HomepageView extends ItemView {
     this.animationObserver = null;
     if (this.searchDebounceTimer !== null) window.clearTimeout(this.searchDebounceTimer);
     this.searchDebounceTimer = null;
+    this.searchAbortController?.abort();
+    this.searchAbortController = null;
     this.searchBoxEl = null;
     this.searchPanelEl = null;
     const settings = this.dependencies.settingsManager.getSettings().homepage;
@@ -819,6 +917,9 @@ export class HomepageView extends ItemView {
     const main = content.createDiv({ cls: "homepage-container" });
 
     this.renderHeader(main);
+    main.createDiv({ cls: "zd-resume-host" });
+    this.showResume();
+    main.createDiv({ cls: "zd-week-host" });
     if (!settings.weatherEnabled) {
       main.querySelector(".homepage-weather-card")?.remove();
     }
@@ -848,6 +949,8 @@ export class HomepageView extends ItemView {
     this.animationObserver = null;
     if (this.searchDebounceTimer !== null) window.clearTimeout(this.searchDebounceTimer);
     this.searchDebounceTimer = null;
+    this.searchAbortController?.abort();
+    this.searchAbortController = null;
     this.searchBoxEl = null;
     this.searchPanelEl = null;
     if (this.projectRefreshTimer !== null) {
@@ -901,6 +1004,8 @@ export class HomepageView extends ItemView {
       const query = searchInput.value.trim();
       if (!query) {
         this.searchDebounceTimer = null;
+        this.searchAbortController?.abort();
+        this.searchAbortController = null;
         searchPanel.removeClass("is-visible");
         searchPanel.empty();
         return;
@@ -948,6 +1053,12 @@ export class HomepageView extends ItemView {
     const titleLeft = titleRow.createDiv({ cls: "homepage-card-title" });
     titleLeft.appendChild(svgIcon("calendar"));
     titleLeft.createSpan({ text: "每日回顾" });
+    const detailBtn = titleRow.createEl("button", {
+      cls: "homepage-card-action-btn",
+      text: "详细回顾",
+      attr: { type: "button" },
+    });
+    detailBtn.addEventListener("click", () => this.openDailyReviewModal());
 
     // 主体：环形进度条 + 检查列表
     const body = card.createDiv({ cls: "homepage-review-body" });
@@ -1026,6 +1137,7 @@ export class HomepageView extends ItemView {
       const rect = projectActions.getBoundingClientRect();
       menu.showAtPosition({ x: rect.left, y: rect.bottom });
     });
+    createCardIconButton(titleRight, "folder", "按目录逐层浏览项目与章节", () => this.openGlobalDirectoryTreeModal());
     createCardIconButton(titleRight, "list", "查看全部项目", () => this.showAllProjects());
 
     // 项目列表
@@ -1152,6 +1264,12 @@ export class HomepageView extends ItemView {
     const titleLeft = titleRow.createDiv({ cls: "homepage-card-title" });
     titleLeft.appendChild(svgIcon("barChart"));
     titleLeft.createSpan({ text: "本月洞察" });
+    const drillBtn = titleRow.createEl("button", {
+      cls: "homepage-card-action-btn",
+      text: "数据下钻",
+      attr: { type: "button" },
+    });
+    drillBtn.addEventListener("click", () => this.openStatsDrilldownModal());
 
     const metricsGrid = card.createDiv({ cls: "homepage-metrics-grid" });
     const metrics = [
@@ -1194,36 +1312,92 @@ export class HomepageView extends ItemView {
   // ══════════════════════════════════════════════════════════
 
   private renderSearchResults(panel: HTMLElement, query: string): void {
-    panel.empty();
-    const lowerQuery = query.toLowerCase();
-    const files = this.app.vault
-      .getMarkdownFiles()
-      .filter((f) => {
-        const name = f.basename.toLowerCase();
-        const path = f.path.toLowerCase();
-        return name.includes(lowerQuery) || path.includes(lowerQuery);
-      })
-      .slice(0, 8);
-
+    this.searchAbortController?.abort();
+    const controller = new AbortController();
+    this.searchAbortController = controller;
     panel.addClass("is-visible");
 
-    if (files.length === 0) {
-      panel.createDiv({ cls: "homepage-search-empty", text: "未找到匹配笔记" });
-      return;
-    }
+    const openHit = (hit: SearchHit, split: boolean) => {
+      if (hit.file) {
+        const leaf = split ? this.app.workspace.getLeaf("split") : this.app.workspace.getLeaf(false);
+        const target = hit.heading ? `${hit.path}#${hit.heading}` : hit.path;
+        if (split && leaf) {
+          void leaf.openFile(hit.file, hit.line !== undefined ? { eState: { line: hit.line } } : undefined);
+        } else {
+          this.app.workspace.openLinkText(target, "");
+        }
+      } else if (hit.task) {
+        void this.openProjectInNewTab(hit.path, hit.task.projectId ?? null);
+      }
+      panel.removeClass("is-visible");
+    };
 
-    for (const file of files) {
-      const item = panel.createDiv({ cls: "homepage-search-result-item" });
-      const iconSpan = item.createSpan({ cls: "result-icon" });
-      iconSpan.innerHTML = SVG_ICON.fileText;
-      const info = item.createDiv({ cls: "result-info" });
-      info.createSpan({ cls: "result-title", text: file.basename });
-      info.createSpan({ cls: "result-path", text: file.path });
-      item.addEventListener("click", () => {
-        this.app.workspace.openLinkText(file.path, "");
-        panel.removeClass("is-visible");
+    const mapKind = (kind: SearchHit["kind"]): PanelSearchKind => {
+      if (kind === "heading") return "heading";
+      if (kind === "task") return "task";
+      if (kind === "path") return "file";
+      return "note";
+    };
+
+    let activeKindFilter: "all" | PanelSearchKind = "all";
+    let lastHits: SearchHit[] = [];
+    let lastLoading = true;
+
+    const renderList = (hits: SearchHit[], loading: boolean) => {
+      if (controller.signal.aborted || !panel.isConnected) return;
+      lastHits = hits;
+      lastLoading = loading;
+      const filteredHits = activeKindFilter === "all"
+        ? hits
+        : hits.filter((hit) => mapKind(hit.kind) === activeKindFilter);
+      renderSearchResultsPanel(panel, {
+        query,
+        totalCount: filteredHits.length,
+        loading,
+        filters: [
+          { key: "all", label: "全部", active: activeKindFilter === "all", onSelect: () => { activeKindFilter = "all"; renderList(lastHits, lastLoading); } },
+          { key: "note", label: "笔记", active: activeKindFilter === "note", onSelect: () => { activeKindFilter = "note"; renderList(lastHits, lastLoading); } },
+          { key: "heading", label: "小节", active: activeKindFilter === "heading", onSelect: () => { activeKindFilter = "heading"; renderList(lastHits, lastLoading); } },
+          { key: "task", label: "任务", active: activeKindFilter === "task", onSelect: () => { activeKindFilter = "task"; renderList(lastHits, lastLoading); } },
+          { key: "file", label: "文件", active: activeKindFilter === "file", onSelect: () => { activeKindFilter = "file"; renderList(lastHits, lastLoading); } },
+        ],
+        indexingNotice: loading ? "正在分批扫描笔记正文…" : undefined,
+        emptyText: "未找到匹配的标题、小节、任务或正文",
+        hits: filteredHits.slice(0, 20).map((hit) => ({
+          id: hit.id,
+          kind: mapKind(hit.kind),
+          title: hit.title,
+          relativePath: hit.projectLabel || hit.path,
+          snippet: hit.snippet,
+          query,
+          onSelect: () => openHit(hit, false),
+          onOpen: () => openHit(hit, false),
+          onSplit: hit.file ? () => openHit(hit, true) : undefined,
+        })),
       });
-    }
+    };
+
+    renderList([], true);
+    void (async () => {
+      let allTasks: import("../services/TaskSyncService").Task[] = [];
+      try {
+        const projectPaths = await this.getProjectPaths(this.dependencies.settingsManager.getSettings().homepage.projectCategories);
+        if (!controller.signal.aborted) {
+          allTasks = await this.dependencies.taskSyncService.getAllTasks(projectPaths);
+        }
+      } catch {
+        // 任务读取失败不影响笔记搜索
+      }
+      if (controller.signal.aborted) return;
+      const finalHits = await searchWorkspaceContent(this.app, {
+        query,
+        tasks: allTasks,
+        limit: 20,
+        signal: controller.signal,
+        onProgress: (partial) => renderList(partial, true),
+      });
+      renderList(finalHits, false);
+    })();
   }
 
   // ══════════════════════════════════════════════════════════
@@ -1333,10 +1507,44 @@ export class HomepageView extends ItemView {
 
     const projectPaths = await this.getProjectPaths(this.dependencies.settingsManager.getSettings().homepage.projectCategories);
     if (generation !== this.renderGeneration) return;
+
+    const now = new Date();
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const curStart = fmt(new Date(now.getFullYear(), now.getMonth(), 1));
+    const curEnd = fmt(now);
+    const prevStart = fmt(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    const prevEnd = fmt(new Date(now.getFullYear(), now.getMonth(), 0));
+    const curRange = this.activityLogService.getRangeStats(curStart, curEnd);
+    const prevRange = this.activityLogService.getRangeStats(prevStart, prevEnd);
+    const curFocus = this.activityLogService.getProjectFocusSecondsInRange(curStart, curEnd);
+    const prevFocus = this.activityLogService.getProjectFocusSecondsInRange(prevStart, prevEnd);
+
+    const resolveActiveProjects = (entries: typeof curRange.entries, focusByProject: Record<string, number>): number => {
+      const matched = new Set<string>();
+      for (const entry of entries) {
+        if (entry.projectId) {
+          matched.add(entry.projectId);
+          continue;
+        }
+        const hit = projectPaths
+          .filter((p) => entry.path === p || entry.path.startsWith(`${p}/`))
+          .sort((a, b) => b.length - a.length)[0];
+        if (hit) matched.add(hit);
+      }
+      for (const [projectId, seconds] of Object.entries(focusByProject)) {
+        if (seconds > 0) matched.add(projectId);
+      }
+      return matched.size;
+    };
+
+    const curActiveCount = resolveActiveProjects(curRange.entries, curFocus);
+    const hasActiveComparison = !prevRange.hasLegacyOnlyDays && (prevRange.entries.length > 0 || Object.keys(prevFocus).length > 0);
+    const prevActiveCount = hasActiveComparison ? resolveActiveProjects(prevRange.entries, prevFocus) : 0;
+
     const updates: Record<string, string> = {
       taskCompleted: String(taskCompletions.current),
       focusTime: this.formatFocusMinutes(activityStats.focusMinutes),
-      activeProjects: String(projectPaths.length),
+      activeProjects: String(curActiveCount),
       noteGrowth: String(stats.noteCount),
     };
 
@@ -1348,7 +1556,9 @@ export class HomepageView extends ItemView {
     const trends: Record<string, string> = {
       taskCompleted: this.formatMetricTrend(taskCompletions.current, taskCompletions.previous),
       focusTime: this.formatMetricTrend(activityStats.focusMinutes, lastMonthStats.focusMinutes),
-      activeProjects: "— 持平",
+      activeProjects: hasActiveComparison
+        ? this.formatMetricTrend(curActiveCount, prevActiveCount)
+        : "— 待积累",
       noteGrowth: this.formatMetricTrend(stats.noteCount, lastMonthNoteCount),
     };
     for (const [key, trend] of Object.entries(trends)) {
@@ -1916,12 +2126,111 @@ export class HomepageView extends ItemView {
 
   private async openProjectCreateModal(): Promise<void> {
     if (await this.openProjectCreateWindow()) return;
-    new ProjectCreateModal(
-      this.app,
-      this.projectScanService,
-      () => this.loadProjects(),
-      this.dependencies.settingsManager,
-    ).open();
+    const settings = this.dependencies.settingsManager.getSettings();
+    const cats = settings.homepage.projectCategories;
+    const categoryNames = cats.map((c) => c.name);
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    const host = modal.contentEl;
+
+    let draft: ProjectFormDraft = {
+      name: "",
+      category: categoryNames[0] || "未分类",
+      parentPath: cats[0] ? getProjectCategoryFolder(cats[0]) : "",
+      summary: "",
+      notes: "",
+    };
+    let validationError = "";
+    let conflictNotice = "";
+    let saving = false;
+
+    const getSubfolders = (categoryName: string) => {
+      const cat = cats.find((c) => c.name === categoryName);
+      return (cat ? settings.homepage.projectSubfolders[cat.number] ?? [] : []).map((tpl) => ({
+        name: getProjectSubfolderName(tpl),
+        icon: tpl.icon,
+      }));
+    };
+
+    const renderCreateForm = () => {
+      const cat = cats.find((c) => c.name === draft.category);
+      const parentPath = draft.parentPath ?? (cat ? getProjectCategoryFolder(cat) : "");
+      const subfolders = getSubfolders(draft.category);
+      const preview = previewProjectCreation(this.app, {
+        name: draft.name,
+        parentPath,
+        subfolders,
+        existingProjectPaths: this.allProjects.map((p) => p.folderPath),
+      });
+      renderProjectFormPanel(host, {
+        mode: "create",
+        draft: { ...draft, parentPath },
+        categories: categoryNames.length ? categoryNames : ["课程", "研究", "竞赛", "技能", "生活", "通用"],
+        previewTree: preview.tree,
+        conflictNotice: conflictNotice || preview.conflict,
+        validationError: validationError || undefined,
+        saving,
+        onChange: (patch) => {
+          const nextCat = patch.category ? cats.find((c) => c.name === patch.category) : undefined;
+          draft = {
+            ...draft,
+            ...patch,
+            ...(nextCat && !("parentPath" in patch) ? { parentPath: getProjectCategoryFolder(nextCat) } : {}),
+          };
+          const hadBanner = Boolean(validationError || conflictNotice);
+          validationError = "";
+          conflictNotice = "";
+          if (hadBanner || "category" in patch) renderCreateForm();
+        },
+        onCancel: () => modal.close(),
+        onSubmit: () => {
+          if (saving) return;
+          if (!draft.name.trim()) {
+            validationError = "请输入项目名称";
+            renderCreateForm();
+            return;
+          }
+          const latestCat = cats.find((c) => c.name === draft.category);
+          const targetParent = draft.parentPath ?? (latestCat ? getProjectCategoryFolder(latestCat) : "");
+          const check = previewProjectCreation(this.app, {
+            name: draft.name,
+            parentPath: targetParent,
+            subfolders: getSubfolders(draft.category),
+            existingProjectPaths: this.allProjects.map((p) => p.folderPath),
+          });
+          if (check.conflict) {
+            conflictNotice = check.conflict;
+            renderCreateForm();
+            return;
+          }
+          saving = true;
+          renderCreateForm();
+          void (async () => {
+            try {
+              const res = await new ProjectCreationService(this.app).create({
+                name: draft.name,
+                parentPath: targetParent,
+                category: draft.category,
+                description: draft.summary,
+                icon: "lucide-folder",
+                subfolders: getSubfolders(draft.category),
+              });
+              this.projectScanService.markDirty();
+              await this.loadProjects();
+              new Notice(`项目已创建：${res.path}`);
+              modal.close();
+            } catch (error) {
+              validationError = error instanceof Error ? error.message : String(error);
+              saving = false;
+              renderCreateForm();
+            }
+          })();
+        },
+      });
+    };
+
+    modal.open();
+    renderCreateForm();
   }
 
   private async openProjectCreateWindow(): Promise<boolean> {
@@ -2034,6 +2343,7 @@ export class HomepageView extends ItemView {
 
   private onProjectVaultChange(path: string): void {
     if (path === this.app.vault.configDir || path.startsWith(this.app.vault.configDir + "/")) return;
+    if (path.endsWith(".home") || !path.split("/").pop()?.includes(".")) this.tasksDirty = true;
     this.projectScanService.markDirty();
     if (this.projectRefreshTimer !== null) window.clearTimeout(this.projectRefreshTimer);
     this.projectRefreshTimer = window.setTimeout(() => {
@@ -2049,7 +2359,9 @@ export class HomepageView extends ItemView {
     }
     this.projectRefreshRunning = true;
     try {
-      await this.loadProjects();
+      const tasksDirty = this.tasksDirty;
+      this.tasksDirty = false;
+      await Promise.all([this.loadProjects(), tasksDirty && this.loadTodos()]);
     } finally {
       this.projectRefreshRunning = false;
       if (this.projectRefreshQueued) {
@@ -2061,12 +2373,15 @@ export class HomepageView extends ItemView {
 
   // ── 待办 ──────────────────────────────────────────────────
 
-  private async getCurrentTodoTasks(generation = this.renderGeneration): Promise<Task[]> {
+  private async getCurrentTodoTasks(generation = this.renderGeneration, request?: number): Promise<Task[]> {
     const settings = this.dependencies.settingsManager.getSettings();
     const projectPaths = await this.getProjectPaths(settings.homepage.projectCategories);
     let tasks = await this.dependencies.taskSyncService.getAllTasks(projectPaths);
 
-    if (generation === this.renderGeneration) this.updateTodoTabCountsNew(tasks);
+    if (generation === this.renderGeneration && request === this.todoRequest) {
+      this.updateTodoTabCountsNew(tasks);
+      this.showWeek(tasks);
+    }
 
     if (this.currentTodoTab === "done") {
       tasks = tasks.filter((task) => task.completed);
@@ -2086,7 +2401,9 @@ export class HomepageView extends ItemView {
     if (!list) return;
 
     try {
-      const allTasks = await this.getCurrentTodoTasks(generation);
+      const request = ++this.todoRequest;
+      const allTasks = await this.getCurrentTodoTasks(generation, request);
+      if (request !== this.todoRequest) return;
       if (generation !== this.renderGeneration || !list.isConnected) return;
 
       list.empty();
@@ -2208,10 +2525,11 @@ export class HomepageView extends ItemView {
     if (await this.openTaskCreateWindow()) return;
     const projects = [...this.allProjects];
     const projectSnapshot = new Map(projects.map(project => [project.folderPath, project]));
-    new HomepageTaskCreateModal(this.app, projects, async (projectPath, text, due, dueTime, priority) => {
+    new HomepageTaskCreateModal(this.app, projects, async (projectPath, text, due, dueTime, priority, startDate) => {
       const project = projectSnapshot.get(projectPath);
       const success = await this.dependencies.taskSyncService.addTask(projectPath, text, {
         created: formatDate(new Date()),
+        startDate: startDate || undefined,
         due: due || undefined,
         dueTime: dueTime || undefined,
         priority,
@@ -2298,7 +2616,7 @@ export class HomepageView extends ItemView {
       renderTaskPriorityLabel(right, task.priority);
     }
 
-    // 截止日期
+    if (task.startDate) right.createSpan({ cls: "homepage-todo-date", text: task.startDate + " 起" });
     if (task.due) {
       const dueLabel = task.dueTime
         ? `${this.formatDueDate(task.due)} ${task.dueTime}`
@@ -2741,13 +3059,18 @@ export class HomepageView extends ItemView {
   // ── 每日回顾统计 ──────────────────────────────────────────
 
   private async loadDailyReviewStats(generation = this.renderGeneration): Promise<void> {
-    // 获取今日真实活动数据
+    // 获取今日真实活动与去重明细
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const todayActivity = this.activityLogService.getTodayActivity();
+    const todayRange = this.activityLogService.getRangeStats(todayKey, todayKey);
+    const activityError = this.activityLogService.hasStorageError();
     const monthlyStats = this.activityLogService.getMonthlyStats();
 
-    // 待办统计
+    // 待办统计（失败时绝不误报“全部完成”）
     let taskTotal = 0;
     let taskDone = 0;
+    let taskLoadFailed = false;
     let todayCompleted = todayActivity.taskCompleted;
     try {
       const settings = this.dependencies.settingsManager.getSettings();
@@ -2756,22 +3079,33 @@ export class HomepageView extends ItemView {
       if (generation !== this.renderGeneration) return;
       taskTotal = tasks.length;
       taskDone = tasks.filter((task) => task.completed).length;
-      const today = new Date().toDateString();
+      const today = now.toDateString();
       todayCompleted = tasks.filter(task => task.completed && task.completedAt && new Date(task.completedAt).toDateString() === today).length;
     } catch {
-      // 如果获取失败，使用活动日志中的任务完成数
+      taskLoadFailed = true;
       taskDone = todayActivity.taskCompleted;
     }
 
     const remaining = Math.max(0, taskTotal - taskDone);
     if (generation !== this.renderGeneration) return;
 
+    const uniqueEdited = todayRange.entries.length > 0
+      ? new Set(todayRange.entries.filter((e) => e.type === "note_edited").map((e) => e.path)).size
+      : todayActivity.edited;
+    const uniqueCreated = todayRange.entries.length > 0
+      ? todayRange.createdFiles
+      : todayActivity.created;
+
     // 更新检查列表数值
     const updates: Record<string, string> = {
-      notes: `记录了 ${todayActivity.created} 条笔记`,
-      tasks: `完成了 ${todayCompleted} 项待办`,
-      reading: `编辑了 ${todayActivity.edited} 个文件`,
-      remaining: remaining > 0 ? `剩余 ${remaining} 项待办` : `太棒了，待办全部完成！`,
+      notes: activityError ? "活动日志读取异常" : `记录了 ${uniqueCreated} 篇笔记`,
+      tasks: taskLoadFailed ? `任务读取失败（日志显示完成 ${todayCompleted} 项）` : `完成了 ${todayCompleted} 项待办`,
+      reading: activityError ? "活动日志读取异常" : `编辑了 ${uniqueEdited} 篇文件`,
+      remaining: taskLoadFailed
+        ? "待办读取失败，请刷新重试"
+        : remaining > 0
+          ? `剩余 ${remaining} 项待办`
+          : `太棒了，待办全部完成！`,
     };
 
     for (const [key, value] of Object.entries(updates)) {
@@ -2781,10 +3115,10 @@ export class HomepageView extends ItemView {
 
     // 根据数据更新状态图标
     const statusMap: Record<string, boolean> = {
-      notes: todayActivity.created > 0,
-      tasks: todayCompleted > 0,
-      reading: todayActivity.edited > 0,
-      remaining: remaining === 0,
+      notes: !activityError && uniqueCreated > 0,
+      tasks: !taskLoadFailed && todayCompleted > 0,
+      reading: !activityError && uniqueEdited > 0,
+      remaining: !taskLoadFailed && remaining === 0,
     };
 
     for (const [key, hasData] of Object.entries(statusMap)) {
@@ -2940,5 +3274,299 @@ export class HomepageView extends ItemView {
     const dateStr = `今天是 ${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日，${weekdays[now.getDay()]}`;
     const dateEl = this.containerEl.querySelector(".homepage-header-date");
     if (dateEl) dateEl.textContent = dateStr;
+  }
+
+  private openDailyReviewModal(): void {
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    const host = modal.contentEl;
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    let cursor = new Date();
+    cursor.setHours(12, 0, 0, 0);
+
+    const renderReview = async () => {
+      host.empty();
+      const dateKey = fmt(cursor);
+      const todayKey = fmt(new Date());
+      const dateLabel = dateKey === todayKey ? `${dateKey}（今天）` : dateKey;
+      const settings = this.dependencies.settingsManager.getSettings();
+      let tasks: import("../services/TaskSyncService").Task[] = [];
+      let taskLoadError: string | undefined;
+      let projectRefs: ProjectRef[] = [];
+      try {
+        const projectPaths = await this.getProjectPaths(settings.homepage.projectCategories);
+        projectRefs = projectPaths.map((folderPath) => {
+          const matched = this.allProjects.find((p) => p.folderPath === folderPath);
+          return {
+            projectId: matched && matched.id !== matched.folderPath ? matched.id : null,
+            name: matched?.name || folderPath.split("/").pop() || folderPath,
+            folderPath,
+          };
+        });
+        tasks = await this.dependencies.taskSyncService.getAllTasks(projectPaths);
+      } catch (error) {
+        taskLoadError = `任务数据读取失败：${error instanceof Error ? error.message : String(error)}`;
+      }
+      if (!host.isConnected) return;
+
+      const resume = this.dependencies.reading.current();
+      const model = buildDailyReviewModel({
+        dateKey,
+        dateLabel,
+        range: this.activityLogService.getRangeStats(dateKey, dateKey),
+        projects: projectRefs,
+        tasks,
+        taskLoadError,
+        storageError: this.activityLogService.getStorageError(),
+        resume: resume
+          ? {
+              title: resume.heading ? `${resume.title} · ${resume.heading}` : resume.title,
+              path: resume.path,
+              onResume: () => {
+                resume.onResume();
+                modal.close();
+              },
+            }
+          : undefined,
+        onOpenPath: (path) => {
+          this.app.workspace.openLinkText(path, "");
+          modal.close();
+        },
+        onOpenProject: (project) => {
+          void this.openProjectInNewTab(project.folderPath, project.projectId ?? null);
+          modal.close();
+        },
+        onPrevDay: () => {
+          cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1, 12);
+          void renderReview();
+        },
+        onNextDay: () => {
+          cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1, 12);
+          void renderReview();
+        },
+        onToday: () => {
+          cursor = new Date();
+          cursor.setHours(12, 0, 0, 0);
+          void renderReview();
+        },
+        onRetry: () => void renderReview(),
+      });
+      renderDailyReviewPanel(host, model);
+    };
+
+    modal.open();
+    void renderReview();
+  }
+
+  private openStatsDrilldownModal(): void {
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    const host = modal.contentEl;
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    let rangeKey: "7d" | "30d" | "month" | "custom" = "7d";
+    let customStart = fmt(new Date(Date.now() - 6 * 86400000));
+    let customEnd = fmt(new Date());
+    let offset = 0;
+    const expanded = new Set<string>();
+
+    const computeWindow = () => {
+      if (rangeKey === "custom") {
+        const start = customStart <= customEnd ? customStart : customEnd;
+        const end = customStart <= customEnd ? customEnd : customStart;
+        return { start, end, label: `${start} 至 ${end}` };
+      }
+      const now = new Date();
+      if (rangeKey === "month") {
+        const start = new Date(now.getFullYear(), now.getMonth() + offset, 1, 12);
+        const end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0, 12);
+        return { start: fmt(start), end: fmt(end), label: `${start.getFullYear()} 年 ${start.getMonth() + 1} 月` };
+      }
+      const span = rangeKey === "7d" ? 7 : 30;
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset * span, 12);
+      const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - (span - 1), 12);
+      return { start: fmt(start), end: fmt(end), label: `${fmt(start)} 至 ${fmt(end)}` };
+    };
+
+    const renderStats = async () => {
+      host.empty();
+      const win = computeWindow();
+      const settings = this.dependencies.settingsManager.getSettings();
+      let tasks: import("../services/TaskSyncService").Task[] = [];
+      let projectRefs: ProjectRef[] = [];
+      let errorMsg: string | null = this.activityLogService.getStorageError();
+      try {
+        const projectPaths = await this.getProjectPaths(settings.homepage.projectCategories);
+        projectRefs = projectPaths.map((folderPath) => {
+          const matched = this.allProjects.find((p) => p.folderPath === folderPath);
+          return {
+            projectId: matched && matched.id !== matched.folderPath ? matched.id : null,
+            name: matched?.name || folderPath.split("/").pop() || folderPath,
+            folderPath,
+          };
+        });
+        tasks = await this.dependencies.taskSyncService.getAllTasks(projectPaths);
+      } catch (error) {
+        errorMsg = errorMsg || `任务读取失败：${error instanceof Error ? error.message : String(error)}`;
+      }
+      if (!host.isConnected) return;
+
+      const model = buildStatsPanelModel({
+        rangeLabel: win.label,
+        ranges: [
+          { key: "7d", label: "近 7 天", active: rangeKey === "7d", onSelect: () => { rangeKey = "7d"; offset = 0; void renderStats(); } },
+          { key: "30d", label: "近 30 天", active: rangeKey === "30d", onSelect: () => { rangeKey = "30d"; offset = 0; void renderStats(); } },
+          { key: "month", label: "按月", active: rangeKey === "month", onSelect: () => { rangeKey = "month"; offset = 0; void renderStats(); } },
+          { key: "custom", label: "自定义", active: rangeKey === "custom", onSelect: () => { rangeKey = "custom"; offset = 0; void renderStats(); } },
+        ],
+        range: this.activityLogService.getRangeStats(win.start, win.end),
+        projects: projectRefs,
+        tasks,
+        expandedProjectKeys: expanded,
+        focusSecondsByProject: this.activityLogService.getProjectFocusSecondsInRange(win.start, win.end),
+        storageError: errorMsg,
+        onToggleExpand: (key) => {
+          if (expanded.has(key)) expanded.delete(key);
+          else expanded.add(key);
+          void renderStats();
+        },
+        onOpenProject: (project) => {
+          void this.openProjectInNewTab(project.folderPath, project.projectId ?? null);
+          modal.close();
+        },
+        onOpenPath: (path) => {
+          this.app.workspace.openLinkText(path, "");
+          modal.close();
+        },
+        onPrevRange: () => { offset--; void renderStats(); },
+        onNextRange: () => { if (offset < 0) offset++; void renderStats(); },
+        onRetry: () => void renderStats(),
+      });
+      renderStatsPanel(host, model);
+      if (rangeKey === "custom") {
+        const rangeRow = host.createDiv({ cls: "zc-timeline-filters" });
+        const startInput = rangeRow.createEl("input", { attr: { type: "date", "aria-label": "开始日期" } });
+        startInput.value = customStart;
+        const endInput = rangeRow.createEl("input", { attr: { type: "date", "aria-label": "结束日期" } });
+        endInput.value = customEnd;
+        const applyBtn = rangeRow.createEl("button", { text: "应用范围", attr: { type: "button" } });
+        applyBtn.addEventListener("click", () => {
+          if (startInput.value && endInput.value) {
+            customStart = startInput.value;
+            customEnd = endInput.value;
+            void renderStats();
+          }
+        });
+      }
+      const footer = host.createDiv({ cls: "zendian-popout-form-actions" });
+      const loggingEnabled = this.activityLogService.isDetailLoggingEnabled();
+      const toggleBtn = footer.createEl("button", {
+        text: loggingEnabled ? "暂停记录明细" : "恢复记录明细",
+        attr: { type: "button" },
+      });
+      toggleBtn.addEventListener("click", () => {
+        this.activityLogService.setDetailLoggingEnabled(!loggingEnabled);
+        new Notice(!loggingEnabled ? "已恢复记录文件级活动明细" : "已暂停记录文件级活动明细（保留已有数据）");
+        void renderStats();
+      });
+      const clearBtn = footer.createEl("button", { text: "清空文件明细", attr: { type: "button" } });
+      clearBtn.addEventListener("click", () => {
+        this.activityLogService.clearDetailLog();
+        new Notice("已清空近 90 天文件级活动明细（保留历史汇总）");
+        void renderStats();
+      });
+    };
+
+    modal.open();
+    void renderStats();
+  }
+
+  /** P2 全局跨项目目录树：类别 → 项目 → 子文件夹 → 文件，可不经项目主页直达章节 */
+  private openGlobalDirectoryTreeModal(): void {
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    modal.titleEl.setText("目录浏览");
+    const content = modal.contentEl;
+    const search = content.createEl("input", {
+      attr: { type: "search", placeholder: "搜索项目、文件夹或章节文件名", "aria-label": "搜索目录" },
+    });
+    const host = content.createDiv({ cls: "zc-dir-tree-host" });
+
+    const loadExpanded = (): Set<string> => {
+      try {
+        const raw = this.app.loadLocalStorage?.("zendian:global-expanded-dirs");
+        if (Array.isArray(raw)) return new Set(raw.filter((v): v is string => typeof v === "string"));
+      } catch {
+        // ignore storage error
+      }
+      return new Set();
+    };
+    const saveExpanded = (set: Set<string>) => {
+      try {
+        this.app.saveLocalStorage?.("zendian:global-expanded-dirs", Array.from(set).slice(0, 300));
+      } catch {
+        // ignore storage error
+      }
+    };
+
+    const expandedIds = loadExpanded();
+    const allVaultFiles = this.app.vault.getFiles();
+    const projects: GlobalDirectoryProject[] = this.allProjects.map((project) => {
+      const prefix = project.folderPath.endsWith("/") ? project.folderPath : `${project.folderPath}/`;
+      const projFiles = allVaultFiles
+        .filter((f) => f.extension !== "home" && f.path.startsWith(prefix))
+        .map((f) => ({
+          name: f.extension && f.extension !== "md" ? f.name : f.basename,
+          path: f.path,
+          mtime: f.stat.mtime,
+        }));
+      return {
+        id: project.id,
+        name: project.name,
+        category: project.type || "未分类",
+        folderPath: project.folderPath,
+        files: projFiles,
+      };
+    });
+
+    const formatRel = (mtime: number) => {
+      const diff = Date.now() - mtime;
+      const mins = Math.floor(diff / 60000);
+      if (mins < 60) return `${Math.max(1, mins)}m`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) return `${hours}h`;
+      return `${Math.floor(hours / 24)}d`;
+    };
+
+    const renderTree = () => {
+      const nodes = buildGlobalDirectoryNodes({
+        projects,
+        expandedIds,
+        query: search.value,
+        formatTime: formatRel,
+        onToggle: (id) => {
+          if (expandedIds.has(id)) expandedIds.delete(id);
+          else expandedIds.add(id);
+          saveExpanded(expandedIds);
+          renderTree();
+        },
+        onOpenFile: (filePath) => {
+          this.app.workspace.openLinkText(filePath, "");
+          modal.close();
+        },
+        onOpenProjectOverview: (proj) => {
+          void this.openProjectInNewTab(proj.folderPath, proj.id !== proj.folderPath ? proj.id : null);
+          modal.close();
+        },
+      });
+      renderProjectDirectoryTree(host, {
+        title: "类别 · 项目 · 文件",
+        nodes,
+        emptyText: search.value.trim() ? "没有匹配的项目或文件" : "暂无可浏览的项目",
+      });
+    };
+
+    search.addEventListener("input", renderTree);
+    renderTree();
+    modal.open();
   }
 }

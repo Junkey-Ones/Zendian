@@ -14,6 +14,8 @@ import { TimelineService } from "./TimelineService";
 import { StatisticsService } from "./StatisticsService";
 import { FileWatcher } from "./FileWatcher";
 import { ProjectSnapshotService } from "./ProjectSnapshotService";
+import { parseGitIgnoreList, ProjectGitService, type ProjectGitOptions } from "./project-git-service";
+import { loadProjectHome } from "./ProjectHomeStore";
 import { ProjectRegistry } from "./ProjectRegistry";
 import type { DataChangeCallback, DataChangeEvent } from "./types";
 import type { TaskSyncService } from "../../services/TaskSyncService";
@@ -40,10 +42,15 @@ export class ServiceManager {
   private trackingGenerations = new Map<string, number>();
   private editSessions = new Map<string, { projectPath: string; filePath: string }>();
   private fileOpenTimes = new Map<string, number>();
+  private snapshotCaptureEnabled = true;
+  private gitOptionsProvider: (() => ProjectGitOptions) | null = null;
+  private gitStageTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private gitService: ProjectGitService;
 
   constructor(private app: App, private taskSyncService?: TaskSyncService) {
     this.projectData = new ProjectDataService(app, undefined, taskSyncService);
     this.snapshots = new ProjectSnapshotService(app);
+    this.gitService = new ProjectGitService(app);
     this.timeline = new TimelineService(app, taskSyncService, this.snapshots);
     this.statistics = new StatisticsService(app, taskSyncService, this.snapshots);
     this.fileWatcher = new FileWatcher(app);
@@ -167,21 +174,26 @@ export class ServiceManager {
           : projectPath;
         let sessionId: string | undefined;
         let transientSession = false;
-        if (event.action === "update" && event.path) {
-          sessionId = await this.snapshots.beginEditSession(
-            eventProjectPath,
-            event.path,
-            this.fileOpenTimes.get(event.path) || event.timestamp,
-          );
-          if (this.destroyed) return;
-          this.editSessions.set(sessionId, { projectPath: eventProjectPath, filePath: event.path });
-          transientSession = !this.isFileOpen(event.path);
+        const eventRecord = await loadProjectHome(this.app, eventProjectPath).catch(() => null);
+        if (eventRecord?.data.archived) return;
+        if (this.snapshotCaptureEnabled) {
+          if (event.action === "update" && event.path) {
+            sessionId = await this.snapshots.beginEditSession(
+              eventProjectPath,
+              event.path,
+              this.fileOpenTimes.get(event.path) || event.timestamp,
+            );
+            if (this.destroyed) return;
+            this.editSessions.set(sessionId, { projectPath: eventProjectPath, filePath: event.path });
+            transientSession = !this.isFileOpen(event.path);
+          }
+          await this.snapshots.captureEvent(event, sessionId);
+          if (transientSession && sessionId) {
+            await this.snapshots.completeEditSession(sessionId, event.timestamp);
+            this.editSessions.delete(sessionId);
+          }
         }
-        await this.snapshots.captureEvent(event, sessionId);
-        if (transientSession && sessionId) {
-          await this.snapshots.completeEditSession(sessionId, event.timestamp);
-          this.editSessions.delete(sessionId);
-        }
+        this.scheduleGlobalGitStage(eventProjectPath);
         this.clearProjectCache(eventProjectPath);
       };
       this.snapshotCallbacks.set(projectPath, callback);
@@ -211,6 +223,49 @@ export class ServiceManager {
       this.snapshotTrackingPromises.delete(projectPath);
       throw error;
     }
+  }
+
+  private scheduleGlobalGitStage(projectPath: string): void {
+    const opts = this.getGitOptions();
+    if (!opts.enabled || !opts.autoStage) return;
+    const delayMs = Math.min(Math.max(Number(opts.autoStageDelaySeconds) || 2, 1), 30) * 1000;
+    const existing = this.gitStageTimers.get(projectPath);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this.gitStageTimers.delete(projectPath);
+      if (this.destroyed) return;
+      const latestOpts = this.getGitOptions();
+      if (!latestOpts.enabled || !latestOpts.autoStage) return;
+      void (async () => {
+        const record = await loadProjectHome(this.app, projectPath).catch(() => null);
+        if (this.destroyed || record?.data.archived) return;
+        await this.gitService.stageProjectChanges(projectPath, {
+          archived: false,
+          gitIgnore: record?.data.gitIgnore,
+          defaultIgnore: latestOpts.defaultIgnore,
+        });
+      })();
+    }, delayMs);
+    this.gitStageTimers.set(projectPath, timer);
+  }
+
+  /** 桌面端使用单轨 Git 检查点时，可关闭后台私有快照重复写入（保留读取与迁移包兼容）。 */
+  setSnapshotCaptureEnabled(enabled: boolean): void {
+    this.snapshotCaptureEnabled = Boolean(enabled);
+  }
+
+  /** 动态读取插件设置中的本地 Git 配置（开关、自动暂存、延迟、默认忽略规则）。 */
+  setGitOptionsProvider(provider: () => ProjectGitOptions): void {
+    this.gitOptionsProvider = provider;
+  }
+
+  private getGitOptions(): ProjectGitOptions {
+    return this.gitOptionsProvider?.() ?? {
+      enabled: true,
+      autoStage: true,
+      autoStageDelaySeconds: 2,
+      defaultIgnore: parseGitIgnoreList(),
+    };
   }
 
   /** Stop every runtime callback for a project that is no longer manageable. */
@@ -548,6 +603,8 @@ export class ServiceManager {
   async destroy(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    for (const timer of this.gitStageTimers.values()) clearTimeout(timer);
+    this.gitStageTimers.clear();
     for (const ref of this.workspaceEventRefs) this.app.workspace.offref(ref);
     this.workspaceEventRefs = [];
     if (this.fileWatcherRef) {

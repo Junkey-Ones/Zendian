@@ -1,0 +1,320 @@
+/**
+ * SearchResultsPanel — 山隐轻搜索结果与预览面板（纯展示控件）
+ *
+ * 仅负责将传入的只读模型渲染到目标容器，不包含业务逻辑，不读写 Vault。
+ * 命中高亮全部通过标准 DOM 节点拼接，不使用 innerHTML。
+ */
+
+export type SearchHitKind = "note" | "heading" | "task" | "file";
+
+export interface SearchResultHit {
+  id: string;
+  kind: SearchHitKind;
+  title: string;
+  relativePath: string;
+  dateLabel?: string;
+  snippet?: string;
+  query?: string;
+  selected?: boolean;
+  onSelect: () => void;
+  onOpen: () => void;
+  onSplit?: () => void;
+}
+
+export interface SearchFilterChip {
+  key: string;
+  label: string;
+  active: boolean;
+  onSelect: () => void;
+}
+
+export interface SearchResultsPanelModel {
+  query: string;
+  totalCount: number;
+  filters?: readonly SearchFilterChip[];
+  hits: readonly SearchResultHit[];
+  loading?: boolean;
+  indexingNotice?: string;
+  emptyText?: string;
+  onQueryInput?: (value: string) => void;
+  onClear?: () => void;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const KIND_TEXT: Record<SearchHitKind, string> = {
+  note: "笔记",
+  heading: "小节",
+  task: "任务",
+  file: "文件",
+};
+
+function createSearchIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "15");
+  svg.setAttribute("height", "15");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.9");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const circle = doc.createElementNS(SVG_NS, "circle");
+  circle.setAttribute("cx", "11");
+  circle.setAttribute("cy", "11");
+  circle.setAttribute("r", "7");
+  svg.appendChild(circle);
+
+  const handle = doc.createElementNS(SVG_NS, "line");
+  handle.setAttribute("x1", "16.65");
+  handle.setAttribute("y1", "16.65");
+  handle.setAttribute("x2", "21");
+  handle.setAttribute("y2", "21");
+  svg.appendChild(handle);
+  return svg;
+}
+
+function appendHighlightedText(
+  doc: Document,
+  target: HTMLElement,
+  text: string,
+  query: string,
+): void {
+  const needle = query.trim();
+  if (!needle) {
+    target.textContent = text;
+    return;
+  }
+  const lowerText = text.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  let cursor = 0;
+  let idx = lowerText.indexOf(lowerNeedle, cursor);
+  while (idx !== -1) {
+    if (idx > cursor) {
+      target.appendChild(doc.createTextNode(text.slice(cursor, idx)));
+    }
+    const mark = doc.createElement("mark");
+    mark.className = "zd-search-panel__mark";
+    mark.textContent = text.slice(idx, idx + needle.length);
+    target.appendChild(mark);
+    cursor = idx + needle.length;
+    idx = lowerText.indexOf(lowerNeedle, cursor);
+  }
+  if (cursor < text.length) {
+    target.appendChild(doc.createTextNode(text.slice(cursor)));
+  }
+}
+
+/**
+ * 将山隐搜索结果与预览面板渲染到目标容器。
+ */
+export function renderSearchResultsPanel(
+  container: HTMLElement,
+  model: SearchResultsPanelModel,
+): void {
+  const doc = container.ownerDocument;
+
+  const root = doc.createElement("section");
+  root.className = "zd-search-panel";
+  root.setAttribute("aria-label", "搜索结果");
+
+  // ── 顶部搜索框 ──
+  if (model.onQueryInput) {
+    const searchRow = doc.createElement("div");
+    searchRow.className = "zd-search-panel__input-wrap";
+
+    const icon = doc.createElement("span");
+    icon.className = "zd-search-panel__search-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.appendChild(createSearchIcon(doc));
+
+    const input = doc.createElement("input");
+    input.type = "search";
+    input.className = "zd-search-panel__input";
+    input.value = model.query;
+    input.placeholder = "搜索笔记、小节、路径或任务…";
+    input.setAttribute("aria-label", "搜索笔记、小节、路径或任务");
+    input.addEventListener("input", () => model.onQueryInput?.(input.value));
+
+    searchRow.appendChild(icon);
+    searchRow.appendChild(input);
+
+    if (model.onClear && model.query) {
+      const clearBtn = doc.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "zd-search-panel__clear-btn";
+      clearBtn.textContent = "清空";
+      clearBtn.addEventListener("click", () => model.onClear?.());
+      searchRow.appendChild(clearBtn);
+    }
+
+    root.appendChild(searchRow);
+  }
+
+  // ── 筛选与计数栏 ──
+  const metaBar = doc.createElement("div");
+  metaBar.className = "zd-search-panel__meta-bar";
+
+  if (model.filters && model.filters.length > 0) {
+    const filterGroup = doc.createElement("div");
+    filterGroup.className = "zd-search-panel__filters";
+    filterGroup.setAttribute("role", "group");
+    filterGroup.setAttribute("aria-label", "结果类型筛选");
+
+    for (const chip of model.filters) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "zd-search-panel__chip";
+      btn.textContent = chip.label;
+      btn.setAttribute("aria-pressed", chip.active ? "true" : "false");
+      if (chip.active) btn.dataset.active = "true";
+      btn.addEventListener("click", () => chip.onSelect());
+      filterGroup.appendChild(btn);
+    }
+
+    metaBar.appendChild(filterGroup);
+  }
+
+  const countEl = doc.createElement("span");
+  countEl.className = "zd-search-panel__count";
+  countEl.textContent = model.loading ? "检索中…" : `共 ${model.totalCount} 条结果`;
+  metaBar.appendChild(countEl);
+  root.appendChild(metaBar);
+
+  if (model.indexingNotice) {
+    const notice = doc.createElement("div");
+    notice.className = "zd-search-panel__notice";
+    notice.textContent = model.indexingNotice;
+    root.appendChild(notice);
+  }
+
+  // ── 空态 ──
+  if (model.hits.length === 0) {
+    const empty = doc.createElement("div");
+    empty.className = "zd-search-panel__empty";
+    empty.textContent = model.loading
+      ? "正在检索匹配内容…"
+      : model.emptyText?.trim() || "未找到匹配结果";
+    root.appendChild(empty);
+    container.replaceChildren(root);
+    return;
+  }
+
+  // ── 主体：结果列表 + 选中预览 ──
+  const workspace = doc.createElement("div");
+  workspace.className = "zd-search-panel__workspace";
+
+  const list = doc.createElement("div");
+  list.className = "zd-search-panel__list";
+
+  let selectedHit: SearchResultHit | undefined;
+  for (const hit of model.hits) {
+    if (hit.selected && !selectedHit) selectedHit = hit;
+
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.className = "zd-search-panel__hit";
+    btn.setAttribute("aria-pressed", hit.selected ? "true" : "false");
+    if (hit.selected) btn.dataset.selected = "true";
+    btn.addEventListener("click", () => hit.onSelect());
+
+    const top = doc.createElement("div");
+    top.className = "zd-search-panel__hit-top";
+
+    const kindBadge = doc.createElement("span");
+    kindBadge.className = "zd-search-panel__kind";
+    kindBadge.dataset.kind = hit.kind;
+    kindBadge.textContent = KIND_TEXT[hit.kind];
+
+    const title = doc.createElement("span");
+    title.className = "zd-search-panel__hit-title";
+    appendHighlightedText(doc, title, hit.title.trim() || "未命名", hit.query ?? model.query);
+
+    top.appendChild(kindBadge);
+    top.appendChild(title);
+
+    if (hit.dateLabel) {
+      const date = doc.createElement("span");
+      date.className = "zd-search-panel__hit-date";
+      date.textContent = hit.dateLabel;
+      top.appendChild(date);
+    }
+
+    btn.appendChild(top);
+
+    const path = doc.createElement("div");
+    path.className = "zd-search-panel__hit-path";
+    path.textContent = hit.relativePath;
+    btn.appendChild(path);
+
+    if (hit.snippet) {
+      const snippet = doc.createElement("div");
+      snippet.className = "zd-search-panel__hit-snippet";
+      appendHighlightedText(doc, snippet, hit.snippet, hit.query ?? model.query);
+      btn.appendChild(snippet);
+    }
+
+    list.appendChild(btn);
+  }
+
+  workspace.appendChild(list);
+
+  const previewTarget = selectedHit ?? model.hits[0];
+  const preview = doc.createElement("aside");
+  preview.className = "zd-search-panel__preview";
+  preview.setAttribute("aria-label", "结果预览");
+
+  const pvKind = doc.createElement("div");
+  pvKind.className = "zd-search-panel__preview-meta";
+  pvKind.textContent = `${KIND_TEXT[previewTarget.kind]} · ${previewTarget.relativePath}`;
+
+  const pvTitle = doc.createElement("h4");
+  pvTitle.className = "zd-search-panel__preview-title";
+  appendHighlightedText(
+    doc,
+    pvTitle,
+    previewTarget.title.trim() || "未命名",
+    previewTarget.query ?? model.query,
+  );
+
+  preview.appendChild(pvKind);
+  preview.appendChild(pvTitle);
+
+  if (previewTarget.snippet) {
+    const pvBody = doc.createElement("p");
+    pvBody.className = "zd-search-panel__preview-snippet";
+    appendHighlightedText(
+      doc,
+      pvBody,
+      previewTarget.snippet,
+      previewTarget.query ?? model.query,
+    );
+    preview.appendChild(pvBody);
+  }
+
+  const actions = doc.createElement("div");
+  actions.className = "zd-search-panel__preview-actions";
+
+  const openBtn = doc.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "zd-search-panel__primary-btn";
+  openBtn.textContent = "打开到此处";
+  openBtn.addEventListener("click", () => previewTarget.onOpen());
+  actions.appendChild(openBtn);
+
+  if (previewTarget.onSplit) {
+    const splitBtn = doc.createElement("button");
+    splitBtn.type = "button";
+    splitBtn.className = "zd-search-panel__secondary-btn";
+    splitBtn.textContent = "在右侧打开";
+    splitBtn.addEventListener("click", () => previewTarget.onSplit?.());
+    actions.appendChild(splitBtn);
+  }
+
+  preview.appendChild(actions);
+  workspace.appendChild(preview);
+
+  root.appendChild(workspace);
+  container.replaceChildren(root);
+}

@@ -79,4 +79,43 @@ if (
   process.exit(1);
 }
 
+if (
+  !/\.cm-scroller:not\(\.markdown-embed \.cm-scroller\):not\(\.internal-embed \.cm-scroller\)/.test(
+    borderCss,
+  ) ||
+  !/\.workspace-leaf-content\[data-type="markdown"\]\s*:is\(\.markdown-embed,\s*\.internal-embed\)\s*:is\(\.markdown-preview-view,\s*\.markdown-source-view\.mod-cm6 \.cm-scroller,\s*\.markdown-embed-content\)/.test(
+    borderCss,
+  ) ||
+  !/:is\(\.markdown-embed,\s*\.internal-embed\)\s*:is\(\.markdown-preview-view,\s*\.markdown-source-view\.mod-cm6 \.cm-scroller,\s*\.markdown-embed-content\)\s*\{\s*background-image:\s*none;?\s*\}/.test(
+    borderCss,
+  ) ||
+  !/\.markdown-preview-view:not\(\.markdown-embed \.markdown-preview-view\):not\(\.internal-embed \.markdown-preview-view\)/.test(
+    borderCss,
+  )
+) {
+  console.error("CSS 契约检查失败：嵌套嵌入笔记不得重复绘制网格背景（且清除规则优先级不得低于绘制规则）");
+  process.exit(1);
+}
+
+if (
+  !/--zd-outline-row-h:/.test(borderCss) ||
+  !/\.outline-enhanced \.workspace-leaf-content\[data-type=outline\] \.view-content \.tree-item-self\.is-active\s*\{/.test(
+    borderCss,
+  ) ||
+  !/\.outline-enhanced \.workspace-leaf-content\[data-type=outline\] \.view-content \.tree-item-self \.tree-item-inner\s*\{[\s\S]*?-webkit-line-clamp:\s*2;/.test(
+    borderCss,
+  ) ||
+  !/\.file-names-untrim \.workspace-leaf-content\[data-type="file-explorer"\] :is\(\.nav-file-title-content,\s*\.nav-folder-title-content\)\s*\{[\s\S]*?-webkit-line-clamp:\s*2;/.test(
+    borderCss,
+  )
+) {
+  console.error("CSS 契约检查失败：大纲与文件树长名必须支持两行限制、对齐连接线且突出当前小节");
+  process.exit(1);
+}
+
+if (/--accent-color:\s*#30d158/.test(css) || /font-family:\s*"Cascadia Code"/.test(css)) {
+  console.error("CSS 契约检查失败：phycat-overlay.css 不得硬编码绿色 --accent-color 或覆盖等宽字体");
+  process.exit(1);
+}
+
 console.log("✓ CSS 契约检查通过");

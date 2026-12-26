@@ -176,8 +176,15 @@ class TypewriterViewController implements TypewriterRuntimeClient {
     this.suspension = "pointer-selection";
     this.clearMotion();
     this.view.dom.ownerDocument.addEventListener("pointerup", this.onPointerUp, { once: true });
+    this.view.dom.ownerDocument.addEventListener("pointercancel", this.onPointerCancel, { once: true });
+  };
+  private readonly onPointerCancel = (): void => {
+    this.view.dom.ownerDocument.removeEventListener("pointerup", this.onPointerUp);
+    if (this.suspension !== "pointer-selection") return;
+    this.suspension = "none";
   };
   private readonly onPointerUp = (): void => {
+    this.view.dom.ownerDocument.removeEventListener("pointercancel", this.onPointerCancel);
     if (this.suspension !== "pointer-selection") return;
     const ownerWindow = this.view.dom.ownerDocument.defaultView;
     if (!ownerWindow) return;
@@ -315,6 +322,7 @@ class TypewriterViewController implements TypewriterRuntimeClient {
     this.view.dom.removeEventListener("focusin", this.onFocusIn);
     this.view.dom.removeEventListener("focusout", this.onFocusOut);
     this.view.dom.ownerDocument.removeEventListener("pointerup", this.onPointerUp);
+    this.view.dom.ownerDocument.removeEventListener("pointercancel", this.onPointerCancel);
     if (this.pointerSettleFrame !== null) {
       this.view.dom.ownerDocument.defaultView?.cancelAnimationFrame(this.pointerSettleFrame);
       this.pointerSettleFrame = null;
@@ -359,15 +367,22 @@ class TypewriterViewController implements TypewriterRuntimeClient {
     const selection = view.state.selection;
     const main = selection.main;
     const scrollDOM = view.scrollDOM;
+    if (scrollDOM.clientHeight <= 0) {
+      return this.disabledMeasurement();
+    }
     const scrollRect = scrollDOM.getBoundingClientRect();
     const anchor = calculateAnchor(scrollDOM.clientHeight);
     const assoc = main.assoc < 0 ? -1 : 1;
     const primaryCoords = view.coordsAtPos(main.head, assoc);
     const secondaryCoords = primaryCoords ?? view.coordsAtPos(main.head, assoc === 1 ? -1 : 1);
     const block = secondaryCoords ? null : view.lineBlockAt(main.head);
+    // 坐标测量不可靠且回退到超高块（如长表格/延迟图片/大型公式块）时暂停自动滚动，避免视口大幅跳动。
+    if (!secondaryCoords && block && scrollDOM.clientHeight > 0 && block.height > scrollDOM.clientHeight) {
+      return this.disabledMeasurement();
+    }
     const caretTop = secondaryCoords?.top ?? view.documentTop + (block?.top ?? 0);
     const caretBottom = secondaryCoords?.bottom ?? caretTop + (block?.height ?? view.defaultLineHeight);
-    if (!Number.isFinite(caretTop) || !Number.isFinite(caretBottom)) {
+    if (!Number.isFinite(caretTop) || !Number.isFinite(caretBottom) || caretBottom < caretTop) {
       return this.disabledMeasurement();
     }
 

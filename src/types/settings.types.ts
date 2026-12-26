@@ -337,6 +337,14 @@ export interface HomepageSettings {
   recentNoteCount: number;
   /** 灵感速记绑定的文件夹；为空时沿用旧版独立速记数据。 */
   inspirationNotesFolder: string;
+  /** 是否启用本地每项目独立 Git 检查点管理（关闭后不自动建仓与暂存，不删除已有 .git）。 */
+  gitEnabled: boolean;
+  /** 编辑文件后是否自动暂存（git add -A）。 */
+  gitAutoStage: boolean;
+  /** 自动暂存防抖延迟（秒）。 */
+  gitAutoStageDelaySeconds: number;
+  /** 全局默认忽略规则（逗号或换行分隔，合并进 .gitignore 受管区块）。 */
+  gitDefaultIgnore: string;
 }
 
 // ============================================================
@@ -660,5 +668,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     bookmarksEnabled: true,
     recentNoteCount: 6,
     inspirationNotesFolder: "",
+    gitEnabled: true,
+    gitAutoStage: true,
+    gitAutoStageDelaySeconds: 2,
+    gitDefaultIgnore: ".DS_Store, Thumbs.db, desktop.ini, *.zip, *.tmp, *.swp, ~$*",
   },
 };

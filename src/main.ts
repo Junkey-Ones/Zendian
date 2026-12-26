@@ -1,3 +1,4 @@
+import { ReadingPositionService } from "./services/ReadingPositionService";
 /**
  * ZENdian Plugin — 极简入口
  *
@@ -7,7 +8,7 @@
  * 3. 注册设置面板
  */
 
-import { Notice, Plugin, TFile } from "obsidian";
+import { Notice, Platform, Plugin, TFile } from "obsidian";
 import { installPanelPlacementTracking } from "./ui/panel-placement";
 import { EventBus, Events } from "./core/event-bus";
 import { SettingsManager } from "./core/settings-manager";
@@ -16,6 +17,7 @@ import { ModuleManager } from "./core/module-manager";
 // 新数据服务
 import { ActivityLogService } from "./services/ActivityLogService";
 import { ProjectMetadataService } from "./services/ProjectMetadataService";
+import { parseGitIgnoreList } from "./homepage/services/project-git-service";
 import { TaskSyncService } from "./services/TaskSyncService";
 import { FocusClockController } from "./focus-clock/FocusClockController";
 
@@ -110,6 +112,20 @@ export default class ZENdianPlugin extends Plugin {
     // Obsidian was closed must be reconciled into snapshots even if the first
     // page the user visits is the main homepage or settings.
     await getServiceManager(this.app, this.taskSyncService).initialize();
+    const sharedServices = getServiceManager(this.app, this.taskSyncService);
+    sharedServices.setGitOptionsProvider(() => {
+      const hp = this.settingsManager.getSettings().homepage;
+      return {
+        enabled: hp.gitEnabled !== false,
+        autoStage: hp.gitAutoStage !== false,
+        autoStageDelaySeconds: hp.gitAutoStageDelaySeconds || 2,
+        defaultIgnore: parseGitIgnoreList(hp.gitDefaultIgnore),
+      };
+    });
+    // 桌面端由单轨本地 Git 检查点接管版本历史，关闭后台私有快照重复写入（保留读取与迁移包兼容）
+    if (Platform.isDesktopApp) {
+      sharedServices.setSnapshotCaptureEnabled(false);
+    }
 
     const reconciler = new ProjectReconciler(this.app, (oldPath, newPath) => {
       return getServiceManager(this.app, this.taskSyncService).rebaseProjectPath(oldPath, newPath);
@@ -200,10 +216,13 @@ export default class ZENdianPlugin extends Plugin {
     // 3. 加载所有模块
     await this.moduleManager.loadAll();
 
+    const reading = new ReadingPositionService(this.app);
+    reading.attach(this);
     // 4. 注册主页 View
     this.registerView(
       VIEW_TYPE_HOMEPAGE,
       (leaf) => new HomepageView(leaf, {
+        reading,
         settingsManager: this.settingsManager,
         events: this.events,
         activityLogService: this.activityLogService,
@@ -285,21 +304,52 @@ export default class ZENdianPlugin extends Plugin {
       })
     );
 
-    // 6. Vault 初始化期间会为已有文件触发 create；布局就绪后再开始记录。
+    // 6. Vault 初始化期间会为已有文件触发 create；布局就绪后再开始记录（附带 projectId 防项目改名丢失归属）。
     this.app.workspace.onLayoutReady(() => {
       if (this.unloading) return;
+      let projectRefs: Array<{ projectId: string; name: string; folderPath: string }> = [];
+      let refreshingRefs = false;
+      const refreshProjectRefs = async () => {
+        if (refreshingRefs || this.unloading) return;
+        refreshingRefs = true;
+        try {
+          const { ProjectRegistry } = await import("./homepage/services/ProjectRegistry");
+          const discovered = await new ProjectRegistry(this.app).discover();
+          projectRefs = discovered.projects
+            .filter((p) => p.projectId && p.folderPath)
+            .map((p) => ({ projectId: p.projectId!, name: p.name || p.folderPath, folderPath: p.folderPath }));
+        } catch {
+          // 忽略索引发现失败，仍照常记录路径
+        } finally {
+          refreshingRefs = false;
+        }
+      };
+      const metaFor = (filePath: string): Record<string, string> | undefined => {
+        const hit = projectRefs
+          .filter((p) => filePath === p.folderPath || filePath.startsWith(`${p.folderPath}/`))
+          .sort((a, b) => b.folderPath.length - a.folderPath.length)[0];
+        return hit ? { projectId: hit.projectId, projectName: hit.name } : undefined;
+      };
+      void refreshProjectRefs();
       this.registerEvent(
         this.app.vault.on("create", (file) => {
           if (file instanceof TFile && file.extension === "md") {
-            this.activityLogService.logActivity("note_created", file.path);
+            this.activityLogService.logActivity("note_created", file.path, metaFor(file.path));
+          } else if (file instanceof TFile && file.extension === "home") {
+            void refreshProjectRefs();
           }
         })
       );
       this.registerEvent(
         this.app.vault.on("modify", (file) => {
           if (file instanceof TFile && file.extension === "md") {
-            this.activityLogService.logActivity("note_edited", file.path);
+            this.activityLogService.logActivity("note_edited", file.path, metaFor(file.path));
           }
+        })
+      );
+      this.registerEvent(
+        this.app.vault.on("rename", () => {
+          void refreshProjectRefs();
         })
       );
     });

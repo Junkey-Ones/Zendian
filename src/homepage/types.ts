@@ -42,6 +42,7 @@ export interface ProjectTask {
   text: string;
   completed: boolean;
   created?: string;
+  startDate?: string;         // 计划开始日，可独立于截止日设置
   due?: string;
   dueTime?: string;
   priority?: TaskPriority;
@@ -148,6 +149,12 @@ export interface ProjectConsoleData {
   status?: ProjectStatus | "active" | "archived";
   statusBeforePause?: ResumableProjectStatus | "active" | "archived";
   statusHistory?: ProjectStatusHistoryEntry[];
+  /** 归档冻结标记：归档后停止自动暂存与提交，移入大分类下的「归档」文件夹；保留历史以支持取消归档 */
+  archived?: boolean;
+  archivedAt?: string;
+  archivedFromPath?: string;
+  /** 项目级额外 Git 忽略规则（与默认规则合并写入 .gitignore 的受管区块） */
+  gitIgnore?: string[];
   metadata?: {
     priority?: "urgent" | "high" | "medium" | "low";
     tags?: string[];
@@ -187,12 +194,14 @@ export interface ProjectConsoleTask {
   text: string;
   completed: boolean;
   created?: string;           // YYYY-MM-DD
+  startDate?: string;         // 计划开始日，可独立于截止日设置
   due?: string;               // YYYY-MM-DD
   dueTime?: string;           // HH:mm
   priority?: TaskPriority;    // 优先级
   tags?: string[];            // 标签
   subtasks?: ProjectConsoleSubtask[]; // 子任务
   progress?: number;          // 进度 0-100（用于多步骤任务）
+  notes?: string;             // 任务备注
   completedAt?: string;       // ISO 时间
   updatedAt?: string;         // ISO 时间
 }

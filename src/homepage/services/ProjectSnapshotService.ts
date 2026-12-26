@@ -1,3 +1,4 @@
+import { compareSnapshotLines, type SnapshotDiff } from "./snapshot-diff";
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import type { DataChangeEvent } from "./types";
 import { isDeliverablePath } from "./DeliverablePathRegistry";
@@ -57,13 +58,10 @@ interface SnapshotIndex {
   projects: Record<string, SnapshotProjectIndex>;
 }
 
-export interface SnapshotComparison {
+export interface SnapshotComparison extends SnapshotDiff {
   version: SnapshotVersion;
   snapshotContent: string;
   currentContent: string | null;
-  added: number;
-  removed: number;
-  preview: Array<{ kind: "same" | "added" | "removed"; text: string }>;
 }
 
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -407,7 +405,8 @@ export class ProjectSnapshotService {
   }
 
   async restoreCheckpoint(checkpointId: string, options: { removeNewFiles?: boolean } = {}): Promise<CheckpointRestoreResult | null> {
-    if (!await this.previewCheckpoint(checkpointId)) return null;
+    const preview = await this.previewCheckpoint(checkpointId);
+    if (!preview) return null;
     await this.ensureLoaded();
     const match = this.findCheckpoint(checkpointId);
     if (!match) return null;
@@ -436,7 +435,11 @@ export class ProjectSnapshotService {
 
     for (const [filePath, versionId] of Object.entries(checkpoint.versions)) {
       try {
-        if (await this.restoreVersion(versionId)) restored++;
+        const prior = safetyCheckpoint.versions[filePath];
+        const backup = prior ? this.findVersion(prior) : null;
+        if (prior && backup?.filePath !== filePath) throw new Error("恢复前备份引用不一致");
+        const expected = backup ? await this.readBlob(backup.hash) : null;
+        if (await this.restoreVersion(versionId, expected)) restored++;
         else failed.push(filePath);
       } catch (error) {
         console.error(`[ProjectSnapshotService] 恢复检查点文件失败: ${filePath}`, error);
@@ -446,11 +449,19 @@ export class ProjectSnapshotService {
 
     const currentFolder = this.app.vault.getAbstractFileByPath(checkpoint.projectPath);
     if (options.removeNewFiles && failed.length === 0 && currentFolder instanceof TFolder) {
+      const candidates = new Set(preview.preserve);
       const extraFiles = this.getSupportedFiles(currentFolder)
-        .filter((file) => !targetPaths.has(file.path));
+        .filter((file) => candidates.has(file.path) && !targetPaths.has(file.path));
       for (const file of extraFiles) {
         try {
-          await this.captureFile(checkpoint.projectPath, file.path, "safety", Date.now(), true);
+          const path = file.path;
+          const prior = safetyCheckpoint.versions[path];
+          const backup = prior ? this.findVersion(prior) : null;
+          if (!backup || backup.filePath !== path) throw new Error("缺少恢复前备份，保留文件");
+          const latest = await this.captureFile(checkpoint.projectPath, path, "safety", Date.now(), true);
+          if (latest?.hash !== backup.hash || file.path !== path || this.app.vault.getAbstractFileByPath(path) !== file) {
+            throw new Error("恢复期间文件已变化或备份失败，保留文件");
+          }
           await this.app.vault.trash(file, false);
           removed++;
         } catch (error) {
@@ -463,6 +474,51 @@ export class ProjectSnapshotService {
     this.recordCheckpointEvent(checkpoint.projectPath, "checkpoint-restored", checkpoint, `恢复 ${restored} 个文件，移除 ${removed} 个新增文件，失败 ${failed.length} 个；${options.removeNewFiles ? "请求移除新增文件" : "保留新增文件"}`);
     await this.saveIndex();
     return { checkpoint, safetyCheckpoint, restored, removed, failed };
+  }
+
+  /**
+   * 仅针对上一次恢复失败的文件列表做局部重试，绝不重复覆盖已成功恢复的文件。
+   */
+  async retryCheckpointFiles(
+    checkpointId: string,
+    filePaths: readonly string[],
+  ): Promise<{ restored: string[]; failed: string[] } | null> {
+    await this.ensureLoaded();
+    const match = this.findCheckpoint(checkpointId);
+    if (!match) return null;
+    const { checkpoint } = match;
+    const restored: string[] = [];
+    const failed: string[] = [];
+    const uniquePaths = Array.from(new Set(filePaths)).filter((p) => p in checkpoint.versions);
+    for (const filePath of uniquePaths) {
+      const versionId = checkpoint.versions[filePath];
+      const version = this.findVersion(versionId);
+      if (!version || version.filePath !== filePath || version.projectPath !== checkpoint.projectPath) {
+        failed.push(filePath);
+        continue;
+      }
+      try {
+        const content = await this.readBlob(version.hash);
+        if (await this.hash(content, version.hash) !== version.hash) {
+          failed.push(filePath);
+          continue;
+        }
+        const ok = await this.restoreVersion(versionId);
+        if (ok) restored.push(filePath);
+        else failed.push(filePath);
+      } catch (error) {
+        console.error(`[ProjectSnapshotService] 重试恢复文件失败: ${filePath}`, error);
+        failed.push(filePath);
+      }
+    }
+    this.recordCheckpointEvent(
+      checkpoint.projectPath,
+      "checkpoint-restored",
+      checkpoint,
+      `局部重试恢复 ${restored.length} 个文件，仍失败 ${failed.length} 个`,
+    );
+    await this.saveIndex();
+    return { restored, failed };
   }
 
   async deleteCheckpoint(checkpointId: string): Promise<boolean> {
@@ -688,18 +744,22 @@ export class ProjectSnapshotService {
     const snapshotContent = await this.readBlob(version.hash);
     const currentFile = this.app.vault.getAbstractFileByPath(version.filePath);
     const currentContent = currentFile instanceof TFile ? await this.app.vault.read(currentFile) : null;
-    const diff = this.createSimpleDiff(snapshotContent, currentContent ?? "");
+    const diff = compareSnapshotLines(snapshotContent, currentContent ?? "");
     return { version, snapshotContent, currentContent, ...diff };
   }
 
-  async restoreVersion(versionId: string): Promise<boolean> {
+  async restoreVersion(versionId: string, expectedCurrentContent?: string | null): Promise<boolean> {
     await this.ensureLoaded();
     const version = this.findVersion(versionId);
     if (!version) return false;
     if (!version.filePath.startsWith(version.projectPath + "/") || version.filePath.split("/").some(part => part === "." || part === "..")) throw new Error("版本路径无效，已停止恢复");
 
     const current = this.app.vault.getAbstractFileByPath(version.filePath);
+    if (current && !(current instanceof TFile)) throw new Error("恢复路径已被目录占用");
     const before = current instanceof TFile ? await this.app.vault.read(current) : null;
+    if (expectedCurrentContent !== undefined && before !== expectedCurrentContent) {
+      throw new Error("预览后文件已变化，请重新查看差异后再恢复");
+    }
     if (current instanceof TFile) {
       const backup = await this.captureFile(version.projectPath, version.filePath, "safety", Date.now(), true);
       if (!backup) throw new Error("当前文件无法完整备份，已停止恢复");
@@ -941,23 +1001,5 @@ export class ProjectSnapshotService {
 
   private createId(prefix: string): string {
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  }
-
-  private createSimpleDiff(before: string, after: string): Pick<SnapshotComparison, "added" | "removed" | "preview"> {
-    const oldLines = before.split("\n");
-    const newLines = after.split("\n");
-    let start = 0;
-    while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start++;
-    let oldEnd = oldLines.length - 1;
-    let newEnd = newLines.length - 1;
-    while (oldEnd >= start && newEnd >= start && oldLines[oldEnd] === newLines[newEnd]) { oldEnd--; newEnd--; }
-    const removedLines = oldLines.slice(start, oldEnd + 1);
-    const addedLines = newLines.slice(start, newEnd + 1);
-    const preview: SnapshotComparison["preview"] = [];
-    for (const line of oldLines.slice(Math.max(0, start - 3), start)) preview.push({ kind: "same", text: line });
-    for (const line of removedLines.slice(0, 120)) preview.push({ kind: "removed", text: line });
-    for (const line of addedLines.slice(0, 120)) preview.push({ kind: "added", text: line });
-    for (const line of newLines.slice(newEnd + 1, newEnd + 4)) preview.push({ kind: "same", text: line });
-    return { added: addedLines.length, removed: removedLines.length, preview };
   }
 }

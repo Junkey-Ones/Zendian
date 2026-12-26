@@ -1146,7 +1146,7 @@
 }
 
 .zendian-homepage .homepage-review-item-status.is-done {
-  color: #22c55e;
+  color: var(--color-green, #22c55e);
 }
 
 .zendian-homepage .homepage-review-item-status.is-empty {
@@ -3633,7 +3633,7 @@
 }
 
 .zendian-homepage .homepage-metric-trend--green {
-  color: #22c55e;
+  color: var(--color-green, #22c55e);
 }
 
 .zendian-homepage .homepage-metric-trend--orange {
@@ -5235,7 +5235,7 @@
 
 .zc-root .zc-badge-pending .zc-badge-dot { background: var(--text-muted); }
 .zc-root .zc-badge-in-progress .zc-badge-dot { background: var(--zc-accent); box-shadow: 0 0 6px hsla(var(--zc-accent-h), var(--zc-accent-s), var(--zc-accent-l), 0.4); }
-.zc-root .zc-badge-done .zc-badge-dot { background: #22c55e; }
+.zc-root .zc-badge-done .zc-badge-dot { background: var(--color-green, #22c55e); }
 
 /* ── 空状态 ──────────────────────────────────── */
 
@@ -5546,7 +5546,7 @@
 }
 
 .zc-root .zc-stat-health[data-status="excellent"] {
-  border-left-color: #22c55e;
+  border-left-color: var(--color-green, #22c55e);
 }
 
 .zc-root .zc-stat-health[data-status="good"] {

@@ -1,0 +1,232 @@
+/* ============================================================
+   ZENdian 5.0「山隐」— 首页「继续工作」轻量横条
+   ============================================================ */
+
+.zd-resume-panel {
+  --zd-resume-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 76%, #355e4b 24%);
+  --zd-resume-accent-soft: color-mix(in srgb, var(--zd-resume-accent) 11%, transparent);
+  --zd-resume-accent-border: color-mix(in srgb, var(--zd-resume-accent) 26%, var(--zd-ui-divider, var(--background-modifier-border, #e2e8e4)));
+  --zd-resume-surface: color-mix(
+    in srgb,
+    var(--zd-ui-control, var(--zd-ui-surface-raised, var(--background-secondary, #f7f9f8))) 95%,
+    var(--zd-resume-accent) 5%
+  );
+  --zd-resume-surface-hover: color-mix(
+    in srgb,
+    var(--zd-ui-control, var(--zd-ui-surface-raised, var(--background-secondary, #f7f9f8))) 91%,
+    var(--zd-resume-accent) 9%
+  );
+  --zd-resume-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
+  --zd-resume-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
+  --zd-resume-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
+  --zd-resume-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zd-space-3, 12px) var(--zd-space-4, 16px);
+  width: 100%;
+  min-width: 0;
+  padding: var(--zd-space-3, 12px) var(--zd-space-4, 16px);
+  border: 1px solid var(--zd-ui-divider, #e2dfd7);
+  border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
+  background:
+    radial-gradient(ellipse 55% 120% at 92% 18%, color-mix(in srgb, var(--zd-resume-accent) 9%, transparent) 0%, transparent 68%),
+    linear-gradient(110deg, var(--zd-shanyin-paper, var(--zd-resume-surface)) 0%, var(--zd-resume-surface) 100%);
+  color: var(--zd-resume-text);
+  box-shadow: var(--zd-ui-shadow-card, var(--zd-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.05)));
+  transition: var(--zd-transition-fast, all 150ms ease-out);
+}
+
+.zd-resume-panel *,
+.zd-resume-panel *::before,
+.zd-resume-panel *::after {
+  box-sizing: border-box;
+}
+
+.zd-resume-panel:hover {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--zd-resume-accent) 8%, transparent) 0%,
+      transparent 46%
+    ),
+    var(--zd-resume-surface-hover);
+  border-color: color-mix(in srgb, var(--zd-resume-accent) 38%, var(--zd-ui-divider-strong, var(--background-modifier-border-hover, #cbd5cf)));
+  box-shadow: var(--zd-ui-shadow-hover, var(--zd-shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.08)));
+}
+
+.theme-dark .zd-resume-panel {
+  --zd-resume-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 78%, #6ba389 22%);
+  --zd-resume-accent-soft: color-mix(in srgb, var(--zd-resume-accent) 16%, transparent);
+}
+
+.zd-resume-panel__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zd-space-3, 12px);
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.zd-resume-panel__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin-top: 1px;
+  border-radius: var(--zd-ui-radius-control, var(--zd-radius-md, 8px));
+  background: var(--zd-resume-accent-soft);
+  color: var(--zd-resume-accent);
+}
+
+.zd-resume-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zd-space-1, 4px);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.zd-resume-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--zd-space-1, 4px) var(--zd-space-2, 8px);
+  min-width: 0;
+}
+
+.zd-resume-panel__kicker {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px var(--zd-space-2, 8px);
+  border-radius: var(--zd-radius-full, 9999px);
+  background: var(--zd-resume-accent-soft);
+  color: var(--zd-resume-accent);
+  font-size: var(--zd-text-xs, 11px);
+  font-weight: var(--zd-font-semibold, 600);
+  line-height: var(--zd-leading-snug, 1.375);
+  letter-spacing: var(--zd-tracking-wide, 0.025em);
+  white-space: nowrap;
+}
+
+.zd-resume-panel__title {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--zd-resume-text);
+  font-size: var(--zd-text-md, 14px);
+  font-weight: var(--zd-font-semibold, 600);
+  line-height: var(--zd-leading-snug, 1.375);
+  overflow-wrap: anywhere;
+}
+
+.zd-resume-panel__heading {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px var(--zd-space-2, 8px);
+  border: 1px solid var(--zd-resume-accent-border);
+  border-radius: var(--zd-radius-sm, 4px);
+  background: color-mix(in srgb, var(--zd-ui-page, var(--background-primary, #ffffff)) 70%, var(--zd-resume-accent-soft));
+  color: var(--zd-resume-text-muted);
+  font-size: var(--zd-text-xs, 11px);
+  font-weight: var(--zd-font-medium, 500);
+  line-height: var(--zd-leading-snug, 1.375);
+  overflow-wrap: anywhere;
+}
+
+.zd-resume-panel__path {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--zd-resume-text-faint);
+  font-size: var(--zd-text-xs, 11px);
+  line-height: var(--zd-leading-normal, 1.5);
+  overflow-wrap: anywhere;
+}
+
+.zd-resume-panel__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--zd-space-2, 8px);
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.zd-resume-panel__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 var(--zd-space-3, 12px);
+  border-radius: var(--zd-ui-radius-control, var(--zd-radius-md, 8px));
+  font-family: inherit;
+  font-size: var(--zd-text-sm, 12px);
+  font-weight: var(--zd-font-medium, 500);
+  line-height: var(--zd-leading-none, 1);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--zd-transition-fast, all 150ms ease-out);
+}
+
+.zd-resume-panel__btn:focus-visible {
+  outline: var(--zd-ui-focus-ring, 2px solid var(--zd-resume-accent));
+  outline-offset: 2px;
+}
+
+.zd-resume-panel__btn--primary {
+  border: 1px solid transparent;
+  background: var(--zd-resume-accent);
+  color: var(--zd-resume-btn-text);
+}
+
+.zd-resume-panel__btn--primary:hover {
+  background: color-mix(in srgb, var(--zd-resume-accent) 88%, #000000 12%);
+}
+
+.theme-dark .zd-resume-panel__btn--primary:hover {
+  background: color-mix(in srgb, var(--zd-resume-accent) 88%, #ffffff 12%);
+}
+
+.zd-resume-panel__btn--secondary {
+  border: 1px solid var(--zd-ui-divider-strong, var(--background-modifier-border-hover, #d1d5db));
+  background: var(--zd-ui-page, var(--background-primary, #ffffff));
+  color: var(--zd-resume-text);
+}
+
+.zd-resume-panel__btn--secondary:hover {
+  border-color: var(--zd-resume-accent-border);
+  background: var(--zd-ui-control-hover, var(--zd-bg-hover, rgba(0, 0, 0, 0.04)));
+}
+
+@media (max-width: 560px) {
+  .zd-resume-panel {
+    padding: var(--zd-space-3, 12px);
+    gap: var(--zd-space-3, 12px);
+  }
+
+  .zd-resume-panel__actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+
+  .zd-resume-panel__btn {
+    min-height: 36px;
+    flex: 1 1 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zd-resume-panel,
+  .zd-resume-panel__btn {
+    transition: none;
+  }
+}

@@ -20,6 +20,18 @@ const CSS_MERGE_ORDER = [
   "css/overlays/banner.css",
   "css/overlays/focus-clock.css",
   "css/overlays/homepage.css",
+  "css/overlays/resume-panel.css",
+  "css/overlays/week-plan.css",
+  "css/overlays/month-calendar.css",
+  "css/overlays/task-list-panel.css",
+  "css/overlays/project-directory-tree.css",
+  "css/overlays/version-history-panel.css",
+  "css/overlays/search-results-panel.css",
+  "css/overlays/daily-review-panel.css",
+  "css/overlays/stats-panel.css",
+  "css/overlays/project-overview-panel.css",
+  "css/overlays/task-detail-drawer.css",
+  "css/overlays/project-form-panel.css",
   "css/overlays/console-enhanced.css", // 项目控制台增强样式
   "css/ui/style-settings-ui.css",
   "css/ui/unified-ui.css",              // 非项目主页界面的最终统一层

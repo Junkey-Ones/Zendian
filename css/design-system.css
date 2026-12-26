@@ -40,42 +40,55 @@
   --zd-status-paused: #f59e0b;
   --zd-status-completed: #3b82f6;
   --zd-status-archived: #6b7280;
+
+  /* 山隐 5.0 低饱和分组色板（浅色默认） */
+  --zd-tone-0: #5b9a78;
+  --zd-tone-1: #6596bd;
+  --zd-tone-2: #d99b52;
+  --zd-tone-3: #968392;
+  --zd-tone-4: #5f9ea0;
 }
 
-/* 亮色主题 */
+/* 亮色主题 — 山隐宣纸暖白 */
 .theme-light {
   /* 背景色 */
-  --zd-bg-primary: #ffffff;
-  --zd-bg-secondary: #f9fafb;
-  --zd-bg-tertiary: #f3f4f6;
-  --zd-bg-hover: rgba(0, 0, 0, 0.04);
-  --zd-bg-active: rgba(0, 0, 0, 0.06);
+  --zd-bg-primary: #fbfaf7;
+  --zd-bg-secondary: #f4f2ec;
+  --zd-bg-tertiary: #ece9e1;
+  --zd-bg-hover: rgba(24, 34, 29, 0.045);
+  --zd-bg-active: rgba(24, 34, 29, 0.075);
 
   /* 文本颜色 */
-  --zd-text-primary: #111827;
-  --zd-text-secondary: #4b5563;
-  --zd-text-tertiary: #6b7280;
-  --zd-text-disabled: #7c8492;
+  --zd-text-primary: #1a241f;
+  --zd-text-secondary: #4a5a52;
+  --zd-text-tertiary: #66756d;
+  --zd-text-disabled: #839089;
   --zd-text-inverse: #ffffff;
 
   /* 边框颜色 */
-  --zd-border-default: #e5e7eb;
-  --zd-border-hover: #d1d5db;
+  --zd-border-default: #e2dfd7;
+  --zd-border-hover: #cfcbc1;
   --zd-border-focus: var(--zd-primary);
 
   /* 阴影 */
-  --zd-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --zd-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
-  --zd-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  --zd-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-  --zd-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  --zd-shadow-xs: 0 1px 2px rgba(24, 34, 29, 0.04);
+  --zd-shadow-sm: 0 1px 3px rgba(24, 34, 29, 0.07), 0 1px 2px rgba(24, 34, 29, 0.04);
+  --zd-shadow-md: 0 4px 10px -2px rgba(24, 34, 29, 0.08), 0 2px 4px -2px rgba(24, 34, 29, 0.04);
+  --zd-shadow-lg: 0 10px 18px -4px rgba(24, 34, 29, 0.1), 0 4px 6px -2px rgba(24, 34, 29, 0.05);
+  --zd-shadow-xl: 0 20px 28px -6px rgba(24, 34, 29, 0.12), 0 10px 12px -6px rgba(24, 34, 29, 0.05);
 
   /* 分割线 */
-  --zd-divider: #f3f4f6;
+  --zd-divider: #eae7df;
 }
 
-/* 深色主题 */
+/* 深色主题 — 山隐夜山墨灰 */
 .theme-dark {
+  --zd-tone-0: #6bb08b;
+  --zd-tone-1: #77aad2;
+  --zd-tone-2: #e3aa66;
+  --zd-tone-3: #ab98a7;
+  --zd-tone-4: #70b2b4;
+
   /* 背景色 */
   --zd-bg-primary: var(--background-primary);
   --zd-bg-secondary: var(--background-primary-alt);

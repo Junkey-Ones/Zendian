@@ -382,6 +382,19 @@ snapshot.hash=async()=> 'good';snapshot.restoreVersion=async()=>false;
 const partial=await snapshot.restoreCheckpoint('c',{removeNewFiles:true});assert.equal(partial.failed.length,2);assert.equal(trashCount,0);
 assert.equal(snapshot.index.projects['项目'].businessEvents.length,2);
 assert(snapshot.index.projects['项目'].businessEvents[1].description.includes('失败 2 个'));
+snapshot.createCheckpoint=async()=>({...checkpoint,versions:{[existing.path]:'v1',[added.path]:'extra'}});
+const lookupVersion=snapshot.findVersion;
+snapshot.findVersion=id=>id==='extra'?{filePath:added.path,hash:'good'}:lookupVersion(id);
+snapshot.restoreVersion=async(id,expected)=>{assert.equal(expected,id==='v1'?'正文':null);return true};
+snapshot.captureFile=async()=>null;
+const protectedRestore=await snapshot.restoreCheckpoint('c',{removeNewFiles:true});
+assert.deepEqual(protectedRestore.failed,[added.path]);assert.equal(trashCount,0);
+snapshot.captureFile=async()=>({hash:'changed'});
+const changedExtra=await snapshot.restoreCheckpoint('c',{removeNewFiles:true});
+assert.deepEqual(changedExtra.failed,[added.path]);assert.equal(trashCount,0);
+snapshot.captureFile=async()=>({hash:'good'});
+const cleanupRestore=await snapshot.restoreCheckpoint('c',{removeNewFiles:true});
+assert.equal(cleanupRestore.removed,1);assert.equal(trashCount,1);
 const eventProject=snapshot.index.projects['项目'];eventProject.checkpoints=[checkpoint];
 snapshot.findCheckpoint=()=>({checkpoint,project:eventProject});
 assert(await snapshot.deleteCheckpoint('c'));assert.equal(eventProject.checkpoints.length,0);
@@ -396,7 +409,30 @@ atomicRestore.app={vault:{getAbstractFileByPath:()=>restoreFile,read:async()=>re
 atomicRestore.ensureLoaded=async()=>{};
 atomicRestore.findVersion=()=>({projectPath:'项目',filePath:'项目/原稿.md',hash:'h'});
 atomicRestore.readBlob=async()=> '历史正文';atomicRestore.hash=async()=> 'h';atomicRestore.captureFile=async()=>({id:'backup'});
-assert.equal(await atomicRestore.restoreVersion('v'),true);assert.equal(restoreText,'历史正文');
+const {compareSnapshotLines}=load('src/homepage/services/snapshot-diff.ts');
+const between=Array.from({length:1000},(_,i)=>'正文'+i);
+const multiDiff=compareSnapshotLines(['甲',...between,'乙'].join('\n'),['丙',...between,'丁'].join('\n'));
+assert.deepEqual([multiDiff.added,multiDiff.removed,multiDiff.approximate,multiDiff.truncated],[2,2,false,false]);
+assert.deepEqual(multiDiff.preview.filter(line=>line.kind!=='same').map(line=>line.text),['甲','丙','乙','丁']);
+assert.equal(multiDiff.preview.length,11);
+assert.equal(compareSnapshotLines('','正文').removed,0);
+assert.equal(compareSnapshotLines('正文','').added,0);
+assert.equal(compareSnapshotLines('甲\r\n乙','甲\n乙').preview.length,0);
+assert.equal(compareSnapshotLines('甲\n乙\n甲','乙\n甲\n乙').added,1);
+const hugeDiff=compareSnapshotLines('甲\n'.repeat(5000),'乙\n'.repeat(5000));
+assert(hugeDiff.approximate && hugeDiff.truncated && hugeDiff.preview.length<=240);
+assert(compareSnapshotLines('','甲'.repeat(1024*1024+1)).approximate);
+const previewRestore=await atomicRestore.getComparison('v');
+assert.equal(previewRestore.truncated,false);
+await assert.rejects(()=>atomicRestore.restoreVersion('v',null),/预览后/);
+restoreText='预览后编辑';
+await assert.rejects(()=>atomicRestore.restoreVersion('v',previewRestore.currentContent),/预览后/);
+assert.equal(restoreText,'预览后编辑');
+atomicRestore.app.vault.getAbstractFileByPath=()=>null;
+await assert.rejects(()=>atomicRestore.restoreVersion('v',previewRestore.currentContent),/预览后/);
+atomicRestore.app.vault.getAbstractFileByPath=()=>restoreFile;
+restoreText=previewRestore.currentContent;
+assert.equal(await atomicRestore.restoreVersion('v',previewRestore.currentContent),true);assert.equal(restoreText,'历史正文');
 restoreText='当前正文';changeDuringRestore=true;
 await assert.rejects(()=>atomicRestore.restoreVersion('v'),/未覆盖新内容/);assert.equal(restoreText,'外部新正文');
 changeDuringRestore=false;atomicRestore.captureFile=async()=>null;
@@ -480,6 +516,7 @@ assert(createStoreZip([{name:'folder/file',data:new Uint8Array([1,2,3])}],{allow
 console.log('✓ 项目包目录结构与路径边界，交付物默认仍为扁平 ZIP');
 
 const {ProjectPackageService}=load('src/homepage/services/ProjectPackageService.ts');
+assert(await taskService.updateTask('测试', task.id, { text: '编辑后', startDate: '2026-12-26', due: '2026-12-28' }));
 home.stat={size:content.length,mtime:1000};
 const attachment=Object.assign(new MockFile(),{path:'测试/子目录/附件.bin',extension:'bin',stat:{size:3,mtime:1000}});
 storeApp.vault.getFiles=()=>[home,attachment];storeApp.vault.readBinary=async file=>file===home?new TextEncoder().encode(content).buffer:new Uint8Array([7,8,9]).buffer;
@@ -516,6 +553,8 @@ const importedFiles=new Map(),importedFolders=new Set();
 const importApp={vault:{getFiles:()=>[],getAbstractFileByPath:path=>importedFolders.has(path)?Object.assign(new MockFolder(),{path}):importedFiles.has(path)?Object.assign(new MockFile(),{path}):null,createFolder:async path=>{importedFolders.add(path)},create:async(path,text)=>importedFiles.set(path,new TextEncoder().encode(text)),createBinary:async(path,data)=>importedFiles.set(path,new Uint8Array(data)),rename:async(file,newPath)=>{const old=file.path;for(const path of [...importedFolders])if(path===old||path.startsWith(old+'/')){importedFolders.delete(path);importedFolders.add(newPath+path.slice(old.length))}for(const path of [...importedFiles.keys()])if(path.startsWith(old+'/')){const data=importedFiles.get(path);importedFiles.delete(path);importedFiles.set(newPath+path.slice(old.length),data)}},delete:async(file)=>{const old=file.path;for(const path of [...importedFolders])if(path===old||path.startsWith(old+'/'))importedFolders.delete(path);for(const path of [...importedFiles.keys()])if(path===old||path.startsWith(old+'/'))importedFiles.delete(path)}}};
 await new ProjectPackageService(importApp).import(archive,'导入项目',true,{});
 const importedHome=JSON.parse(new TextDecoder().decode(importedFiles.get('导入项目/任意.home')));
+assert.equal(importedHome.tasks[0].startDate, '2026-12-26');
+assert.equal(importedHome.tasks[0].due, '2026-12-28');
 assert.notEqual(importedHome.projectId,inspection.projectId);assert.equal(importedHome.tasks[0].text,JSON.parse(content).tasks[0].text);
 assert.deepEqual([...importedFiles.get('导入项目/子目录/附件.bin')],[7,8,9]);
 const foldersBeforeFailedPackageImport = new Set(importedFolders), filesBeforeFailedPackageImport = new Set(importedFiles.keys());
@@ -598,6 +637,90 @@ assert.equal(restoredTasks.find(task=>task.id===deletedSnapshot.id).completed,de
 assert.equal(restoredTasks.findIndex(task=>task.id===deletedSnapshot.id),deletedSnapshot.line);
 assert.equal(JSON.parse(content).activity.at(-1).kind,'task-restored');
 console.log('✓ 撤销删除恢复原任务身份和状态，重复恢复被拒绝');
+
+{
+  const original = {
+    id: 'undo-detail', text: '检查数据', completed: false, priority: 'P1',
+    created: '2026-12-24', startDate: '2026-12-26', due: '2026-12-28',
+    dueTime: '23:59', tags: ['科研'], linkedFile: '校对.md',
+    subtasks: [{ text: '去重', completed: true }, { text: '对照', completed: false }],
+    progress: 50, futureMetadata: { source: 'legacy' },
+  };
+  let disk = JSON.stringify({ name: '历史', tasks: [
+    { id: 'before', text: '旧任务', completed: false, created: '2024-01-02' },
+    original,
+    { id: 'after', text: '另一项', completed: false },
+  ] });
+  const app = { vault: {
+    ...storeApp.vault, read: async () => disk, process: async (_, transform) => { disk = transform(disk); },
+  } };
+  const service = new TaskSyncService(app);
+  const [old, source] = await service.getTasks('测试');
+  assert.equal(old.startDate, undefined);
+  assert.equal(JSON.parse(disk).projectId, undefined);
+  const initialDisk = disk;
+  const backupFailure = new TaskSyncService({ vault: {
+    ...app.vault, adapter: { write: async () => { throw Error('模拟升级前备份失败'); } },
+  } });
+  assert.equal(await backupFailure.deleteTaskWithUndo(source), null);
+  assert.equal(disk, initialDisk);
+  const deleted = await service.deleteTaskWithUndo(source);
+  assert(deleted);
+  assert.equal(deleted.projectId, JSON.parse(disk).projectId);
+  assert(await service.restoreTask(structuredClone(deleted)));
+  const restored = JSON.parse(disk).tasks;
+  assert.deepEqual(restored.map(t => t.id), ['before', 'undo-detail', 'after']);
+  assert(restored[1].updatedAt);
+  delete restored[1].updatedAt;
+  assert.deepEqual(restored[1], original);
+  assert.equal(await service.restoreTask(deleted), false);
+  const current = (await service.getTasks('测试'))[1];
+  assert.equal(current.startDate, original.startDate);
+  assert.deepEqual(current.subtasks, original.subtasks);
+  assert.equal(current.progress, 50);
+  const reordered = JSON.parse(disk);
+  reordered.tasks.unshift(reordered.tasks.splice(1, 1)[0]);
+  disk = JSON.stringify(reordered);
+  const moved = await service.deleteTaskWithUndo(current);
+  assert.equal(moved.line, 0);
+  assert(await service.restoreTask(moved));
+  assert.equal(JSON.parse(disk).tasks[0].id, original.id);
+  const changed = JSON.parse(disk);
+  changed.tasks.splice(1, 0, changed.tasks.shift());
+  disk = JSON.stringify(changed);
+  const fresh = (await service.getTasks('测试'))[1];
+  changed.tasks[1].futureMetadata.source = 'another window';
+  disk = JSON.stringify(changed);
+  assert.equal(await service.deleteTaskWithUndo(fresh), null);
+  assert.equal(JSON.parse(disk).tasks.length, 3);
+
+  assert.equal(await service.addTask('测试', '无效', { startDate: '2026-02-29' }), false);
+  assert.equal(await service.addTask('测试', '倒置', { startDate: '2026-12-29', due: '2026-12-28' }), false);
+  assert(await service.addTask('测试', '跨年', { startDate: '2026-12-31', due: '2027-01-01' }));
+  const entry = (await service.getTasks('测试')).at(-1);
+  assert.equal(entry.startDate, '2026-12-31');
+  assert.equal(await service.updateTask('测试', entry.id, { text: entry.text, due: '2026-12-30' }), false);
+  assert(await service.updateTask('测试', entry.id, { text: entry.text, due: entry.due }, entry));
+  assert.equal((await service.getTasks('测试')).at(-1).startDate, entry.startDate);
+  assert(await service.updateTask('测试', entry.id, { text: entry.text, due: entry.due, startDate: '2027-01-01' }));
+  assert.equal(await service.updateTask('测试', entry.id, { text: '过期修改' }, entry), false);
+  assert(await service.updateTask('测试', entry.id, { text: entry.text, startDate: '' }));
+  assert.equal(JSON.parse(disk).tasks.at(-1).startDate, undefined);
+  assert(await service.addTask('测试', '仅开始', { startDate: '2028-02-29' }));
+  assert.equal(JSON.parse(disk).tasks.at(-1).startDate, '2028-02-29');
+  const { ProjectDataService } = load('src/homepage/services/ProjectDataService.ts');
+  const projectData = new ProjectDataService(app);
+  assert.equal((await projectData.getTasks('测试')).at(-1).startDate, '2028-02-29');
+  assert.equal(await projectData.addTask('测试', { text: '错序', startDate: '2028-03-01', due: '2028-02-29' }), false);
+  assert.equal(await projectData.updateTask('测试', 1, { due: '2026-12-25' }), false);
+  assert(await projectData.updateTask('测试', 1, { startDate: '2026-12-27' }));
+  assert.equal((await projectData.getTasks('测试'))[1].startDate, '2026-12-27');
+  const invalid = JSON.parse(disk);
+  invalid.tasks[1].startDate = '2026-12-29';
+  const { isProjectData } = load('src/homepage/services/project-validation.ts');
+  assert.equal(isProjectData(invalid), false);
+  console.log('✓ 旧项目首次删除可撤销，保留未知字段与子任务，跨年、清空开始日与过期写入校验通过');
+}
 
 const movedRestoreHome=Object.assign(new MockFile(),{path:'移动后/项目.home',extension:'home'});
 const movedRestoreFolder=Object.assign(new MockFolder(),{path:'移动后',name:'移动后',children:[movedRestoreHome]});

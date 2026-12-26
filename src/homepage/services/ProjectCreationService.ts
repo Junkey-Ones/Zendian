@@ -2,6 +2,7 @@ import { App, TFolder } from "obsidian";
 import { ProjectRegistry } from "./ProjectRegistry";
 import { createDefaultConsoleData } from "./project-factory";
 import { PROJECT_HOME_FILENAME } from "./ProjectHomeFileResolver";
+import { ProjectGitService } from "./project-git-service";
 import { isPortableProjectPath } from "../../utils/project-path";
 
 export interface ProjectCreationOptions {
@@ -19,6 +20,40 @@ function validSegment(value: string): boolean {
 }
 
 /** Both creation surfaces use the same validation and marker-last commit. */
+export function previewProjectCreation(
+  app: App,
+  options: Pick<ProjectCreationOptions, "name" | "number" | "parentPath" | "subfolders"> & {
+    existingProjectPaths?: readonly string[];
+  },
+): { targetPath: string; tree: string[]; conflict?: string } {
+  const name = options.name.trim() || "未命名项目";
+  const number = options.number?.trim() || "";
+  const parent = options.parentPath.trim() === "/" ? "" : options.parentPath.trim();
+  const folderName = number ? `${number}_${name}` : name;
+  const targetPath = [parent, folderName].filter(Boolean).join("/");
+  const tree = [
+    `${targetPath}/`,
+    `${targetPath}/${PROJECT_HOME_FILENAME}`,
+    ...options.subfolders
+      .map((s) => s.name.trim())
+      .filter(Boolean)
+      .map((sub) => `${targetPath}/${sub}/`),
+  ];
+  const overlaps = (folder: string) =>
+    !folder || folder === "/" || targetPath === folder || targetPath.startsWith(`${folder}/`) || folder.startsWith(`${targetPath}/`);
+  let conflict: string | undefined;
+  if (options.name.trim() && !validSegment(options.name.trim())) {
+    conflict = "项目名称含有不支持的字符或路径分隔符";
+  } else if (number && !/^\d+$/.test(number)) {
+    conflict = "项目编号只能包含数字";
+  } else if (app.vault.getAbstractFileByPath(targetPath)) {
+    conflict = `目标目录已存在：${targetPath}（已有目录请使用“将现有文件夹设为项目”）`;
+  } else if (options.existingProjectPaths?.some(overlaps)) {
+    conflict = "项目不能创建在另一项目内部或包含已有项目";
+  }
+  return { targetPath, tree, conflict };
+}
+
 export class ProjectCreationService {
   constructor(private app: App) {}
 
@@ -78,6 +113,7 @@ export class ProjectCreationService {
       }
       await this.app.vault.rename(stage, path);
       published = true;
+      void new ProjectGitService(this.app).ensureProjectRepo(path);
       if (options.icon !== "lucide-folder") icons[path] = options.icon;
       return { path, icons };
     } catch (error) {

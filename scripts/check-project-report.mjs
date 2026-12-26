@@ -14,7 +14,7 @@ for(const name of ['../跨目录/名称','CON','NUL.txt','...','包含\n换行',
 const source=fs.readFileSync('src/homepage/services/ExportService.ts','utf8');
 const ast=ts.createSourceFile('ExportService.ts',source,ts.ScriptTarget.Latest,true);
 const service=ast.statements.find(node=>ts.isClassDeclaration(node)&&node.name?.text==='ExportService');
-const methods=['exportToFile','generateCsvReport'].map(name=>service.members.find(node=>node.name?.getText(ast)===name).getText(ast)).join('\n');
+const methods=['exportToFile','generateCsvReport','generateMarkdownReport','generateJsonReport'].map(name=>service.members.find(node=>node.name?.getText(ast)===name).getText(ast)).join('\n');
 const js=ts.transpileModule(`class Harness { ${methods} }; return Harness;`,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const Harness=new Function('Notice','isPortableProjectPath',js)(class {},isPortableProjectPath);
 const h=new Harness();
@@ -32,4 +32,12 @@ const csv=await h.generateCsvReport({tasks:[{text:'任务,"引号"\n第二行',c
 assert(csv.includes('"任务,""引号""\n第二行"'));
 assert(csv.includes('"标签,逗号;""双引号"""'));
 assert(csv.includes('"交付,名称","已完成","目录/a,b.txt"'));
+const planned = { name: '排期', tasks: [{ text: '计划', completed: false, startDate: '2026-12-30', due: '2027-01-02' }], deliverables: [] };
+const options = { includeTimeline: false, includeStats: false };
+const planCsv = await h.generateCsvReport(planned, options);
+assert(planCsv.includes('计划开始日期'));
+assert(planCsv.includes('"2027-01-02","","2026-12-30"'));
+assert((await h.generateMarkdownReport('项目', planned, options)).includes('(开始: 2026-12-30) (截止: 2027-01-02)'));
+assert.equal(JSON.parse(await h.generateJsonReport('项目', planned, options)).tasks[0].startDate, '2026-12-30');
+console.log('✓ Markdown、CSV 与 JSON 报告保留跨年计划开始日');
 console.log('✓ 显示名称不会成为导出路径，重复报告不覆盖，CSV 文本、标签和路径统一转义');
