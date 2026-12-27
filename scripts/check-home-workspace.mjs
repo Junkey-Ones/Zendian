@@ -133,6 +133,24 @@ const globalTree = buildGlobalDirectoryNodes({
 assert.deepEqual(globalTree.map(n => n.name), ["技能", "课程"]);
 assert.equal(globalTree[0].children[0].meta, "空项目");
 assert.equal(globalTree[1].children[0].children[0].children[0].name, "第08章");
+const tabTree = (query = "") => buildGlobalDirectoryNodes({
+  projects: [{
+    ...globalProjects[0],
+    rootFolders: [{ name: "笔记" }, { name: "空目录", order: 0 }],
+    files: [
+      ...globalProjects[0].files,
+      { name: "资料", path: globalProjects[0].folderPath + "/资料.md", mtime: 11 },
+      { name: "例题", path: globalProjects[0].folderPath + "/笔记/章节/例题.md", mtime: 12 },
+    ],
+  }],
+  expandedIds: new Set(["cat:课程", "proj:p-course"]),
+  query, onToggle() {}, onOpenFile() {}, onOpenProjectOverview() {},
+})[0].children[0].children;
+assert.deepEqual(tabTree().map(n => n.name), ["空目录", "笔记", "资料"]);
+assert.equal(tabTree()[1].children[0].children[0].name, "例题");
+assert.equal(tabTree()[1].children.length, 3);
+assert.deepEqual(tabTree("空目录").map(n => n.name), ["空目录"]);
+console.log("✓ 项目标签页：模板顺序、空目录、根文件与未单独展开的多层文件");
 const globalSearch = buildGlobalDirectoryNodes({
   projects: globalProjects,
   expandedIds: new Set(),
@@ -196,6 +214,9 @@ assert.equal(calProj.unscheduledCount, 6);
 assert.equal(calProj.selectedItems.length, 3); // 换算截面、数据复核(研究)、数据复核(竞赛，同名不合并)
 const dec28 = calProj.days.find(d => d.key === "2026-12-28");
 assert.equal(dec28.bars.length, 3);
+assert.equal(dec28.bars.find(bar => bar.title === "仅开始日").startOnly, true);
+assert.equal(listProj.groups.flatMap(group => group.rows).find(row => row.title === "仅开始日").startOnly, true);
+assert.equal(courseGroup.rows.find(row => row.title === "逾期错题").startOnly, false);
 assert.equal(dec28.overflowCount, 1); // 28 日共 4 项（数据复核、仅开始日、导出图纸、模型核对）
 console.log("✓ 统一任务列表与月历投影：15 项基线（9 已排期 / 6 未排期）、同名不合并、去重与溢出计数");
 
@@ -405,7 +426,26 @@ assert.deepEqual(await searchWorkspaceContent(searchApp, { query: "换算截面"
 console.log("✓ 分批全文搜索：排序正确、PDF 不读正文、AbortSignal 取消生效");
 
 // ── P5 每日回顾与统计下钻投影 ──
-const { buildDailyReviewModel, buildStatsPanelModel } = load("src/homepage/services/review-stats.ts");
+const { buildDailyReviewModel, buildStatsPanelModel, buildStatsTrend } = load("src/homepage/services/review-stats.ts");
+const chartRange = {
+  startDate: "2026-12-30", endDate: "2027-01-02",
+  daily: [
+    { date: "2026-12-30", taskCompleted: 2, focusSeconds: 125, noteEdited: 2 },
+    { date: "2027-01-01", taskCompleted: 1, focusSeconds: 0, noteEdited: 1 },
+  ],
+  entries: ["note_edited", "note_created"].map(type => ({ type, date: "2026-12-30", path: "课程/a.md" })),
+};
+const chartDays = buildStatsTrend(chartRange);
+assert.deepEqual(chartDays.map(p => p.task), [2, 0, 1, 0]);
+assert.equal(chartDays[0].note, 1);
+assert.equal(chartDays[2].incomplete, true);
+assert.equal(chartDays[0].clock, 125);
+const chartYear = buildStatsTrend({ ...chartRange, endDate: "2027-12-30" });
+assert.ok(chartYear.length <= 31);
+assert.equal(chartYear.at(-1).end, "2027-12-30");
+assert.equal(chartYear.reduce((sum, p) => sum + p.task, 0), 3);
+assert.equal(buildStatsTrend(range)[0].task, range.taskCompleted);
+console.log("✓ 洞悉趋势：跨年、空白日、笔记去重、缺失明细、长区间分组与汇总一致");
 const failedReview = buildDailyReviewModel({
   dateKey: todayStr,
   dateLabel: todayStr,
@@ -416,6 +456,15 @@ const failedReview = buildDailyReviewModel({
   onOpenPath() {}, onOpenProject() {}, onPrevDay() {}, onNextDay() {},
 });
 assert.equal(failedReview.error, "读取失败");
+const namedReview = buildDailyReviewModel({
+  dateKey: todayStr, dateLabel: todayStr,
+  range: { ...range, entries: [{ type: "task_completed", path: "课程", taskId: "t1", lastAt: Date.now(), count: 1 }] },
+  projects: [{ name: "课程", folderPath: "课程" }],
+  tasks: [{ id: "t1", projectPath: "竞赛", text: "其他项目" }, { id: "t1", projectPath: "课程", text: "复习章节" }],
+  onOpenPath() {}, onOpenProject() {}, onPrevDay() {}, onNextDay() {},
+});
+assert.equal(namedReview.groups[0].rows[0].title, "复习章节");
+console.log("✓ 每日回顾按项目与任务 ID 匹配任务名");
 const statsModel = buildStatsPanelModel({
   rangeLabel: "今日",
   ranges: [],
@@ -442,6 +491,7 @@ const statsModel = buildStatsPanelModel({
 assert.equal(statsModel.focusLabel, "未记录");
 assert.equal(statsModel.rows.length, 1);
 assert.equal(statsModel.rows[0].focusLabel, "45 分钟");
+assert.equal(statsModel.rows[0].focusSeconds, 2700);
 assert.equal(statsModel.rows[0].files[0].relativePath, "笔记/第09章.md");
 assert.ok(statsModel.footnote.includes(todayStr));
 const legacyReview = buildDailyReviewModel({
@@ -469,7 +519,7 @@ assert.equal(midnightReview.completedCount, 1);
 console.log("✓ 每日回顾与统计下钻：异常透传、单项目真实专注时长、旧日期汇总说明、UTC+8 凌晨不跨日");
 
 // ── 原生 YAML 项目标签预览与幂等应用 ──
-const { previewProjectTagChanges, applyProjectTagChanges } = load("src/homepage/services/project-tag-service.ts");
+const { previewProjectTagChanges, applyProjectTagChanges, projectIdentityTags, supplementProjectTags } = load("src/homepage/services/project-tag-service.ts");
 const tagOk = mkFile("课程/好笔记.md");
 const tagBad = mkFile("课程/损坏笔记.md");
 const fmStore = new Map([[tagOk.path, { tags: ["手工标签"], title: "保留属性" }]]);
@@ -500,6 +550,15 @@ const plan2 = await previewProjectTagChanges(tagApp, "课程", { addTag: "项目
 assert.equal(plan2.counts.add, 0);
 assert.equal(plan2.counts.unchanged, 1);
 console.log("✓ 原生 YAML 项目标签：保留手工标签与其他属性、跳过损坏 YAML、重复运行幂等");
+const pair = projectIdentityTags("课程", "结构 设计");
+assert.deepEqual(pair, ["课程", "结构_设计"]);
+tagOk.extension = "md";
+tagApp.vault.read = tagApp.vault.cachedRead;
+tagApp.vault.getAbstractFileByPath = () => tagOk;
+assert.equal(await supplementProjectTags(tagApp, tagOk, pair, () => false), false);
+assert.equal(await supplementProjectTags(tagApp, tagOk, pair, () => true), true);
+assert.deepEqual(fmStore.get(tagOk.path).tags, ["手工标签", "项目/混凝土", ...pair]);
+assert.equal(await supplementProjectTags(tagApp, tagOk, pair, () => true), false);
 
 // ── 极简无分支每项目 Git 引擎（真实临时仓库全流程验证） ──
 const { ProjectGitService, detectGitEnvironment } = load("src/homepage/services/project-git-service.ts");
@@ -701,3 +760,109 @@ const nestedPreview = previewProjectCreation(previewApp, {
 });
 assert.ok(nestedPreview.conflict.includes("不能创建在另一项目内部"));
 console.log("✓ P4 外部目录按设备绑定、五类专属概览（空模块收起/真实交付状态/断盘提示）与新建目录预览（含嵌套冲突）");
+
+// Masthead 1.1 — no live network or changes to vault settings.
+{
+  const { mastheadText } = load("src/homepage/masthead.ts");
+  for (const [start, end, phrase] of [
+    [0, 4, "夜深了"], [5, 8, "早上好"], [9, 11, "上午好"], [12, 13, "中午好"],
+    [14, 17, "下午好"], [18, 22, "晚上好"], [23, 23, "夜深了"],
+  ]) {
+    for (const [hour, minute] of [[start, 0], [end, 59]]) {
+      const now = new Date(2026, 11, 27, hour, minute);
+      assert.equal(mastheadText(now, "  ").greeting, phrase);
+      assert.deepEqual(mastheadText(now, " Junkey 王 "), { greeting: phrase + "，Junkey 王", date: "12月27日 · 星期日" });
+    }
+  }
+  assert.equal(mastheadText(new Date(2027, 0, 1)).date, "1月1日 · 星期五");
+  const { HomepageWeatherService } = load("src/homepage/HomepageWeatherService.ts");
+  const weather = new HomepageWeatherService();
+  const savedFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    const reply = value => ({ ok: true, json: async () => value });
+    globalThis.fetch = async url => {
+      calls++;
+      if (url.includes("geocoding")) return reply({ results: [{ name: "合肥", latitude: 31, longitude: 117 }] });
+      assert.match(url, /is_day/);
+      return reply({ current: { temperature_2m: 0, weather_code: 0, is_day: 0 } });
+    };
+    assert.equal((await weather.getWeather(" 合肥 ")).temperature, 0);
+    assert.equal((await weather.getWeather("合肥")).icon, "moon");
+    assert.equal(calls, 2);
+    let resolve; const delayed = { promise: new Promise(done => { resolve = done; }) };
+    globalThis.fetch = () => delayed.promise;
+    const old = weather.getWeather("30,120");
+    await Promise.resolve();
+    globalThis.fetch = async () => reply({ current: { temperature_2m: -5, weather_code: 0, is_day: 1 } });
+    assert.equal((await weather.getWeather("32,118")).temperature, -5);
+    resolve(reply({ current: { temperature_2m: 30, weather_code: 0 } }));
+    assert.equal(await old, null);
+    globalThis.fetch = async () => { throw Error("offline"); };
+    assert.equal((await weather.getWeather("32,118")).icon, "sun");
+    assert.equal(await weather.getWeather("31,117"), null);
+    globalThis.fetch = async () => reply({ current: { temperature_2m: null, weather_code: 0 } });
+    assert.equal(await weather.getWeather("31,117"), null);
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
+  console.log("✓ 页眉问候时段、跨年、空用户名、天气昼夜、零度与负温、缓存、断网和城市切换");
+}
+
+{
+  const { summarizeRhythm, previousMonthCutoff } = load("src/homepage/HomepageStatsService.ts");
+  const now = new Date(2027, 0, 3);
+  const days = [
+    { date: "2026-11-30", count: 1 },
+    { date: "2026-12-03", count: 7 },
+    { date: "2026-12-31", count: 8 },
+    { date: "2027-01-01", count: 0 },
+    { date: "2027-01-03", count: 4 },
+    { date: "2027-01-04", count: 9 },
+  ];
+  assert.deepEqual(summarizeRhythm(days, now), { activeDays: 4, currentMonthTotal: 4, delta: -3 });
+  assert.deepEqual(summarizeRhythm(days.slice(3), now), { activeDays: 1, currentMonthTotal: 4, delta: 4 });
+  assert.deepEqual(summarizeRhythm([], now), { activeDays: 0, currentMonthTotal: 0, delta: 0 });
+  assert.equal(previousMonthCutoff(new Date(2024, 2, 31)).getDate(), 29);
+  assert.equal(previousMonthCutoff(new Date(2025, 2, 31)).getDate(), 28);
+  console.log("✓ 创作节律：跨年、上月零更新、空数据、未来日期与活跃天数");
+}
+
+{
+  const { recentActivity, todayFocus, focusSchedule } = load("src/homepage/services/workbench.ts");
+  const today = "2026-12-27";
+  const task = { id: "same", projectId: "B", projectPath: "B", text: "复核", startDate: "2026-12-25" };
+  const done = { ...task, completed: true, completedAt: today + "T10:00:00" };
+  assert.deepEqual(todayFocus([task, done, { ...done, completedAt: "2026-12-26T10:00:00" }], today), [task, done]);
+  assert.equal(focusSchedule({ ...task, due: today, dueTime: "20:00" }, today), "20:00");
+  const activity = recentActivity([
+    { type: "task_completed", taskId: "same", projectId: "B", path: "旧目录", lastAt: 1 },
+    { type: "note_edited", path: "笔记/A.md", lastAt: 3 },
+    { type: "note_edited", path: "附录/A.md", lastAt: 2 },
+    { type: "note_edited", path: "隐藏.md", automated: true, lastAt: 4 },
+  ], [{ ...task, projectId: "A", text: "同 ID 的其他任务" }, task]);
+  assert.deepEqual(activity.map(item => item.subject), ["笔记 / A", "附录 / A", "复核"]);
+  console.log("✓ 工作台：跨日完成、截止时刻、同名笔记、跨项目同 ID 与自动动态过滤");
+}
+
+{
+  const now = new Date(2026, 11, 27, 12);
+  const rows = [
+    { projectPath: "课程/同行", id: "1", text: "标题含 2026-12-29 截止", startDate: "2026-12-28" },
+    { projectPath: "竞赛/同行", id: "2", text: "仅截止", due: "2026-12-29", dueTime: "20:00" },
+    { projectPath: "竞赛/同行", id: "3", text: "跨年", startDate: "2026-12-30", due: "2027-01-05" },
+  ];
+  const current = projectWeek(rows, now, 0, () => {});
+  assert.deepEqual(current.groups.map(group => group.name), ["课程/同行", "竞赛/同行"]);
+  const [first, second] = current.groups;
+  assert.notEqual(first.key, second.key);
+  assert.equal(first.rows[0].due, undefined);
+  assert.equal(first.rows[0].startDate, "2026-12-28");
+  assert.equal(second.rows[0].dueTime, "20:00");
+  assert.equal(second.rows[1].end, 6);
+  assert.equal(second.rows[1].due, "2027-01-05");
+  const next = projectWeek(rows, now, 7, () => {});
+  assert.equal(next.groups[0].key, second.key);
+  assert.equal(next.groups[0].name, "同行");
+  console.log("✓ 首页七日计划：同名项目跨周身份、开始与截止独立、跨年截断保留原始日期");
+}

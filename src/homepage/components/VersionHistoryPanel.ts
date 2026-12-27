@@ -7,6 +7,15 @@
 
 export type VersionSourceKind = "auto" | "manual" | "safety" | "delete" | "external";
 
+export type VersionFileStatus = "M" | "U" | "D";
+
+export interface VersionChangedFile {
+  path: string;
+  status: VersionFileStatus;
+  selected?: boolean;
+  onSelect: () => void;
+}
+
 export interface VersionEntry {
   id: string;
   title: string;
@@ -16,6 +25,11 @@ export interface VersionEntry {
   sourceLabel?: string;
   recoverable: boolean;
   selected?: boolean;
+  /** 是否展开提交内的改动文件列表（VS Code Git 交互） */
+  expanded?: boolean;
+  files?: readonly VersionChangedFile[];
+  filesLoading?: boolean;
+  filesEmptyText?: string;
   onSelect: () => void;
 }
 
@@ -51,6 +65,7 @@ export interface VersionHistoryPanelModel {
   diff?: VersionDiffPreview;
   corruptedWarning?: string;
   externalGuidance?: string;
+  headerActions?: readonly { label: string; onClick: () => void }[];
   onCreateCheckpoint?: () => void;
 }
 
@@ -130,13 +145,28 @@ export function renderVersionHistoryPanel(
 
   header.appendChild(titleWrap);
 
-  if (model.onCreateCheckpoint) {
-    const btn = doc.createElement("button");
-    btn.type = "button";
-    btn.className = "zd-ver-panel__primary-btn";
-    btn.textContent = "新建检查点";
-    btn.addEventListener("click", () => model.onCreateCheckpoint?.());
-    header.appendChild(btn);
+  if ((model.headerActions && model.headerActions.length > 0) || model.onCreateCheckpoint) {
+    const actionsWrap = doc.createElement("div");
+    actionsWrap.className = "zd-ver-panel__header-actions";
+    if (model.headerActions) {
+      for (const act of model.headerActions) {
+        const sBtn = doc.createElement("button");
+        sBtn.type = "button";
+        sBtn.className = "zd-ver-panel__secondary-btn";
+        sBtn.textContent = act.label;
+        sBtn.addEventListener("click", () => act.onClick());
+        actionsWrap.appendChild(sBtn);
+      }
+    }
+    if (model.onCreateCheckpoint) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "zd-ver-panel__primary-btn";
+      btn.textContent = "新建检查点";
+      btn.addEventListener("click", () => model.onCreateCheckpoint?.());
+      actionsWrap.appendChild(btn);
+    }
+    header.appendChild(actionsWrap);
   }
 
   root.appendChild(header);
@@ -193,16 +223,27 @@ export function renderVersionHistoryPanel(
     list.className = "zd-ver-panel__list";
 
     for (const entry of model.entries) {
+      const group = doc.createElement("div");
+      group.className = "zd-ver-panel__entry-group";
+      if (entry.expanded) group.dataset.expanded = "true";
+
       const btn = doc.createElement("button");
       btn.type = "button";
       btn.className = "zd-ver-panel__entry";
       btn.dataset.source = entry.source;
+      btn.setAttribute("aria-expanded", entry.expanded ? "true" : "false");
       btn.setAttribute("aria-pressed", entry.selected ? "true" : "false");
       if (entry.selected) btn.dataset.selected = "true";
       btn.addEventListener("click", () => entry.onSelect());
 
       const top = doc.createElement("div");
       top.className = "zd-ver-panel__entry-top";
+
+      const caret = doc.createElement("span");
+      caret.className = "zd-ver-panel__caret";
+      caret.setAttribute("aria-hidden", "true");
+      caret.textContent = "▸";
+      top.appendChild(caret);
 
       const title = doc.createElement("span");
       title.className = "zd-ver-panel__entry-title";
@@ -237,7 +278,67 @@ export function renderVersionHistoryPanel(
         btn.appendChild(path);
       }
 
-      list.appendChild(btn);
+      group.appendChild(btn);
+
+      if (entry.expanded) {
+        const filesWrap = doc.createElement("div");
+        filesWrap.className = "zd-ver-panel__files";
+        if (entry.filesLoading) {
+          const loading = doc.createElement("div");
+          loading.className = "zd-ver-panel__files-empty";
+          loading.textContent = "正在读取改动文件…";
+          filesWrap.appendChild(loading);
+        } else if (!entry.files || entry.files.length === 0) {
+          const empty = doc.createElement("div");
+          empty.className = "zd-ver-panel__files-empty";
+          empty.textContent = entry.filesEmptyText || "此提交没有可展示的文件改动";
+          filesWrap.appendChild(empty);
+        } else {
+          for (const file of entry.files) {
+            const fBtn = doc.createElement("button");
+            fBtn.type = "button";
+            fBtn.className = "zd-ver-panel__file-row";
+            if (file.selected) fBtn.dataset.selected = "true";
+            fBtn.setAttribute("aria-pressed", file.selected ? "true" : "false");
+            fBtn.title = file.path;
+            fBtn.addEventListener("click", () => file.onSelect());
+
+            const slashIdx = file.path.lastIndexOf("/");
+            const fileName = slashIdx >= 0 ? file.path.slice(slashIdx + 1) : file.path;
+            const dirName = slashIdx >= 0 ? file.path.slice(0, slashIdx) : "";
+
+            const nameWrap = doc.createElement("span");
+            nameWrap.className = "zd-ver-panel__file-copy";
+
+            const nameEl = doc.createElement("span");
+            nameEl.className = "zd-ver-panel__file-name";
+            nameEl.textContent = fileName;
+            nameWrap.appendChild(nameEl);
+
+            if (dirName) {
+              const dirEl = doc.createElement("span");
+              dirEl.className = "zd-ver-panel__file-dir";
+              dirEl.textContent = dirName;
+              nameWrap.appendChild(dirEl);
+            }
+
+            const statusEl = doc.createElement("span");
+            statusEl.className = "zd-ver-panel__file-status";
+            statusEl.dataset.status = file.status;
+            statusEl.textContent = file.status;
+            statusEl.setAttribute(
+              "title",
+              file.status === "M" ? "已修改 (Modified)" : file.status === "U" ? "新增 (Untracked / Added)" : "已删除 (Deleted)",
+            );
+
+            fBtn.append(nameWrap, statusEl);
+            filesWrap.appendChild(fBtn);
+          }
+        }
+        group.appendChild(filesWrap);
+      }
+
+      list.appendChild(group);
     }
 
     listCol.appendChild(list);

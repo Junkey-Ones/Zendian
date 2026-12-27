@@ -110,7 +110,7 @@ requireMatch(
 );
 requireMatch(
   "src/homepage/ProjectConsoleView.ts",
-  /createPanelShell\([\s\S]*private async analytics/,
+  /createPanelShell\([\s\S]*async analytics/,
   "项目面板必须复用统一骨架",
 );
 forbidMatch(

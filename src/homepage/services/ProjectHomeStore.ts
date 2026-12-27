@@ -174,6 +174,42 @@ function normalizeData(data: ProjectConsoleData): { data: ProjectConsoleData; ch
     delete (data as any).milestones;
     changed = true;
   }
+  if (Array.isArray(data.researchStages)) {
+    const allowedStates = new Set(["todo", "current", "done"]);
+    data.researchStages = data.researchStages
+      .filter((s) => s && typeof s.label === "string" && s.label.trim().length > 0)
+      .map((s, idx) => {
+        const state = allowedStates.has(s.state) ? s.state : "todo";
+        const id = s.id?.trim() || `stage-${idx}`;
+        if (state !== s.state || id !== s.id) changed = true;
+        return {
+          id,
+          label: s.label.trim(),
+          state,
+          ...(s.hint?.trim() ? { hint: s.hint.trim() } : {}),
+          ...(s.commitHash?.trim() ? { commitHash: s.commitHash.trim() } : {}),
+          ...(s.shortHash?.trim() ? { shortHash: s.shortHash.trim() } : {}),
+        };
+      });
+  }
+  if (Array.isArray(data.researchQuestions)) {
+    const allowedStatus = new Set(["open", "verifying", "verified", "rejected"]);
+    data.researchQuestions = data.researchQuestions
+      .filter((q) => q && typeof q.text === "string" && q.text.trim().length > 0)
+      .map((q, idx) => {
+        const status = allowedStatus.has(q.status) ? q.status : "open";
+        const id = q.id?.trim() || `rq-${idx}`;
+        if (status !== q.status || id !== q.id) changed = true;
+        return {
+          ...q,
+          id,
+          text: q.text.trim(),
+          status,
+          createdAt: q.createdAt || "",
+          updatedAt: q.updatedAt || q.createdAt || "",
+        };
+      });
+  }
   return { data, changed };
 }
 

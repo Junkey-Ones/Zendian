@@ -4393,17 +4393,15 @@ body {
 
 /* ======table ====== */
 body {
-    --table-header-background-light: var(--background-alt-light);
-    --table-header-background-dark: var(--background-alt-dark);
     --table-width: 88cqw;
 }
 
 .theme-light .markdown-rendered thead tr {
-    background: var(--table-header-background-light);
+    background: var(--table-header-background-light, var(--background-alt-light));
 }
 
 .theme-dark .markdown-rendered thead tr {
-    background: var(--table-header-background-dark);
+    background: var(--table-header-background-dark, var(--background-alt-dark));
 }
 
 body:not(.table-width-obsidian-default):not(.table-width-customized) .markdown-source-view.mod-cm6 .cm-table-widget .table-wrapper,

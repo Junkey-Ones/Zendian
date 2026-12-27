@@ -8,6 +8,9 @@ import type { FullProjectTimelineResult, TimelineBarItem, TimelineZoomScale } fr
 
 export interface ProjectTimelineViewModel {
   timeline: FullProjectTimelineResult;
+  compactHeader?: boolean;
+  /** 项目控制台只展示单个项目时，不显示无意义的项目折叠组。 */
+  singleProject?: boolean;
   onZoom: (zoom: TimelineZoomScale) => void;
   onShift: (delta: number) => void;
   onToday: () => void;
@@ -128,6 +131,7 @@ export function renderProjectTimelineView(
 
   const root = doc.createElement("section");
   root.className = "zd-week-plan zd-tl-view";
+  if (model.singleProject) root.dataset.singleProject = "true";
   root.dataset.zoom = timeline.zoom;
   root.setAttribute("aria-label", `甘特时间线 ${firstKey} 至 ${lastKey}`);
   root.style.setProperty("--zd-wp-days", String(dayCount));
@@ -146,7 +150,11 @@ export function renderProjectTimelineView(
 
   const titleEl = doc.createElement("h3");
   titleEl.className = "zd-week-plan__title";
-  titleEl.textContent = timeline.zoom === "7d" ? "七日甘特图" : timeline.zoom === "14d" ? "十四日甘特图" : "三十日甘特图";
+  titleEl.textContent = model.compactHeader && firstKey
+    ? firstKey.slice(0, 4) === lastKey.slice(0, 4)
+      ? firstKey.slice(0, 4) + " 年"
+      : firstKey.slice(0, 4) + " – " + lastKey.slice(0, 4)
+    : timeline.zoom === "7d" ? "七日甘特图" : timeline.zoom === "14d" ? "十四日甘特图" : "三十日甘特图";
 
   titleWrap.append(iconEl, titleEl);
 
@@ -155,7 +163,8 @@ export function renderProjectTimelineView(
       const unschedBtn = doc.createElement("button");
       unschedBtn.type = "button";
       unschedBtn.className = "zd-week-plan__unscheduled zd-week-plan__unscheduled--btn";
-      unschedBtn.textContent = `未排期 ${timeline.unscheduledCount} 项`;
+      unschedBtn.textContent = `${model.compactHeader ? "全部未排期" : "未排期"} ${timeline.unscheduledCount} 项`;
+      if (model.compactHeader) unschedBtn.title = "查看全部未排期任务，含已完成";
       unschedBtn.addEventListener("click", () => model.onOpenUnscheduled?.());
       titleWrap.appendChild(unschedBtn);
     } else {
@@ -220,10 +229,12 @@ export function renderProjectTimelineView(
   header.append(titleWrap, controls);
   root.appendChild(header);
 
-  const meta = doc.createElement("div");
-  meta.className = "zd-tl-view__meta";
-  meta.textContent = `${firstKey} 至 ${lastKey} · 已排期 ${timeline.scheduledCount} 项 · 未排期 ${timeline.unscheduledCount} 项`;
-  root.appendChild(meta);
+  if (!model.compactHeader) {
+    const meta = doc.createElement("div");
+    meta.className = "zd-tl-view__meta";
+    meta.textContent = `${firstKey} 至 ${lastKey} · 已排期 ${timeline.scheduledCount} 项 · 未排期 ${timeline.unscheduledCount} 项`;
+    root.appendChild(meta);
+  }
 
   // ── 可横向滚动的甘特画布（宽尺度与窄屏下保持任务列粘性固定） ──
   const scroller = doc.createElement("div");
@@ -238,20 +249,28 @@ export function renderProjectTimelineView(
 
   const axisLabel = doc.createElement("div");
   axisLabel.className = "zd-week-plan__axis-label zd-tl-view__sticky-col";
-  axisLabel.textContent = "任务（按项目）";
+  axisLabel.textContent = model.compactHeader ? `区间任务 · ${timeline.bars.length} 项` : "任务（按项目）";
   gridHead.appendChild(axisLabel);
 
   const daysHead = doc.createElement("div");
   daysHead.className = "zd-week-plan__days-head";
+  const dayCells: HTMLElement[] = [];
+  const weekend = timeline.days.map(day => day.weekday === "周六" || day.weekday === "周日");
   for (const day of timeline.days) {
     const cell = doc.createElement("div");
     cell.className = "zd-week-plan__day-cell";
     cell.dataset.dayKey = day.key;
+    if (weekend[dayCells.length]) cell.dataset.weekend = "true";
+    dayCells.push(cell);
     if (day.today) cell.dataset.today = "true";
 
     const dateSpan = doc.createElement("span");
     dateSpan.className = "zd-week-plan__day-date";
-    dateSpan.textContent = day.label;
+    const shortDay = day.key.endsWith("-01")
+      ? Number(day.key.slice(5, 7)) + "/1"
+      : String(Number(day.key.slice(-2)));
+    dateSpan.textContent = model.compactHeader ? shortDay : day.label;
+    if (model.compactHeader) cell.title = day.key + " " + day.weekday;
     cell.appendChild(dateSpan);
 
     if (timeline.zoom !== "30d") {
@@ -261,7 +280,7 @@ export function renderProjectTimelineView(
       cell.appendChild(wdSpan);
     }
 
-    if (day.today && timeline.zoom === "7d") {
+    if (day.today && timeline.zoom !== "30d") {
       const todayTag = doc.createElement("span");
       todayTag.className = "zd-week-plan__day-today-tag";
       todayTag.textContent = "今天";
@@ -291,6 +310,7 @@ export function renderProjectTimelineView(
       slot.className = "zd-week-plan__slot";
       slot.style.gridColumn = `${i + 1} / ${i + 2}`;
       if (timeline.days[i]?.today) slot.dataset.today = "true";
+      if (weekend[i]) slot.dataset.weekend = "true";
       msTrack.appendChild(slot);
     }
 
@@ -329,6 +349,17 @@ export function renderProjectTimelineView(
     const body = doc.createElement("div");
     body.className = "zd-week-plan__body";
 
+    type Interval = { start: number; end: number };
+    let hovered: Interval | undefined;
+    let focused: Interval | undefined;
+    const highlightDates = () => {
+      const range = hovered ?? focused;
+      dayCells.forEach((cell, index) => {
+        if (range && index >= range.start && index <= range.end) cell.dataset.highlighted = "true";
+        else delete cell.dataset.highlighted;
+      });
+    };
+
     const groupsMap = new Map<string, { name: string; bars: TimelineBarItem[] }>();
     for (const bar of timeline.bars) {
       const key = bar.projectKey || bar.projectName || "default";
@@ -339,52 +370,53 @@ export function renderProjectTimelineView(
 
     let groupIndex = 0;
     for (const [groupKey, group] of groupsMap.entries()) {
-      const isCollapsed = collapsedSet.has(groupKey);
+      const isCollapsed = !model.singleProject && collapsedSet.has(groupKey);
       const groupEl = doc.createElement("section");
       groupEl.className = "zd-week-plan__group";
       groupEl.dataset.tone = String(groupIndex % GROUP_TONE_COUNT);
       if (isCollapsed) groupEl.dataset.collapsed = "true";
       groupIndex++;
 
-      const groupHeader = doc.createElement("button");
-      groupHeader.type = "button";
-      groupHeader.className = "zd-week-plan__group-header zd-tl-view__group-header";
-      groupHeader.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
-
-      const headerSticky = doc.createElement("span");
-      headerSticky.className = "zd-tl-view__group-sticky";
-      const chevron = doc.createElement("span");
-      chevron.className = "zd-week-plan__group-chevron";
-      chevron.setAttribute("aria-hidden", "true");
-      chevron.appendChild(createChevronIcon(doc, "down"));
-      const gName = doc.createElement("span");
-      gName.className = "zd-week-plan__group-name";
-      gName.textContent = group.name;
-      gName.title = group.name;
-      const gCount = doc.createElement("span");
-      gCount.className = "zd-week-plan__group-count";
-      gCount.textContent = String(group.bars.length);
-      headerSticky.append(chevron, gName, gCount);
-      groupHeader.appendChild(headerSticky);
-
       const rowsWrap = doc.createElement("div");
       rowsWrap.className = "zd-week-plan__rows";
       rowsWrap.hidden = isCollapsed;
+      if (!model.singleProject) {
+        const groupHeader = doc.createElement("button");
+        groupHeader.type = "button";
+        groupHeader.className = "zd-week-plan__group-header zd-tl-view__group-header";
+        groupHeader.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
 
-      groupHeader.addEventListener("click", () => {
-        const nextCollapsed = !rowsWrap.hidden;
-        rowsWrap.hidden = nextCollapsed;
-        if (nextCollapsed) {
-          collapsedSet.add(groupKey);
-          groupEl.dataset.collapsed = "true";
-        } else {
-          collapsedSet.delete(groupKey);
-          delete groupEl.dataset.collapsed;
-        }
-        groupHeader.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
-      });
+        const headerSticky = doc.createElement("span");
+        headerSticky.className = "zd-tl-view__group-sticky";
+        const chevron = doc.createElement("span");
+        chevron.className = "zd-week-plan__group-chevron";
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.appendChild(createChevronIcon(doc, "down"));
+        const gName = doc.createElement("span");
+        gName.className = "zd-week-plan__group-name";
+        gName.textContent = group.name;
+        gName.title = group.name;
+        const gCount = doc.createElement("span");
+        gCount.className = "zd-week-plan__group-count";
+        gCount.textContent = String(group.bars.length);
+        headerSticky.append(chevron, gName, gCount);
+        groupHeader.appendChild(headerSticky);
 
-      groupEl.appendChild(groupHeader);
+        groupHeader.addEventListener("click", () => {
+          const nextCollapsed = !rowsWrap.hidden;
+          rowsWrap.hidden = nextCollapsed;
+          if (nextCollapsed) {
+            collapsedSet.add(groupKey);
+            groupEl.dataset.collapsed = "true";
+          } else {
+            collapsedSet.delete(groupKey);
+            delete groupEl.dataset.collapsed;
+          }
+          groupHeader.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+        });
+
+        groupEl.appendChild(groupHeader);
+      }
 
       for (const bar of group.bars) {
         const start = Math.max(0, Math.min(dayCount - 1, Math.trunc(bar.start)));
@@ -398,6 +430,13 @@ export function renderProjectTimelineView(
         if (bar.overdue && !bar.completed) rowBtn.dataset.overdue = "true";
         rowBtn.setAttribute("aria-label", srLabel);
         rowBtn.title = srLabel;
+        if (model.compactHeader) {
+          const interval = { start, end };
+          rowBtn.addEventListener("mouseenter", () => { hovered = interval; highlightDates(); });
+          rowBtn.addEventListener("mouseleave", () => { hovered = undefined; highlightDates(); });
+          rowBtn.addEventListener("focus", () => { focused = interval; highlightDates(); });
+          rowBtn.addEventListener("blur", () => { focused = undefined; highlightDates(); });
+        }
         rowBtn.addEventListener("click", () => bar.onOpen());
 
         const rowHead = doc.createElement("div");
@@ -431,6 +470,7 @@ export function renderProjectTimelineView(
           slot.className = "zd-week-plan__slot";
           slot.style.gridColumn = `${i + 1} / ${i + 2}`;
           if (timeline.days[i]?.today) slot.dataset.today = "true";
+          if (weekend[i]) slot.dataset.weekend = "true";
           if (i >= start && i <= end) {
             slot.dataset.active = "true";
             if ((bar.point || bar.dueOnly) && i === start) slot.dataset.point = "true";
@@ -438,7 +478,13 @@ export function renderProjectTimelineView(
           track.appendChild(slot);
         }
 
-        if (bar.point || bar.dueOnly) {
+        if (bar.startOnly) {
+          const startMarker = doc.createElement("span");
+          startMarker.className = "zd-week-plan__start-only";
+          startMarker.style.gridColumn = `${start + 1} / ${start + 2}`;
+          if (bar.completed) startMarker.dataset.completed = "true";
+          track.appendChild(startMarker);
+        } else if (bar.point || bar.dueOnly) {
           const point = doc.createElement("span");
           point.className = "zd-week-plan__point";
           point.style.gridColumn = `${start + 1} / ${start + 2}`;
@@ -451,7 +497,6 @@ export function renderProjectTimelineView(
           barEl.style.gridColumn = `${start + 1} / ${end + 2}`;
           if (bar.continuesStart) barEl.dataset.continuesStart = "true";
           if (bar.continuesEnd) barEl.dataset.continuesEnd = "true";
-          if (bar.startOnly) barEl.dataset.startOnly = "true";
           if (bar.overdue && !bar.completed) barEl.dataset.overdue = "true";
           if (bar.completed) barEl.dataset.completed = "true";
           track.appendChild(barEl);

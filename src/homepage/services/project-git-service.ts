@@ -11,12 +11,20 @@ export interface ProjectGitCommit {
   body: string;
 }
 
+export type ProjectGitFileStatus = "M" | "U" | "D";
+
+export interface ProjectGitChangedFile {
+  path: string;
+  status: ProjectGitFileStatus;
+}
+
 export interface ProjectGitState {
   available: boolean;
   initialized: boolean;
   archived: boolean;
   stagedFiles: string[];
   unstagedFiles: string[];
+  pendingFiles?: ProjectGitChangedFile[];
   commits: ProjectGitCommit[];
   reason?: string;
 }
@@ -494,6 +502,12 @@ export class ProjectGitService {
 
     const stagedFiles: string[] = [];
     const unstagedFiles: string[] = [];
+    const pendingMap = new Map<string, ProjectGitFileStatus>();
+    const mapPorcelainStatus = (x: string, y: string): ProjectGitFileStatus => {
+      if (x === "D" || y === "D") return "D";
+      if (x === "?" || x === "A" || y === "A") return "U";
+      return "M";
+    };
     try {
       const statusOut = await runtime.execGit(["status", "--porcelain=v1", "-z", "-uall"], projectAbs);
       const tokens = statusOut.stdout.split("\0").filter(Boolean);
@@ -506,10 +520,14 @@ export class ProjectGitService {
         if ((x === "R" || x === "C") && i + 1 < tokens.length) i++;
         if (x !== " " && x !== "?") stagedFiles.push(file);
         if (y !== " " || x === "?") unstagedFiles.push(file);
+        pendingMap.set(file, mapPorcelainStatus(x, y));
       }
     } catch (error) {
       return { available: false, initialized: true, archived: Boolean(options.archived), stagedFiles: [], unstagedFiles: [], commits: [], reason: error instanceof Error ? error.message : String(error) };
     }
+    const pendingFiles: ProjectGitChangedFile[] = Array.from(pendingMap.entries())
+      .map(([path, status]) => ({ path, status }))
+      .sort((a, b) => a.path.localeCompare(b.path, "zh-CN", { numeric: true }));
 
     let commits: ProjectGitCommit[] = [];
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? 30), 1), 100);
@@ -534,10 +552,51 @@ export class ProjectGitService {
       // 尚无首次提交
     }
 
-    return { available: true, initialized: true, archived: Boolean(options.archived), stagedFiles, unstagedFiles, commits };
+    return { available: true, initialized: true, archived: Boolean(options.archived), stagedFiles, unstagedFiles, pendingFiles, commits };
   }
 
-  async getProjectDiff(projectPath: string, commitHash?: string): Promise<ProjectGitDiffResult> {
+  /** 读取单次提交涉及的文件列表与 M / U / D 状态 */
+  async getCommitChangedFiles(projectPath: string, commitHash: string): Promise<ProjectGitChangedFile[]> {
+    const runtime = this.getRuntime();
+    if (!runtime || !COMMIT_HASH_RE.test(commitHash)) return [];
+    const projectAbs = resolveProjectAbs(runtime, projectPath);
+    if (!projectAbs || !runtime.existsSync(runtime.resolve(projectAbs, ".git"))) return [];
+    try {
+      const out = await runtime.execGit(
+        ["diff-tree", "--no-commit-id", "--name-status", "-r", "--root", "-z", commitHash],
+        projectAbs,
+      );
+      const tokens = out.stdout.split("\0").filter(Boolean);
+      const files: ProjectGitChangedFile[] = [];
+      for (let i = 0; i < tokens.length; i++) {
+        const statusTok = tokens[i];
+        const code = statusTok[0] || "M";
+        if (code === "R" || code === "C") {
+          const newPath = tokens[i + 2];
+          if (newPath) {
+            files.push({ path: newPath, status: "M" });
+            i += 2;
+            continue;
+          }
+        }
+        const filePath = tokens[i + 1];
+        if (!filePath) continue;
+        i += 1;
+        const status: ProjectGitFileStatus =
+          code === "D" ? "D" : code === "A" ? "U" : "M";
+        files.push({ path: filePath, status });
+      }
+      return files.sort((a, b) => a.path.localeCompare(b.path, "zh-CN", { numeric: true }));
+    } catch {
+      return [];
+    }
+  }
+
+  async getProjectDiff(
+    projectPath: string,
+    commitHash?: string,
+    filePath?: string,
+  ): Promise<ProjectGitDiffResult> {
     const empty: ProjectGitDiffResult = { available: false, label: "差异预览", added: 0, removed: 0, preview: [], truncated: false, approximate: false };
     const runtime = this.getRuntime();
     if (!runtime) return { ...empty, reason: "当前平台不支持本地 Git" };
@@ -548,11 +607,17 @@ export class ProjectGitService {
     if (commitHash && !COMMIT_HASH_RE.test(commitHash)) {
       return { ...empty, reason: "提交哈希格式无效" };
     }
+    const safeFilePath = filePath && !filePath.startsWith("-") && !filePath.startsWith("/") && !filePath.split("/").includes("..")
+      ? filePath
+      : undefined;
 
     try {
       if (commitHash) {
-        const out = await runtime.execGit(["show", "--no-color", "--patch", "--unified=3", "--format=", commitHash], projectAbs);
-        return { available: true, label: `检查点 ${commitHash.slice(0, 7)}`, ...parsePatch(out.stdout) };
+        const args = ["show", "--no-color", "--patch", "--unified=3", "--format=", commitHash];
+        if (safeFilePath) args.push("--", safeFilePath);
+        const out = await runtime.execGit(args, projectAbs);
+        const label = safeFilePath ? safeFilePath : `检查点 ${commitHash.slice(0, 7)}`;
+        return { available: true, label, ...parsePatch(out.stdout) };
       }
       // 首次提交前用摘要避免把大篇新增文件全部铺满预览
       let hasHead = true;
@@ -561,7 +626,7 @@ export class ProjectGitService {
       } catch {
         hasHead = false;
       }
-      if (!hasHead) {
+      if (!hasHead && !safeFilePath) {
         const statOut = await runtime.execGit(["diff", "--cached", "--stat"], projectAbs);
         const lines = statOut.stdout.trim().split(/\r?\n/).filter(Boolean);
         return {
@@ -573,6 +638,33 @@ export class ProjectGitService {
           truncated: false,
           approximate: true,
         };
+      }
+      if (safeFilePath) {
+        const args = hasHead
+          ? ["diff", "HEAD", "--no-color", "--unified=3", "--", safeFilePath]
+          : ["diff", "--cached", "--no-color", "--unified=3", "--", safeFilePath];
+        const out = await runtime.execGit(args, projectAbs);
+        if (out.stdout.trim()) {
+          return { available: true, label: safeFilePath, ...parsePatch(out.stdout) };
+        }
+        // 未跟踪新文件（U）：直接读取文件内容作为新增行预览
+        const fullAbs = runtime.resolve(projectAbs, safeFilePath);
+        if (runtime.existsSync(fullAbs)) {
+          const text = runtime.readFileSync(fullAbs);
+          const allLines = text.split(/\r?\n/);
+          const maxLines = 240;
+          const sliced = allLines.slice(0, maxLines);
+          return {
+            available: true,
+            label: `${safeFilePath}（新增）`,
+            added: allLines.length,
+            removed: 0,
+            preview: sliced.map((line) => ({ kind: "added" as const, text: line })),
+            truncated: allLines.length > maxLines,
+            approximate: false,
+          };
+        }
+        return { available: true, label: safeFilePath, added: 0, removed: 0, preview: [], truncated: false, approximate: false };
       }
       const out = await runtime.execGit(["diff", "--cached", "--no-color", "--unified=3"], projectAbs);
       return { available: true, label: "当前已暂存改动", ...parsePatch(out.stdout) };

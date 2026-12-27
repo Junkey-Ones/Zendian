@@ -32,10 +32,12 @@ const CSS_MERGE_ORDER = [
   "css/overlays/project-overview-panel.css",
   "css/overlays/task-detail-drawer.css",
   "css/overlays/project-form-panel.css",
+  "css/overlays/ai-bridge-panel.css",
   "css/overlays/console-enhanced.css", // 项目控制台增强样式
   "css/ui/style-settings-ui.css",
   "css/ui/unified-ui.css",
   "css/ui/workspace.css",
+  "css/overlays/markdown.css",
 ];
 
 function countUnescapedQuotes(text, quote) {
@@ -107,8 +109,13 @@ function build() {
     const cssText = readFileSync(fullPath, "utf-8");
     if (relPath === "css/ui/workspace.css") {
       // Keep the release self-contained even when installed by a plugin updater.
-      const landscape = readFileSync(resolve(ROOT, "css/overlays/shanyin.jpg")).toString("base64");
-      parts.push(cssText.replace("../overlays/shanyin.jpg", `data:image/jpeg;base64,${landscape}`));
+      const landscape = readFileSync(resolve(ROOT, "css/overlays/shanyin-pavilion.png")).toString("base64");
+      parts.push(cssText
+        .replace("../overlays/shanyin-pavilion.png", `data:image/png;base64,${landscape}`)
+        .replace(/\.\.\/overlays\/project-art\/([a-z]+)\.jpg/g, (_, kind) => {
+          const art = readFileSync(resolve(ROOT, `css/overlays/project-art/${kind}.jpg`));
+          return `data:image/jpeg;base64,${art.toString("base64")}`;
+        }));
     } else {
       parts.push(cssText);
     }

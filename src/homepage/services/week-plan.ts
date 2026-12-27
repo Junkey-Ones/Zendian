@@ -35,12 +35,20 @@ export function projectWeek(tasks: readonly Task[], now: Date, offset: number, e
     rows.push({
       title: task.text, label: [task.projectPath, task.text, ...schedule].join("，"),
       start: days.findIndex(d => d.key >= from), end: days.filter(d => d.key <= to).length - 1,
+      startDate: task.startDate, due: task.due, dueTime: task.dueTime,
       point: from === to, onOpen: () => edit(task),
     });
     buckets.set(task.projectPath, rows);
   }
+  const names = new Map<string, number>();
+  const basename = (path: string) => path.split("/").pop() || path;
+  for (const path of buckets.keys()) {
+    const name = basename(path);
+    names.set(name, (names.get(name) ?? 0) + 1);
+  }
   const groups = Array.from(buckets, ([path, rows]) => ({
-    name: path.split("/").pop() || path,
+    key: "project:" + path,
+    name: names.get(basename(path)) === 1 ? basename(path) : path,
     rows: rows.sort((a, b) => a.start - b.start || a.end - b.end),
   }));
   return { days, groups, unscheduled };

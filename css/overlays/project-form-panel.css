@@ -1,29 +1,75 @@
 /* ============================================================
    ZENdian 5.0「山隐」— 新建项目 / 项目属性表单面板
+   对应稿件：13-create-project (f0a1) & 14-properties (b3a9)
    ============================================================ */
 
-.zd-proj-form {
-  --zd-pf-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
-  --zd-pf-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
-  --zd-pf-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
-  --zd-pf-border: var(--zd-ui-divider, var(--zd-border-default, var(--background-modifier-border, #e5e7eb)));
-  --zd-pf-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
-  --zd-pf-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
-  --zd-pf-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
-  --zd-pf-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #5f6f66)));
-  --zd-pf-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+aside.zd-proj-form {
+  --zd-pf-accent: var(--zd-shanyin-pine);
+  --zd-pf-accent-hover: var(--zd-shanyin-hover);
+  --zd-pf-surface: var(--zd-shanyin-paper, var(--paper, #fdfcf9));
+  --zd-pf-surface-alt: var(--zd-shanyin-wash, #f5f2eb);
+  --zd-pf-preview-bg: #eef4ef;
+  --zd-pf-preview-border: color-mix(in srgb, var(--zd-shanyin-pine) 18%, transparent);
+  --zd-pf-border: var(--zd-border-hairline, #e4e0d6);
+  --zd-pf-border-strong: var(--zd-border-hairline-strong, #d4cfc3);
+  --zd-pf-text: var(--zd-shanyin-ink, var(--ink, #1f2a24));
+  --zd-pf-text-muted: #526058;
+  --zd-pf-text-faint: #6c7971;
+  --zd-pf-btn-text: white;
+  --zd-pf-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
 
+  container-type: inline-size;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   width: 100%;
   min-width: 0;
+  max-height: 100%;
   border: 1px solid var(--zd-pf-border);
-  border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
+  border-radius: 12px;
   background: var(--zd-pf-surface);
   color: var(--zd-pf-text);
-  box-shadow: var(--zd-ui-shadow-dialog, var(--zd-shadow-md));
-  overflow: visible;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.theme-dark aside.zd-proj-form,
+body.theme-dark aside.zd-proj-form {
+  --zd-pf-accent: var(--zd-shanyin-pine);
+  --zd-pf-accent-hover: var(--zd-shanyin-hover);
+  --zd-pf-surface: var(--zd-shanyin-paper, #1e2220);
+  --zd-pf-surface-alt: rgba(255, 255, 255, 0.045);
+  --zd-pf-preview-bg: color-mix(in srgb, var(--zd-shanyin-pine) 10%, transparent);
+  --zd-pf-preview-border: rgba(107, 163, 137, 0.24);
+  --zd-pf-border: var(--zd-border-hairline, rgba(255, 255, 255, 0.1));
+  --zd-pf-border-strong: var(--zd-border-hairline-strong, rgba(255, 255, 255, 0.17));
+  --zd-pf-text: var(--zd-shanyin-ink, #ecebe4);
+  --zd-pf-text-muted: #b5bdb7;
+  --zd-pf-text-faint: #929c95;
+  --zd-pf-btn-text: white;
+  box-shadow: none;
+}
+
+/* 独立弹窗/小窗宿主内去双重外框与阴影，保证滚动不裁切字段 */
+.zendian-popout-form:has(> aside.zd-proj-form) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--zd-shanyin-paper, #fdfcf9);
+}
+
+.theme-dark .zendian-popout-form:has(> aside.zd-proj-form) {
+  background: #1e2220;
+}
+
+.zendian-popout-form > aside.zd-proj-form {
+  flex: 1 1 auto;
+  height: 100%;
+  max-height: 100%;
+  border: 0;
+  border-radius: 0;
 }
 
 .zd-proj-form *,
@@ -32,80 +78,97 @@
   box-sizing: border-box;
 }
 
-.theme-dark .zd-proj-form {
-  --zd-pf-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
-  --zd-pf-text-faint: var(--zd-ui-text-faint, var(--text-faint, #9aa59e));
+/* 彻底清除 Obsidian 默认按钮背景、立体阴影与固定高度 */
+.zd-proj-form button {
+  box-shadow: none;
+  background-image: none;
+  margin: 0;
+  min-height: 0;
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
-.zd-proj-form > .zd-proj-form__header {
-  position: sticky;
-  top: 0;
+aside.zd-proj-form > .zd-proj-form__header {
+  flex: 0 0 auto;
+  position: relative;
   z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  gap: 10px;
+  padding: 13px 18px;
   border-bottom: 1px solid var(--zd-pf-border);
-  border-radius: 14px 14px 0 0;
-  background: var(--zd-shanyin-paper, var(--zd-pf-surface));
+  background: var(--zd-pf-surface);
 }
 
 .zd-proj-form__title {
   margin: 0;
-  font-size: var(--zd-text-md, 15px);
-  font-weight: var(--zd-font-semibold, 600);
+  font-family: var(--zd-pf-serif);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  color: var(--zd-pf-text);
 }
 
-.zd-proj-form__close-btn {
+.zd-proj-form button.zd-proj-form__close-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  border: none;
-  border-radius: var(--zd-radius-full, 9999px);
-  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  background-color: transparent;
   color: var(--zd-pf-text-muted);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
 
-.zd-proj-form__close-btn:hover {
-  background: var(--zd-pf-surface-alt);
+.zd-proj-form button.zd-proj-form__close-btn:hover {
+  background-color: var(--zd-pf-surface-alt);
   color: var(--zd-pf-text);
 }
 
 .zd-proj-form__alert {
-  margin: 10px 16px 0;
+  flex: 0 0 auto;
+  margin: 10px 18px 0;
   padding: 8px 12px;
-  border-radius: var(--zd-radius-md, 8px);
+  border-radius: 8px;
   font-size: 12px;
   line-height: 1.45;
 }
 
 .zd-proj-form__alert--warn {
-  border: 1px solid color-mix(in srgb, var(--zd-warning, #f59e0b) 40%, var(--zd-pf-border));
-  background: color-mix(in srgb, var(--zd-warning, #f59e0b) 10%, var(--zd-pf-surface));
+  border: 1px solid color-mix(in srgb, #d97706 38%, var(--zd-pf-border));
+  background: rgba(217, 119, 6, 0.1);
+  color: var(--zd-pf-text);
 }
 
 .zd-proj-form__alert--error {
-  border: 1px solid color-mix(in srgb, var(--zd-error, #ef4444) 40%, var(--zd-pf-border));
-  background: color-mix(in srgb, var(--zd-error, #ef4444) 9%, var(--zd-pf-surface));
+  border: 1px solid color-mix(in srgb, #dc2626 38%, var(--zd-pf-border));
+  background: rgba(220, 38, 38, 0.09);
+  color: var(--zd-pf-text);
 }
 
 .zd-proj-form__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 11px;
+  padding: 14px 18px 16px;
 }
 
 .zd-proj-form__readonly-path {
-  padding: 8px 11px;
+  padding: 7px 11px;
   border: 1px solid var(--zd-pf-border);
-  border-radius: var(--zd-radius-md, 8px);
+  border-radius: 8px;
   background: var(--zd-pf-surface-alt);
   font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
   font-size: 12px;
@@ -114,7 +177,7 @@
 }
 
 .zd-proj-form__hint {
-  margin: -1px 0 0;
+  margin: 2px 0 0;
   font-size: 11.5px;
   color: var(--zd-pf-text-faint);
 }
@@ -128,7 +191,7 @@
 
 .zd-proj-form__label {
   font-size: 12px;
-  font-weight: var(--zd-font-medium, 500);
+  font-weight: 500;
   color: var(--zd-pf-text-muted);
 }
 
@@ -138,72 +201,101 @@
   gap: 5px;
 }
 
-.zd-proj-form__input,
-.zd-proj-form__select,
-.zd-proj-form__textarea {
+.zd-proj-form input.zd-proj-form__input,
+.zd-proj-form select.zd-proj-form__select,
+.zd-proj-form textarea.zd-proj-form__textarea,
+.zd-proj-form button.zd-select-menu__trigger {
   width: 100%;
   min-width: 0;
-  min-height: 36px;
-  padding: 7px 12px;
+  height: 34px;
+  min-height: 34px;
+  padding: 6px 11px;
   border: 1px solid var(--zd-pf-border-strong);
-  border-radius: var(--zd-ui-radius-control, var(--zd-radius-md, 8px));
-  background: var(--zd-pf-surface-alt);
+  border-radius: 8px;
+  background-color: var(--zd-pf-surface-alt);
+  background-image: none;
   color: var(--zd-pf-text);
+  box-shadow: none;
   font-family: inherit;
   font-size: 13px;
-  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+  transition: border-color 130ms ease, box-shadow 130ms ease, background-color 130ms ease;
 }
 
-.zd-proj-form__input--mono {
+.zd-proj-form button.zd-select-menu__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zd-proj-form input.zd-proj-form__input--mono {
   font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
   font-size: 12.5px;
 }
 
-.zd-proj-form__input:hover,
-.zd-proj-form__select:hover,
-.zd-proj-form__textarea:hover {
-  border-color: color-mix(in srgb, var(--zd-pf-accent) 32%, var(--zd-pf-border-strong));
+.zd-proj-form input.zd-proj-form__input:hover,
+.zd-proj-form textarea.zd-proj-form__textarea:hover,
+.zd-proj-form button.zd-select-menu__trigger:hover {
+  border-color: color-mix(in srgb, var(--zd-pf-accent) 42%, var(--zd-pf-border-strong));
+  background-color: var(--zd-pf-surface-alt);
 }
 
-.zd-proj-form__input:focus,
-.zd-proj-form__select:focus,
-.zd-proj-form__textarea:focus {
+.zd-proj-form input.zd-proj-form__input:focus,
+.zd-proj-form textarea.zd-proj-form__textarea:focus,
+.zd-proj-form .zd-select-menu[data-open="true"] button.zd-select-menu__trigger,
+.zd-proj-form button.zd-select-menu__trigger:focus-visible {
   border-color: var(--zd-pf-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--zd-pf-accent) 14%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--zd-pf-accent) 18%, transparent);
   outline: none;
 }
 
-.zd-proj-form__textarea {
-  min-height: 88px;
+.zd-proj-form .zd-select-menu__list {
+  border-color: var(--zd-pf-border-strong);
+  background: var(--zd-pf-surface);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+.zd-proj-form textarea.zd-proj-form__textarea {
+  height: auto;
+  min-height: 76px;
   resize: vertical;
   line-height: 1.5;
 }
 
-.zd-proj-form__preview {
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--zd-pf-accent) 24%, var(--zd-pf-border));
-  border-radius: var(--zd-radius-md, 8px);
-  background: color-mix(in srgb, var(--zd-pf-accent) 7%, var(--zd-pf-surface));
+/* ── 将创建目录预览（对齐稿 13：淡青绿底框、紧凑列表） ── */
+aside.zd-proj-form .zd-proj-form__preview {
+  padding: 0;
+  border: 1px solid var(--zd-pf-preview-border);
+  border-radius: 10px;
+  background: var(--zd-pf-preview-bg);
   min-width: 0;
+  overflow: hidden;
 }
 
 .zd-proj-form__preview-title {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  margin-bottom: 6px;
+  gap: 6px;
+  padding: 6px 11px;
+  border-bottom: 1px solid var(--zd-pf-preview-border);
   font-size: 11.5px;
-  font-weight: var(--zd-font-semibold, 600);
+  font-weight: 600;
   color: var(--zd-pf-accent);
+  background: color-mix(in srgb, var(--zd-pf-accent) 7%, transparent);
+}
+
+.theme-dark .zd-proj-form__preview-title {
+  color: #82ba9c;
 }
 
 .zd-proj-form__preview-list {
   margin: 0;
-  padding: 2px 0 0 2px;
+  padding: 8px 11px;
   list-style: none;
   font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: 11.5px;
+  line-height: 1.55;
   color: var(--zd-pf-text-muted);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -216,7 +308,7 @@
 }
 
 .zd-proj-form__preview-branch {
-  color: color-mix(in srgb, var(--zd-pf-text-faint) 68%, transparent);
+  color: color-mix(in srgb, var(--zd-pf-text-faint) 70%, transparent);
   user-select: none;
 }
 
@@ -225,8 +317,12 @@
   align-items: center;
   margin-right: 5px;
   color: var(--zd-pf-accent);
-  opacity: 0.85;
+  opacity: 0.9;
   flex-shrink: 0;
+}
+
+.theme-dark .zd-proj-form__preview-icon {
+  color: #82ba9c;
 }
 
 .zd-proj-form__preview-name {
@@ -237,87 +333,120 @@
   color: var(--zd-pf-text);
 }
 
-.zd-proj-form > .zd-proj-form__footer {
-  position: sticky;
-  bottom: 0;
+/* ── 不透明固定底栏（防止表单内容从背后透出/裁切） ── */
+aside.zd-proj-form > .zd-proj-form__footer {
+  flex: 0 0 auto;
+  position: relative;
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  padding: 12px 18px max(12px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--zd-pf-border);
-  border-radius: 0 0 14px 14px;
-  background: var(--zd-shanyin-paper, var(--zd-pf-surface));
+  background: var(--zd-pf-surface);
 }
 
-.zd-proj-form__primary-btn,
-.zd-proj-form__secondary-btn {
+.zd-proj-form button.zd-proj-form__primary-btn,
+.zd-proj-form button.zd-proj-form__secondary-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 32px;
-  padding: 0 14px;
-  border-radius: var(--zd-radius-md, 8px);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: var(--zd-font-medium, 500);
+  min-height: 32px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.zd-proj-form__primary-btn {
+.zd-proj-form button.zd-proj-form__primary-btn {
   border: 1px solid transparent;
-  background: var(--zd-pf-accent);
+  background-color: var(--zd-shanyin-fill);
+  background-image: none;
   color: var(--zd-pf-btn-text);
 }
 
-.zd-proj-form__primary-btn:disabled {
-  opacity: 0.6;
+.zd-proj-form button.zd-proj-form__primary-btn:hover:not(:disabled) {
+  background-color: var(--zd-pf-accent-hover);
+  filter: none;
+}
+
+.zd-proj-form button.zd-proj-form__primary-btn:disabled {
+  opacity: 0.58;
   cursor: not-allowed;
 }
 
-.zd-proj-form__secondary-btn {
+.zd-proj-form button.zd-proj-form__secondary-btn {
   border: 1px solid var(--zd-pf-border-strong);
-  background: var(--zd-pf-surface);
+  background-color: transparent;
+  background-image: none;
   color: var(--zd-pf-text);
 }
 
+.zd-proj-form button.zd-proj-form__secondary-btn:hover {
+  background-color: var(--zd-pf-surface-alt);
+}
+
 .zd-proj-form :is(button, input, select, textarea):focus-visible {
-  outline: var(--zd-ui-focus-ring, 2px solid var(--zd-pf-accent));
-  outline-offset: 2px;
+  outline: 2px solid var(--zd-pf-accent);
+  outline-offset: 1px;
+}
+
+/* 宽容器时标签与输入框并排，提高信息密度（对齐稿 13） */
+@container (min-width: 420px) {
+  .zd-proj-form__field {
+    display: grid;
+    grid-template-columns: 82px minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+  }
+
+  .zd-proj-form__label {
+    padding-top: 8px;
+  }
+
+  .zd-proj-form__readonly-path,
+  .zd-proj-form__hint {
+    grid-column: 2;
+  }
 }
 
 @media (max-width: 520px) {
-  .zd-proj-form__input,
-  .zd-proj-form__textarea {
+  .zd-proj-form input.zd-proj-form__input,
+  .zd-proj-form textarea.zd-proj-form__textarea,
+  .zd-proj-form button.zd-select-menu__trigger {
     font-size: 16px;
     min-height: 40px;
+    height: auto;
   }
 
-  .zd-proj-form__close-btn {
+  .zd-proj-form button.zd-proj-form__close-btn {
     width: 34px;
     height: 34px;
   }
 
-  .zd-proj-form > .zd-proj-form__footer :is(.zd-proj-form__primary-btn, .zd-proj-form__secondary-btn) {
+  aside.zd-proj-form > .zd-proj-form__footer button:is(.zd-proj-form__primary-btn, .zd-proj-form__secondary-btn) {
     min-height: 38px;
     height: 38px;
   }
 }
 
 @media (pointer: coarse) {
-  .zd-proj-form__primary-btn,
-  .zd-proj-form__secondary-btn {
+  .zd-proj-form button.zd-proj-form__primary-btn,
+  .zd-proj-form button.zd-proj-form__secondary-btn {
     min-height: 36px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .zd-proj-form__input,
-  .zd-proj-form__select,
-  .zd-proj-form__textarea {
+  .zd-proj-form input.zd-proj-form__input,
+  .zd-proj-form textarea.zd-proj-form__textarea,
+  .zd-proj-form button.zd-select-menu__trigger {
     transition: none;
   }
 }

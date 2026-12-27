@@ -21,6 +21,8 @@ export interface OverviewStageItem {
   label: string;
   state: "done" | "current" | "todo";
   hint?: string;
+  title?: string;
+  onClick?: () => void;
 }
 
 export interface OverviewResourceItem {
@@ -28,6 +30,7 @@ export interface OverviewResourceItem {
   subtitle?: string;
   external?: boolean;
   disconnected?: boolean;
+  tone?: "pine" | "warm" | "slate" | "ochre";
   icon?: "data" | "script" | "folder" | "doc" | "book" | "slides" | "exercise" | "spec" | "link" | "package";
   onOpen: () => void;
 }
@@ -53,32 +56,17 @@ export interface OverviewRichRow {
   onOpen?: () => void;
 }
 
-export interface OverviewPlanBar {
-  id: string;
-  title: string;
-  /** 相对窗口起点的百分比 (0-100) */
-  startPct: number;
-  /** 相对窗口宽度的百分比 (0-100) */
-  widthPct: number;
-  point?: boolean;
-  milestone?: boolean;
-  completed?: boolean;
-  overdue?: boolean;
-  dateLabel?: string;
-  tone?: number;
-  onOpen: () => void;
-}
-
 export interface OverviewPlanGantt {
   title: string;
-  rangeLabel?: string;
-  /** 窗口内「今天」垂直参考线位置百分比 (0-100)，不在窗口内则不传 */
-  todayPct?: number;
-  /** 顶部刻度标签，如 ["11月", "12月", "1月"] */
-  ticks?: readonly string[];
-  actionLabel?: string;
-  onOpenAll?: () => void;
-  bars: readonly OverviewPlanBar[];
+  onOpenAll: () => void;
+  mount: (host: HTMLElement) => void;
+}
+
+export interface OverviewMainCardAction {
+  label: string;
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
 }
 
 export interface OverviewMainCard {
@@ -90,6 +78,8 @@ export interface OverviewMainCard {
   emptyText?: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** 多个轻量动作按钮（如课程章节 上一章 / 下一章） */
+  actions?: readonly OverviewMainCardAction[];
   /** 展示方式：默认列表行；cards 为技能案例卡片网格；timeline 为生活日期分组 */
   layout?: "list" | "cards" | "timeline";
   rows: readonly OverviewRichRow[];
@@ -142,6 +132,15 @@ export interface ProjectOverviewPanelModel {
   stages?: readonly OverviewStageItem[];
   stageTitle?: string;
   stageSummary?: string;
+  stageAction?: {
+    label: string;
+    onClick: () => void;
+  };
+  stageEmpty?: {
+    text: string;
+    buttonLabel?: string;
+    onAction?: () => void;
+  };
   /** 卡片式阶段（如稿 05 技能路径） */
   stageLayout?: "track" | "cards";
   continueItem?: {
@@ -151,12 +150,21 @@ export interface ProjectOverviewPanelModel {
     buttonLabel?: string;
     onOpen: () => void;
   };
+  /** 当前项目最值得先处理的一件事；由业务层按真实任务/资料排序后传入。 */
+  nextAction?: {
+    kind: "task" | "file" | "empty";
+    title: string;
+    meta?: string;
+    buttonLabel: string;
+    onOpen: () => void;
+  };
   planGantt?: OverviewPlanGantt;
   mainCards?: readonly OverviewMainCard[];
   sideCards?: readonly OverviewSideCard[];
   statsSummary?: OverviewStatsSummary;
   resources?: readonly OverviewResourceItem[];
   resourcesTitle?: string;
+  bindResource?: () => void;
   resourceAction?: {
     label: string;
     onClick: () => void;
@@ -242,10 +250,11 @@ function makeCardHeader(
 }
 
 function renderStageCard(doc: Document, model: ProjectOverviewPanelModel): HTMLElement | null {
-  if (!model.stages || model.stages.length === 0) return null;
+  const hasStages = Boolean(model.stages && model.stages.length > 0);
+  if (!hasStages && !model.stageEmpty) return null;
 
   const card = doc.createElement("section");
-  card.className = "zd-proj-overview__card";
+  card.className = "zd-proj-overview__card zd-proj-overview__stage-section";
 
   const defaultTitle =
     model.kind === "research"
@@ -256,13 +265,36 @@ function renderStageCard(doc: Document, model: ProjectOverviewPanelModel): HTMLE
   card.appendChild(
     makeCardHeader(doc, model.stageTitle?.trim() || defaultTitle, {
       meta: model.stageSummary,
+      actionLabel: model.stageAction?.label,
+      onAction: model.stageAction?.onClick,
     }),
   );
+
+  if (!hasStages && model.stageEmpty) {
+    const emptyWrap = doc.createElement("div");
+    emptyWrap.className = "zd-proj-overview__stage-empty";
+    const text = doc.createElement("span");
+    text.className = "zd-proj-overview__empty-inline";
+    text.textContent = model.stageEmpty.text;
+    emptyWrap.appendChild(text);
+    if (model.stageEmpty.buttonLabel && model.stageEmpty.onAction) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "zd-proj-overview__secondary-btn";
+      btn.textContent = model.stageEmpty.buttonLabel;
+      btn.addEventListener("click", () => model.stageEmpty?.onAction?.());
+      emptyWrap.appendChild(btn);
+    }
+    card.appendChild(emptyWrap);
+    return card;
+  }
+
+  const stages = model.stages!;
 
   if (model.stageLayout === "cards") {
     const grid = doc.createElement("ol");
     grid.className = "zd-proj-overview__stage-cards";
-    for (const stage of model.stages) {
+    for (const stage of stages) {
       const li = doc.createElement("li");
       li.className = "zd-proj-overview__stage-card";
       li.dataset.state = stage.state;
@@ -290,14 +322,21 @@ function renderStageCard(doc: Document, model: ProjectOverviewPanelModel): HTMLE
 
   const track = doc.createElement("ol");
   track.className = "zd-proj-overview__stages";
-  for (const stage of model.stages) {
+  for (const stage of stages) {
     const li = doc.createElement("li");
     li.className = "zd-proj-overview__stage";
     li.dataset.state = stage.state;
 
-    const dot = doc.createElement("span");
+    const dot = stage.onClick ? doc.createElement("button") : doc.createElement("span");
     dot.className = "zd-proj-overview__stage-dot";
-    dot.setAttribute("aria-hidden", "true");
+    if (dot instanceof HTMLButtonElement) {
+      dot.type = "button";
+      dot.title = stage.title || `点击切换「${stage.label}」状态`;
+      dot.setAttribute("aria-label", stage.title || `切换研究阶段「${stage.label}」状态`);
+      dot.addEventListener("click", () => stage.onClick?.());
+    } else {
+      dot.setAttribute("aria-hidden", "true");
+    }
     if (stage.state === "done") dot.innerHTML = CHECK_SVG;
 
     const lblWrap = doc.createElement("span");
@@ -325,83 +364,11 @@ function renderStageCard(doc: Document, model: ProjectOverviewPanelModel): HTMLE
 function renderPlanGanttCard(doc: Document, gantt: OverviewPlanGantt): HTMLElement {
   const card = doc.createElement("section");
   card.className = "zd-proj-overview__card zd-proj-overview__plan";
-  card.appendChild(
-    makeCardHeader(doc, gantt.title, {
-      meta: gantt.rangeLabel,
-      actionLabel: gantt.actionLabel,
-      onAction: gantt.onOpenAll,
-    }),
-  );
-
-  const board = doc.createElement("div");
-  board.className = "zd-proj-overview__plan-board";
-
-  if (gantt.ticks && gantt.ticks.length > 0) {
-    const head = doc.createElement("div");
-    head.className = "zd-proj-overview__plan-head";
-    head.appendChild(doc.createElement("span")); // label col spacer
-    const scale = doc.createElement("div");
-    scale.className = "zd-proj-overview__plan-scale";
-    for (const tick of gantt.ticks) {
-      const t = doc.createElement("span");
-      t.className = "zd-proj-overview__plan-tick";
-      t.textContent = tick;
-      scale.appendChild(t);
-    }
-    head.appendChild(scale);
-    board.appendChild(head);
-  }
-
-  const body = doc.createElement("div");
-  body.className = "zd-proj-overview__plan-rows";
-
-  for (const bar of gantt.bars) {
-    const row = doc.createElement("button");
-    row.type = "button";
-    row.className = "zd-proj-overview__plan-row";
-    if (bar.completed) row.dataset.completed = "true";
-    if (bar.overdue) row.dataset.overdue = "true";
-    if (bar.milestone) row.dataset.milestone = "true";
-    row.setAttribute("aria-label", `${bar.title}${bar.dateLabel ? `（${bar.dateLabel}）` : ""}`);
-    row.addEventListener("click", () => bar.onOpen());
-
-    const label = doc.createElement("span");
-    label.className = "zd-proj-overview__plan-label";
-    label.textContent = bar.title;
-    label.title = bar.dateLabel ? `${bar.title} · ${bar.dateLabel}` : bar.title;
-    row.appendChild(label);
-
-    const track = doc.createElement("span");
-    track.className = "zd-proj-overview__plan-track";
-    track.setAttribute("aria-hidden", "true");
-
-    if (typeof gantt.todayPct === "number" && gantt.todayPct >= 0 && gantt.todayPct <= 100) {
-      const todayLine = doc.createElement("span");
-      todayLine.className = "zd-proj-overview__plan-today";
-      todayLine.style.setProperty("--zd-po-today", `${clampPct(gantt.todayPct)}%`);
-      track.appendChild(todayLine);
-    }
-
-    const start = clampPct(bar.startPct);
-    const width = bar.point || bar.milestone ? 0 : Math.max(3, Math.min(100 - start, bar.widthPct));
-
-    const shape = doc.createElement("span");
-    shape.className = bar.milestone
-      ? "zd-proj-overview__plan-milestone"
-      : bar.point
-        ? "zd-proj-overview__plan-point"
-        : "zd-proj-overview__plan-bar";
-    shape.dataset.tone = toneOf(bar.tone);
-    shape.style.setProperty("--zd-po-bar-start", `${start}%`);
-    shape.style.setProperty("--zd-po-bar-width", `${width}%`);
-    track.appendChild(shape);
-
-    row.appendChild(track);
-    body.appendChild(row);
-  }
-
-  board.appendChild(body);
-  card.appendChild(board);
+  card.appendChild(makeCardHeader(doc, gantt.title, { actionLabel: "全部计划", onAction: gantt.onOpenAll }));
+  const host = doc.createElement("div");
+  host.className = "zd-task-workspace zd-project-plan";
+  card.appendChild(host);
+  gantt.mount(host);
   return card;
 }
 
@@ -486,6 +453,12 @@ function renderRichRow(doc: Document, item: OverviewRichRow): HTMLElement {
   }
 
   if (item.actionLabel) {
+    if (item.meta) {
+      const meta = doc.createElement("span");
+      meta.className = "zd-proj-overview__item-meta zd-proj-overview__item-meta--inline";
+      meta.textContent = item.meta;
+      row.appendChild(meta);
+    }
     const pill = doc.createElement("span");
     pill.className = "zd-proj-overview__row-cta";
     pill.textContent = item.actionLabel;
@@ -507,7 +480,7 @@ function renderRichRow(doc: Document, item: OverviewRichRow): HTMLElement {
 
 function renderMainCard(doc: Document, spec: OverviewMainCard): HTMLElement {
   const card = doc.createElement("section");
-  card.className = "zd-proj-overview__card";
+  card.className = "zd-proj-overview__card zd-proj-overview__main-content";
 
   const head = makeCardHeader(doc, spec.title, {
     meta: spec.badge,
@@ -616,6 +589,24 @@ function renderMainCard(doc: Document, spec: OverviewMainCard): HTMLElement {
     }
     listWrap.appendChild(list);
   };
+
+  if (spec.actions && spec.actions.length > 0) {
+    const actionsWrap = doc.createElement("div");
+    actionsWrap.className = "zd-proj-overview__head-actions";
+    for (const act of spec.actions) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "zd-proj-overview__ghost-btn zd-proj-overview__nav-btn";
+      btn.textContent = act.label;
+      btn.disabled = Boolean(act.disabled);
+      if (act.title) btn.title = act.title;
+      btn.addEventListener("click", () => {
+        if (!act.disabled) act.onClick();
+      });
+      actionsWrap.appendChild(btn);
+    }
+    head.appendChild(actionsWrap);
+  }
 
   if (spec.searchable && spec.rows.length > 0) {
     const searchWrap = doc.createElement("label");
@@ -830,7 +821,8 @@ function renderStatsSummaryCard(doc: Document, stats: OverviewStatsSummary): HTM
 }
 
 function renderResourcesCard(doc: Document, model: ProjectOverviewPanelModel): HTMLElement | null {
-  if (!model.resources || model.resources.length === 0) return null;
+  const hasItems = Boolean(model.resources && model.resources.length > 0);
+  if (!hasItems && model.kind === "generic") return null;
 
   const resCard = doc.createElement("section");
   resCard.className = "zd-proj-overview__card zd-proj-overview__res-section";
@@ -855,13 +847,44 @@ function renderResourcesCard(doc: Document, model: ProjectOverviewPanelModel): H
     }),
   );
 
+  if (!hasItems) {
+    const empty = doc.createElement("div");
+    empty.className = "zd-proj-overview__stage-empty";
+    const msg = doc.createElement("span");
+    msg.className = "zd-proj-overview__empty-inline";
+    msg.textContent =
+      model.kind === "research"
+        ? "尚未绑定数据或脚本目录"
+        : model.kind === "skill"
+          ? "尚未绑定外部案例或工具目录"
+          : model.kind === "competition"
+            ? "尚未绑定工程资料或资源目录"
+            : model.kind === "course"
+              ? "尚未关联课程资源目录"
+              : model.kind === "life"
+                ? "暂无关联笔记或资源目录"
+                : "尚未绑定资源目录";
+    empty.appendChild(msg);
+    if (model.bindResource) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "zd-proj-overview__secondary-btn";
+      btn.textContent = "+ 绑定目录";
+      btn.addEventListener("click", model.bindResource);
+      empty.appendChild(btn);
+    }
+    resCard.appendChild(empty);
+    return resCard;
+  }
+
   const grid = doc.createElement("div");
   grid.className = "zd-proj-overview__resources";
-  for (const res of model.resources) {
+  for (const res of model.resources!) {
     const btn = doc.createElement("button");
     btn.type = "button";
     btn.className = "zd-proj-overview__res-card";
     if (res.disconnected) btn.dataset.disconnected = "true";
+    if (res.tone) btn.dataset.resTone = res.tone;
     btn.addEventListener("click", () => res.onOpen());
 
     const iconKey = res.icon || (res.external ? "folder" : model.kind === "course" ? "book" : "doc");
@@ -965,6 +988,36 @@ export function renderProjectOverviewPanel(
   const mainCol = doc.createElement("div");
   mainCol.className = "zd-proj-overview__main-col";
 
+  if (model.nextAction) {
+    const next = doc.createElement("section");
+    next.className = "zd-proj-overview__card zd-proj-overview__next-action";
+    next.dataset.kind = model.nextAction.kind;
+
+    const copy = doc.createElement("div");
+    copy.className = "zd-proj-overview__next-action-copy";
+    const eyebrow = doc.createElement("span");
+    eyebrow.className = "zd-proj-overview__kicker";
+    eyebrow.textContent = "下一步";
+    const title = doc.createElement("strong");
+    title.className = "zd-proj-overview__next-action-title";
+    title.textContent = model.nextAction.title;
+    copy.append(eyebrow, title);
+    if (model.nextAction.meta) {
+      const meta = doc.createElement("span");
+      meta.className = "zd-proj-overview__continue-meta";
+      meta.textContent = model.nextAction.meta;
+      copy.appendChild(meta);
+    }
+
+    const action = doc.createElement("button");
+    action.type = "button";
+    action.className = "zd-proj-overview__primary-btn";
+    action.textContent = model.nextAction.buttonLabel;
+    action.addEventListener("click", () => model.nextAction?.onOpen());
+    next.append(copy, action);
+    mainCol.appendChild(next);
+  }
+
   // 继续入口（如有且非 skill 重复卡片）
   if (model.continueItem) {
     const cont = doc.createElement("div");
@@ -1005,7 +1058,7 @@ export function renderProjectOverviewPanel(
   if (stageEl) mainCol.appendChild(stageEl);
 
   // 紧凑计划时间线（科研 / 竞赛）
-  if (model.planGantt && model.planGantt.bars.length > 0) {
+  if (model.planGantt) {
     mainCol.appendChild(renderPlanGanttCard(doc, model.planGantt));
   }
 
@@ -1059,14 +1112,11 @@ export function renderProjectOverviewPanel(
   const resEl = renderResourcesCard(doc, model);
   if (resEl) mainCol.appendChild(resEl);
 
+  const hasMain = mainCol.childElementCount > 0;
   const hasSide = Boolean((model.sideCards && model.sideCards.length > 0) || model.statsSummary);
   if (hasSide) {
-    const layout = doc.createElement("div");
-    layout.className = "zd-proj-overview__grid";
-    layout.appendChild(mainCol);
-
-    const sideCol = doc.createElement("aside");
-    sideCol.className = "zd-proj-overview__side-col";
+    const sideCol = doc.createElement(hasMain ? "aside" : "div");
+    sideCol.className = hasMain ? "zd-proj-overview__side-col" : "zd-proj-overview__side-grid";
     sideCol.setAttribute("aria-label", "项目摘要与清单");
 
     if (model.sideCards) {
@@ -1078,8 +1128,15 @@ export function renderProjectOverviewPanel(
       sideCol.appendChild(renderStatsSummaryCard(doc, model.statsSummary));
     }
 
-    layout.appendChild(sideCol);
-    root.appendChild(layout);
+    if (hasMain) {
+      const layout = doc.createElement("div");
+      layout.className = "zd-proj-overview__grid";
+      layout.appendChild(mainCol);
+      layout.appendChild(sideCol);
+      root.appendChild(layout);
+    } else {
+      root.appendChild(sideCol);
+    }
   } else {
     root.appendChild(mainCol);
   }

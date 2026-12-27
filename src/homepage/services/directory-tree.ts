@@ -6,7 +6,15 @@ export interface DirectoryFileItem {
   mtime: number;
 }
 
+interface RootFolder {
+  name: string;
+  order?: number;
+  renderIcon?: (host: HTMLElement) => void;
+}
+
 export interface BuildDirectoryTreeOptions {
+  rootFolders?: readonly RootFolder[];
+  expandAll?: boolean;
   files: readonly DirectoryFileItem[];
   projectPath: string;
   expandedPaths: ReadonlySet<string>;
@@ -65,6 +73,12 @@ export function buildProjectDirectoryNodes(options: BuildDirectoryTreeOptions): 
     totalFiles: 0,
   };
 
+  const folders = new Map(options.rootFolders?.map(folder => [folder.name, folder]));
+  for (const { name } of folders.values()) {
+    if (isSearching && !name.toLocaleLowerCase().includes(trimmedQuery)) continue;
+    root.folders.set(name, { name, relPath: name, files: [], folders: new Map(), totalFiles: 0 });
+  }
+
   for (const entry of filtered) {
     const parts = entry.relPath.split("/").filter(Boolean);
     if (parts.length <= 1) {
@@ -95,14 +109,16 @@ export function buildProjectDirectoryNodes(options: BuildDirectoryTreeOptions): 
   }
 
   const toNodes = (bucket: FolderBucket): DirectoryNode[] => {
+    const order = (name: string) => bucket === root ? folders.get(name)?.order ?? Infinity : Infinity;
     const folderNodes: DirectoryNode[] = Array.from(bucket.folders.values())
-      .sort((a, b) => naturalCompare(a.name, b.name))
+      .sort((a, b) => order(a.name) - order(b.name) || naturalCompare(a.name, b.name))
       .map((folder) => {
-        const expanded = isSearching || expandedPaths.has(folder.relPath);
+        const expanded = options.expandAll || isSearching || expandedPaths.has(folder.relPath);
         return {
           id: `dir:${folder.relPath}`,
           kind: "folder",
           name: folder.name,
+          renderIcon: bucket === root ? folders.get(folder.name)?.renderIcon : undefined,
           meta: `${folder.totalFiles} 项`,
           expanded,
           children: expanded ? toNodes(folder) : [],
@@ -132,6 +148,7 @@ export function buildProjectDirectoryNodes(options: BuildDirectoryTreeOptions): 
 }
 
 export interface GlobalDirectoryProject {
+  rootFolders?: readonly RootFolder[];
   id: string;
   name: string;
   category: string;
@@ -183,32 +200,31 @@ export function buildGlobalDirectoryNodes(options: BuildGlobalDirectoryTreeOptio
         proj.name.toLocaleLowerCase().includes(trimmed) ||
         proj.folderPath.toLocaleLowerCase().includes(trimmed)
       );
-      const childFiles = buildProjectDirectoryNodes({
+      const expanded = isSearching || expandedIds.has(projId);
+      // 全局视图用标签页展示一级目录，切换标签时不会触发树节点的展开事件。
+      const childFiles = expanded ? buildProjectDirectoryNodes({
         files: proj.files,
         projectPath: proj.folderPath,
-        expandedPaths: new Set(
-          Array.from(expandedIds)
-            .filter((key) => key.startsWith(`${projId}/`))
-            .map((key) => key.slice(projId.length + 1)),
-        ),
+        rootFolders: proj.rootFolders,
+        expandAll: true,
+        expandedPaths: new Set(),
         query: projMatches ? "" : trimmed,
         formatTime,
         onToggleFolder: (folderRelPath) => onToggle(`${projId}/${folderRelPath}`),
         onOpenFile,
-      });
+      }) : [];
 
       if (isSearching && !projMatches && childFiles.length === 0) continue;
-      const expanded = isSearching || expandedIds.has(projId);
       projectNodes.push({
         id: projId,
         kind: "project",
         name: proj.name,
         tone: cIdx,
-        meta: proj.files.length > 0 ? `${proj.files.length} 个文件` : "空项目",
+        meta: proj.files.length || proj.rootFolders?.length ? `${proj.files.length} 个文件` : "空项目",
         missing: proj.missing,
         conflict: proj.conflict,
         expanded,
-        children: expanded ? childFiles : [],
+        children: childFiles,
         onToggle: () => onToggle(projId),
         onOpen: () => onToggle(projId),
         onOpenOverview: () => onOpenProjectOverview(proj),

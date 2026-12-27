@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 150" preserveAspectRatio="none">
+  <!-- Only alpha is used. Each ridge dissolves into the page below its crest. -->
+  <defs>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-opacity=".95"/>
+      <stop offset=".48" stop-opacity=".47"/>
+      <stop offset="1" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="628" cy="40" r="17" opacity=".24"/>
+  <g fill="url(#mist)">
+    <path opacity=".38" d="M18 108 Q111 94 154 77 T226 72 Q242 74 267 62 L306 49 Q324 39 340 48 T383 61 Q407 56 422 61 T477 68 Q496 67 517 54 L540 43 Q551 36 563 42 L603 61 Q632 68 664 57 T735 48 L864 92 V119 H18Z"/>
+    <path opacity=".66" d="M184 126 Q242 115 287 102 T361 95 Q385 97 422 81 L454 72 Q476 62 495 70 T546 83 Q571 82 597 70 L638 54 Q655 51 666 43 L698 25 Q706 20 712 23 L722 27 Q734 28 745 36 L773 50 Q794 51 820 68 L890 93 V132 H184Z"/>
+    <path d="M356 149 Q409 135 471 124 T560 108 Q596 97 623 99 T688 87 L718 79 Q743 65 755 65 Q769 63 786 54 Q799 47 814 54 L845 67 Q868 69 900 86 V149Z"/>
+  </g>
+  <path d="M439 34q6 0 9 4 3-6 10-7M466 24q5 0 7 3 3-5 8-5M484 40q4 0 6 3 2-4 7-5" fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" opacity=".85"/>
+</svg>

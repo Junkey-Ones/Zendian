@@ -1131,15 +1131,6 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
   text-shadow: var(--glow-shadow-text)
 }
 
-.theme-dark .markdown-source-view.mod-cm6 .HyperMD-header-3:hover {
-  padding-left: 24px
-}
-
-.theme-dark .markdown-source-view.mod-cm6 .HyperMD-header-4:hover,
-.theme-dark .markdown-source-view.mod-cm6 .HyperMD-header-5:hover,
-.theme-dark .markdown-source-view.mod-cm6 .HyperMD-header-6:hover {
-  transform: translateX(5px)
-}
 
 .theme-light .markdown-source-view.mod-cm6 .HyperMD-header-3:hover,
 .theme-light .markdown-source-view.mod-cm6 .HyperMD-header-4:hover,
@@ -1148,15 +1139,6 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
   color: var(--primary-color)
 }
 
-.theme-light .markdown-source-view.mod-cm6 .HyperMD-header-3:hover {
-  padding-left: 24px
-}
-
-.theme-light .markdown-source-view.mod-cm6 .HyperMD-header-4:hover,
-.theme-light .markdown-source-view.mod-cm6 .HyperMD-header-5:hover,
-.theme-light .markdown-source-view.mod-cm6 .HyperMD-header-6:hover {
-  transform: translateX(6px)
-}
 
 .markdown-source-view.mod-cm6 .HyperMD-header-3:hover::before {
   height: 24px;
@@ -1256,56 +1238,12 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
   box-shadow: 0 0 8px var(--primary-color)
 }
 
-.markdown-preview-view ol {
-  counter-reset: pv-ol-1
-}
-
-.markdown-preview-view ol>li {
-  counter-increment: pv-ol-1
-}
-
-.markdown-preview-view ol>li::after {
-  content: counter(pv-ol-1) ".";
-  position: absolute;
-  left: -1.6em;
-  top: calc(var(--line-height-customize) * 0.5em);
-  transform: translateY(-50%) scale(1);
-  transform-origin: center;
-  min-width: 1.2em;
-  text-align: right;
-  font-family: var(--font-monospace);
-  font-weight: 700;
-  color: var(--primary-color);
-  transition: transform 0.25s ease, text-shadow 0.25s ease, color 0.25s ease
-}
-
-.markdown-preview-view ol>li:hover::after {
-  transform: translateY(-50%) scale(1.12);
-  text-shadow: 0 0 8px var(--primary-color)
-}
-
-.markdown-preview-view ol ol {
-  counter-reset: pv-ol-2
-}
-
-.markdown-preview-view ol ol>li {
-  counter-increment: pv-ol-2
-}
-
-.markdown-preview-view ol ol>li::after {
-  content: counter(pv-ol-2, lower-alpha) "."
-}
-
-.markdown-preview-view ol ol ol {
-  counter-reset: pv-ol-3
-}
-
-.markdown-preview-view ol ol ol>li {
-  counter-increment: pv-ol-3
-}
-
-.markdown-preview-view ol ol ol>li::after {
-  content: counter(pv-ol-3, lower-roman) "."
+/* 原生 list-item 计数器保留 Markdown 的起始编号和嵌套层级。 */
+.markdown-preview-view ol>li:not(.task-list-item)::marker {
+  content: counter(list-item) ".  ";
+  color: var(--zd-md-ink, var(--primary-color));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .markdown-preview-view em {
@@ -1335,23 +1273,7 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
 }
 
 .markdown-preview-view ol {
-  list-style: none !important;
-  list-style-type: none !important;
-  padding-left: 1.8em
-}
-
-.markdown-preview-view ol ol {
-  list-style: none !important;
-  list-style-type: none !important
-}
-
-.markdown-preview-view ol ol ol {
-  list-style: none !important;
-  list-style-type: none !important
-}
-
-.markdown-preview-view ul>li>ol {
-  padding-left: 25px
+  padding-inline-start: var(--list-indent, 1.8em);
 }
 
 .markdown-preview-view li {
@@ -1463,15 +1385,6 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
   z-index: 1
 }
 
-.markdown-source-view.mod-cm6 .HyperMD-list-line .task-list-item-checkbox {
-  border-color: var(--list-color) !important
-}
-
-.markdown-source-view.mod-cm6 .HyperMD-list-line .task-list-item-checkbox:checked {
-  background-color: var(--list-color) !important;
-  box-shadow: 0 0 5px var(--list-color)
-}
-
 .markdown-source-view.mod-cm6 .list-number {
   color: var(--primary-color) !important;
   font-family: var(--font-monospace) !important;
@@ -1481,194 +1394,10 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
   transition: transform 0.25s ease, text-shadow 0.25s ease, color 0.25s ease
 }
 
-.markdown-source-view.mod-cm6 .HyperMD-list-line:hover .list-number {
-  transform: scale(1.1);
-  text-shadow: 0 0 8px var(--list-color)
-}
-
-.markdown-preview-view ul.contains-task-list {
-  margin-left: 10px
-}
-
-.markdown-preview-view ul.contains-task-list {
-  margin-left: 10px
-}
-
-.markdown-preview-view input[type="checkbox"],
-.markdown-preview-view .task-list-item-checkbox {
-  -webkit-appearance: none !important;
-  appearance: none !important;
-  background: transparent !important;
-  border: none !important;
-  border-radius: 0 !important;
-  outline: none !important;
-  box-shadow: none !important;
-  position: absolute !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  left: -1.3rem !important;
-  top: calc((var(--line-height-customize) * 1.4em - var(--checkbox-size)) / 2) !important;
-  width: var(--checkbox-size) !important;
-  height: var(--checkbox-size) !important;
-  z-index: 10;
-  -webkit-mask-image: none !important;
-  mask-image: none !important
-}
-
-.markdown-preview-view input[type="checkbox"]::before,
-.markdown-preview-view .task-list-item-checkbox::before {
-  content: "" !important;
-  display: block !important;
-  position: absolute !important;
-  inset: 0 !important;
-  width: 1.2rem !important;
-  height: 1.2rem !important;
-  border-radius: 50% !important;
-  background-color: var(--checkbox-bg-unchecked) !important;
-  border: 2px solid var(--checkbox-border-unchecked) !important;
-  box-sizing: border-box !important;
-  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.4);
-  z-index: 1
-}
-
-.markdown-preview-view input[type="checkbox"]:checked::before,
-.markdown-preview-view .task-list-item-checkbox:checked::before {
-  border: 1px solid var(--primary-color) !important;
-  background-color: var(--checkbox-bg-checked) !important;
-  box-shadow: var(--checkbox-shadow-checked) !important;
-  animation: task-pulse 0.4s forwards
-}
-
-.markdown-preview-view input[type="checkbox"]::after,
-.markdown-preview-view .task-list-item-checkbox::after {
-  content: "" !important;
-  display: block !important;
-  position: absolute !important;
-  z-index: 2 !important;
-  top: 45% !important;
-  left: 50% !important;
-  width: 0.45rem !important;
-  height: 0.25rem !important;
-  background-color: transparent !important;
-  -webkit-mask-image: none !important;
-  mask-image: none !important;
-  border: 2.5px solid var(--checkmark-color) !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  transform: translate(-50%, -50%) rotate(-45deg) scale(0);
-  opacity: 0;
-  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.4)
-}
-
-.markdown-preview-view input[type="checkbox"]:checked::after,
-.markdown-preview-view .task-list-item-checkbox:checked::after {
-  opacity: 1 !important;
-  transform: translate(-50%, -50%) rotate(-45deg) scale(1) !important;
-  border-color: var(--checkmark-color) !important
-}
-
-.markdown-preview-view .task-list-item[data-task="/"] {
-  color: var(--text-normal) !important;
-  text-decoration: none !important;
-  opacity: 1 !important
-}
-
-.markdown-preview-view .task-list-item[data-task="/"] p,
-.markdown-preview-view .task-list-item[data-task="/"] strong,
-.markdown-preview-view .task-list-item[data-task="/"] em,
-.markdown-preview-view .task-list-item[data-task="/"] code {
-  text-decoration: none !important;
-  color: inherit !important
-}
-
-.markdown-preview-view .task-list-item[data-task="/"] input[type="checkbox"]:checked::after {
-  content: "" !important;
-  border: none !important;
-  width: 6px !important;
-  height: 6px !important;
-  border-radius: 50% !important;
-  background-color: var(--checkmark-color) !important;
-  top: 50% !important;
-  left: 50% !important;
-  transform: translate(-50%, -50%) !important
-}
-
-.markdown-preview-view .task-list-item[data-task="-"] {
-  color: var(--text-muted) !important;
-  text-decoration: line-through !important;
-  opacity: 0.7 !important
-}
-
-.markdown-preview-view .task-list-item[data-task="-"] strong,
-.markdown-preview-view .task-list-item[data-task="-"] em {
-  text-decoration: line-through !important;
-  color: inherit !important
-}
-
-.markdown-preview-view .task-list-item[data-task="-"] input[type="checkbox"]:checked::before {
-  background-color: var(--text-muted) !important;
-  border-color: var(--text-muted) !important;
-  box-shadow: none !important
-}
-
-.markdown-preview-view .task-list-item[data-task="-"] input[type="checkbox"]:checked::after {
-  content: "\2715" !important;
-  border: none !important;
-  transform: none !important;
-  background: transparent !important;
-  font-size: 13px !important;
-  font-weight: 800 !important;
-  color: #ffffff !important;
-  display: flex !important;
-  align-items: center;
-  justify-content: center;
-  width: 100% !important;
-  height: 100% !important;
-  top: -1px !important;
-  left: -0.3px !important
-}
-
-@keyframes task-pulse {
-  0% {
-    transform: scale(1)
-  }
-
-  50% {
-    transform: scale(1.15)
-  }
-
-  100% {
-    transform: scale(1)
-  }
-}
-
-.markdown-preview-view .task-list-item {
-  position: relative;
-  list-style: none;
-  padding-left: 4px;
-  min-height: calc(var(--line-height-customize) * 1em);
-  transition: color 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), text-decoration-color 0.4s cubic-bezier(0.25, 0.8, 0.25, 1) !important;
-  text-decoration: line-through !important;
-  text-decoration-color: transparent !important;
-  text-decoration-thickness: 2px !important
-}
-
-.markdown-preview-view .task-list-item.is-checked {
-  color: #888 !important;
-  opacity: 0.8;
-  text-decoration-color: var(--text-color-secondary) !important
-}
-
-.markdown-preview-view .task-list-item.is-checked p,
-.markdown-preview-view .task-list-item.is-checked strong,
-.markdown-preview-view .task-list-item.is-checked em,
-.markdown-preview-view .task-list-item.is-checked mark,
-.markdown-preview-view .task-list-item.is-checked code {
-  text-decoration: line-through !important;
-  text-decoration-color: var(--text-color-secondary) !important;
-  text-decoration-thickness: 2px !important;
-  color: inherit !important;
-  opacity: 1 !important
+/* 复用 Obsidian 复选框及 border-theme 的特殊状态遮罩。 */
+body:not(.disable-alternative-checkboxes) .markdown-preview-view .task-list-item.is-checked[data-task]:not([data-task="x" i], [data-task="-"]) {
+  color: var(--text-normal);
+  text-decoration: none;
 }
 
 .theme-dark .markdown-preview-view blockquote {
@@ -1767,101 +1496,6 @@ body.theme-light .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-header):not
 .theme-light .markdown-preview-view blockquote:hover::before {
   transform: rotate(0deg);
   text-shadow: 0 0 8px var(--primary-color)
-}
-
-.markdown-preview-view a.internal-link,
-.markdown-preview-view a.external-link,
-.markdown-source-view.mod-cm6 .cm-link .cm-underline,
-.markdown-source-view.mod-cm6 .cm-table-widget a {
-  color: var(--primary-color) !important;
-  text-decoration: none !important;
-  font-weight: 500;
-  padding: 0 2px;
-  margin: 0;
-  border-radius: 4px;
-  position: relative;
-  border-bottom: none !important;
-  background-image: none !important;
-  padding-right: 2px !important;
-  cursor: pointer;
-  transition: all 0.3s ease
-}
-
-.markdown-preview-view a.internal-link::before,
-.markdown-preview-view a.external-link::before,
-.markdown-source-view.mod-cm6 .cm-link .cm-underline::before,
-.markdown-source-view.mod-cm6 .cm-table-widget a::before {
-  content: "[";
-  display: inline-block;
-  color: var(--text-muted);
-  margin-right: 1px;
-  opacity: 0.7;
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.3s, opacity 0.3s
-}
-
-.markdown-preview-view a.internal-link::after,
-.markdown-preview-view a.external-link::after,
-.markdown-source-view.mod-cm6 .cm-link .cm-underline::after,
-.markdown-source-view.mod-cm6 .cm-table-widget a::after {
-  content: "]";
-  display: inline-block;
-  color: var(--text-muted);
-  margin-left: 1px;
-  opacity: 0.7;
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.3s, opacity 0.3s
-}
-
-.markdown-preview-view a.internal-link:hover,
-.markdown-preview-view a.external-link:hover,
-.markdown-source-view.mod-cm6 .cm-link .cm-underline:hover,
-.markdown-source-view.mod-cm6 .cm-table-widget a:hover {
-  background-color: color-mix(in srgb, var(--primary-color), transparent 90%);
-  color: var(--primary-color) !important;
-  text-decoration: none !important
-}
-
-body.theme-dark .markdown-preview-view a.internal-link:hover,
-body.theme-dark .markdown-preview-view a.external-link:hover {
-  color: #fff !important;
-  text-shadow: 0 0 5px var(--primary-color), 0 0 10px var(--primary-color);
-  background-color: transparent
-}
-
-body.theme-light .markdown-preview-view a.internal-link:hover,
-body.theme-light .markdown-preview-view a.external-link:hover {
-  text-shadow: 0 2px 8px color-mix(in srgb, var(--primary-color), transparent 50%)
-}
-
-.markdown-preview-view a.internal-link:hover::before,
-.markdown-preview-view a.external-link:hover::before,
-.markdown-source-view.mod-cm6 .cm-link .cm-underline:hover::before,
-.markdown-source-view.mod-cm6 .cm-table-widget a:hover::before {
-  transform: translateX(-4px);
-  color: var(--primary-color);
-  font-weight: bold;
-  opacity: 1
-}
-
-.markdown-preview-view a.internal-link:hover::after,
-.markdown-preview-view a.external-link:hover::after,
-.markdown-source-view.mod-cm6 .cm-link .cm-underline:hover::after,
-.markdown-source-view.mod-cm6 .cm-table-widget a:hover::after {
-  transform: translateX(4px);
-  color: var(--primary-color);
-  font-weight: bold;
-  opacity: 1
-}
-
-body.theme-dark .markdown-preview-view a.internal-link::before,
-body.theme-dark .markdown-preview-view a.external-link::before,
-body.theme-dark .markdown-source-view.mod-cm6 .cm-link .cm-underline::before,
-body.theme-dark .markdown-source-view.mod-cm6 .cm-table-widget a::before,
-body.theme-dark .markdown-preview-view a.internal-link::after,
-body.theme-dark .markdown-preview-view a.external-link::after,
-body.theme-dark .markdown-source-view.mod-cm6 .cm-link .cm-underline::after,
-body.theme-dark .markdown-source-view.mod-cm6 .cm-table-widget a::after {
-  color: color-mix(in srgb, var(--text-color), var(--primary-color) 20%) !important;
-  opacity: 0.95
 }
 
 body.theme-dark .markdown-source-view.mod-cm6 .cm-tag,

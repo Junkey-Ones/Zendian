@@ -11,7 +11,7 @@ const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const WEATHER_URL = "https://api.open-meteo.com/v1/forecast";
 
 /** 天气图标类型 */
-type WeatherIconType = "sun" | "partly-cloudy" | "cloud" | "fog" | "drizzle" | "rain" | "snow" | "storm";
+type WeatherIconType = "moon" | "sun" | "partly-cloudy" | "cloud" | "fog" | "drizzle" | "rain" | "snow" | "storm";
 
 // WMO 天气代码映射
 const WEATHER_CODES: Record<number, { description: string; icon: WeatherIconType }> = {
@@ -45,6 +45,7 @@ const WEATHER_CODES: Record<number, { description: string; icon: WeatherIconType
 
 /** 天气图标 SVG（Lucide 风格 18x18） */
 const WEATHER_SVGS: Record<WeatherIconType, string> = {
+  moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M21 13A9 9 0 0 1 11 3a7.5 7.5 0 0 0 10 10Z"/></svg>`,
   sun: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
   "partly-cloudy": `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m17.66 17.66 1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.94 9.06A5 5 0 0 0 9.5 6.5"/><path d="M12.5 2.5a2.5 2.5 0 0 0-2 .5"/><path d="M17 15a4.5 4.5 0 1 0-3.5-7.5L7 14h10.5a3 3 0 0 1 0 6H7"/></svg>`,
   cloud: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
@@ -57,6 +58,7 @@ const WEATHER_SVGS: Record<WeatherIconType, string> = {
 
 /** 天气图标背景色 */
 const WEATHER_BG_COLORS: Record<WeatherIconType, { light: string; dark: string }> = {
+  moon: { light: "transparent", dark: "transparent" },
   sun: { light: "#fefce8", dark: "rgba(254,252,232,0.08)" },
   "partly-cloudy": { light: "#fefce8", dark: "rgba(254,252,232,0.08)" },
   cloud: { light: "#f0f9ff", dark: "rgba(240,249,255,0.08)" },
@@ -69,7 +71,8 @@ const WEATHER_BG_COLORS: Record<WeatherIconType, { light: string; dark: string }
 
 /** 天气图标前景色 */
 const WEATHER_FG_COLORS: Record<WeatherIconType, { light: string; dark: string }> = {
-  sun: { light: "#eab308", dark: "#facc15" },
+  moon: { light: "#667989", dark: "#c3d3df" },
+  sun: { light: "#98691e", dark: "#d9bf83" },
   "partly-cloudy": { light: "#eab308", dark: "#facc15" },
   cloud: { light: "#64748b", dark: "#94a3b8" },
   fog: { light: "#9ca3af", dark: "#9ca3af" },
@@ -93,6 +96,13 @@ interface CacheEntry {
 
 export class HomepageWeatherService {
   private cache: CacheEntry | null = null;
+  private request?: AbortController;
+
+  cancel(): void {
+    this.request?.abort();
+    this.request = undefined;
+  }
+
   private readonly CACHE_TTL = 30 * 60 * 1000; // 30 分钟
 
   /**
@@ -100,7 +110,10 @@ export class HomepageWeatherService {
    * @param location 城市名或 "纬度,经度"
    */
   async getWeather(location: string): Promise<HomepageWeatherData | null> {
-    const cacheKey = location.trim().toLocaleLowerCase();
+    this.cancel();
+    location = location.trim();
+    if (!location) return null;
+    const cacheKey = location.toLowerCase();
     // 检查缓存
     if (
       this.cache
@@ -110,23 +123,27 @@ export class HomepageWeatherService {
       return this.cache.data;
     }
 
+    const request = new AbortController();
+    this.request = request;
+    const timeout = window.setTimeout(() => request.abort(), 10000);
     try {
-      const coords = await this.resolveLocation(location);
+      const coords = await this.resolveLocation(location, request.signal);
       if (!coords) return null;
 
-      const url = `${WEATHER_URL}?latitude=${coords.latitude}&longitude=${coords.longitude}&current=temperature_2m,weather_code&timezone=auto`;
-      const response = await fetch(url);
+      const url = `${WEATHER_URL}?latitude=${coords.latitude}&longitude=${coords.longitude}&current=temperature_2m,weather_code,is_day&timezone=auto`;
+      const response = await fetch(url, { signal: request.signal });
 
       if (!response.ok) return null;
 
       const json = await response.json();
       const current = json.current;
 
-      if (!current) return null;
+      if (request.signal.aborted || !Number.isFinite(current?.temperature_2m)
+        || !Number.isInteger(current.weather_code)) return null;
 
       const weatherCode = current.weather_code;
       const weatherInfo = WEATHER_CODES[weatherCode] ?? { description: "未知", icon: "cloud" as WeatherIconType };
-      const iconType = weatherInfo.icon;
+      const iconType = current.is_day === 0 && weatherCode === 0 ? "moon" : weatherInfo.icon;
 
       const data: HomepageWeatherData = {
         temperature: Math.round(current.temperature_2m),
@@ -144,19 +161,22 @@ export class HomepageWeatherService {
 
       this.cache = { location: cacheKey, data, timestamp: Date.now() };
       return data;
-    } catch (e) {
-      console.error("[ZENdian] Weather fetch error:", e);
+    } catch {
       return null;
+    } finally {
+      window.clearTimeout(timeout);
+      if (this.request === request) this.request = undefined;
     }
   }
 
   /**
    * 解析位置：城市名 → 坐标
    */
-  private async resolveLocation(location: string): Promise<GeoResult | null> {
+  private async resolveLocation(location: string, signal: AbortSignal): Promise<GeoResult | null> {
     // 如果是 "纬度,经度" 格式
     const coordMatch = location.match(/^(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)$/);
     if (coordMatch) {
+      if (Math.abs(Number(coordMatch[1])) > 90 || Math.abs(Number(coordMatch[2])) > 180) return null;
       return {
         latitude: parseFloat(coordMatch[1]),
         longitude: parseFloat(coordMatch[2]),
@@ -167,7 +187,7 @@ export class HomepageWeatherService {
     // 城市名搜索
     try {
       const url = `${GEOCODING_URL}?name=${encodeURIComponent(location)}&count=1&language=zh`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal });
       if (!response.ok) return null;
 
       const json = await response.json();

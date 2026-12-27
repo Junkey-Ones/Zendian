@@ -66,3 +66,20 @@ export function applyFilterAndSort(projects: HomepageProject[], filter: ProjectF
   const sorted = sortProjects(filtered, filter.sortBy);
   return sorted;
 }
+
+/** 多词可跨字段匹配，同等相关度下优先最近更新的项目。 */
+export function findProjects(projects: HomepageProject[], query: string, category: string): HomepageProject[] {
+  const normalize = (text: string) => text.normalize("NFKC").trim().toLowerCase();
+  const term = normalize(query);
+  const words = term.split(/\s+/).filter(Boolean);
+  return projects.flatMap(project => {
+    if (category && project.type !== category) return [];
+    const name = normalize(project.name);
+    const fields = normalize([project.name, project.type, project.folderPath, project.description].join(" "));
+    if (!words.every(word => fields.includes(word))) return [];
+    const score = !term ? 0 : name === term ? 4 : name.startsWith(term) ? 3
+      : words.every(word => name.includes(word)) ? 2 : words.some(word => name.includes(word)) ? 1 : 0;
+    return [{ project, score }];
+  }).sort((a, b) => b.score - a.score || b.project.updatedAt - a.project.updatedAt ||
+    a.project.name.localeCompare(b.project.name, "zh-CN")).map(item => item.project);
+}

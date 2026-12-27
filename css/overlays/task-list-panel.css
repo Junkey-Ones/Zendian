@@ -3,7 +3,7 @@
    ============================================================ */
 
 .zd-task-list {
-  --zd-tl-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
+  --zd-tl-accent: var(--zd-shanyin-pine);
   --zd-tl-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
   --zd-tl-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
   --zd-tl-hover: var(--zd-ui-control-hover, var(--zd-bg-hover, rgba(0, 0, 0, 0.04)));
@@ -14,7 +14,7 @@
   --zd-tl-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #5f6f66)));
   --zd-tl-danger: var(--zd-error, #b91c1c);
   --zd-tl-danger-bg: color-mix(in srgb, var(--zd-tl-danger) 12%, transparent);
-  --zd-tl-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+  --zd-tl-btn-text: white;
 
   container-type: inline-size;
   box-sizing: border-box;
@@ -25,7 +25,20 @@
   border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
   background: var(--zd-tl-surface);
   color: var(--zd-tl-text);
-  box-shadow: var(--zd-ui-shadow-card, var(--zd-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.05)));
+  box-shadow: none;
+}
+
+/* 扁平化卡片：压过 unified-ui.css 的 (0,2,0) 多层阴影 */
+.theme-light section.zd-task-list,
+.theme-dark section.zd-task-list {
+  box-shadow: none;
+}
+
+/* 屏蔽 Obsidian 默认 button:not(.clickable-icon) 背景/阴影/固定高度污染 */
+.zd-task-list button {
+  box-shadow: none;
+  background-image: none;
+  text-shadow: none;
 }
 
 .zd-task-list *,
@@ -35,7 +48,7 @@
 }
 
 .theme-dark .zd-task-list {
-  --zd-tl-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+  --zd-tl-accent: var(--zd-shanyin-pine);
   --zd-tl-text-faint: var(--zd-ui-text-faint, var(--text-faint, #9aa59e));
   --zd-tl-danger: #fca5a5;
   --zd-tl-danger-bg: rgba(248, 113, 113, 0.2);
@@ -82,10 +95,12 @@
   flex-shrink: 0;
 }
 
-.zd-task-list__title {
+.zd-task-list .zd-task-list__title {
   margin: 0;
-  font-size: var(--zd-text-base, 15px);
+  font-family: var(--book, "Songti SC", "STSong", "Noto Serif SC", Georgia, serif);
+  font-size: 16px;
   font-weight: var(--zd-font-semibold, 600);
+  letter-spacing: 0.01em;
 }
 
 .zd-task-list__summary {
@@ -98,16 +113,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-.zd-task-list__create-btn,
-.zd-task-list__retry-btn {
+.zd-task-list button.zd-task-list__create-btn,
+.zd-task-list button.zd-task-list__retry-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 30px;
+  min-height: 30px;
   padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--zd-radius-md, 8px);
-  background: var(--zd-tl-accent);
+  background-color: var(--zd-shanyin-fill);
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-tl-btn-text);
   font-family: inherit;
   font-size: var(--zd-text-xs, 12px);
@@ -116,9 +134,10 @@
   white-space: nowrap;
 }
 
-.zd-task-list__create-btn:hover,
-.zd-task-list__retry-btn:hover {
+.zd-task-list button.zd-task-list__create-btn:hover,
+.zd-task-list button.zd-task-list__retry-btn:hover {
   filter: brightness(0.94);
+  box-shadow: none;
 }
 
 /* ── 工具栏（筛选 + 搜索） ── */
@@ -138,15 +157,18 @@
   min-width: 0;
 }
 
-.zd-task-list__filter-chip {
+.zd-task-list button.zd-task-list__filter-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 28px;
+  min-height: 28px;
   padding: 0 10px;
   border: 1px solid var(--zd-tl-border);
   border-radius: var(--zd-radius-full, 9999px);
-  background: var(--zd-tl-surface-alt);
+  background-color: var(--zd-tl-surface-alt);
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-tl-text-muted);
   font-family: inherit;
   font-size: var(--zd-text-xs, 11.5px);
@@ -157,15 +179,18 @@
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.zd-task-list__filter-chip:hover {
+.zd-task-list button.zd-task-list__filter-chip:hover {
   border-color: color-mix(in srgb, var(--zd-tl-accent) 34%, var(--zd-tl-border-strong));
+  background-color: color-mix(in srgb, var(--zd-tl-accent) 7%, var(--zd-tl-surface-alt));
   color: var(--zd-tl-text);
+  box-shadow: none;
 }
 
-.zd-task-list__filter-chip[data-active="true"] {
+.zd-task-list button.zd-task-list__filter-chip[data-active="true"] {
   border-color: var(--zd-tl-accent);
-  background: color-mix(in srgb, var(--zd-tl-accent) 14%, var(--zd-tl-surface));
+  background-color: color-mix(in srgb, var(--zd-tl-accent) 14%, var(--zd-tl-surface));
   color: var(--zd-tl-accent);
+  box-shadow: none;
 }
 
 .zd-task-list__filter-count {
@@ -177,8 +202,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 180px;
-  max-width: 240px;
+  flex: 0 1 190px;
+  min-width: 130px;
+  max-width: 210px;
   height: 30px;
   padding: 0 8px 0 10px;
   border: 1px solid var(--zd-tl-border-strong);
@@ -217,25 +243,29 @@
   color: var(--zd-tl-text-faint);
 }
 
-.zd-task-list__search-clear {
+.zd-task-list button.zd-task-list__search-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 20px;
   height: 20px;
+  min-height: 20px;
   padding: 0;
   border: none;
   border-radius: var(--zd-radius-full, 9999px);
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-tl-text-muted);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
 }
 
-.zd-task-list__search-clear:hover {
-  background: var(--zd-tl-hover);
+.zd-task-list button.zd-task-list__search-clear:hover {
+  background-color: var(--zd-tl-hover);
   color: var(--zd-tl-text);
+  box-shadow: none;
 }
 
 .zd-task-list :is(button, input):focus-visible {
@@ -268,29 +298,38 @@
   display: none;
 }
 
-.zd-task-list__group-header {
+.zd-task-list .zd-task-list__group-header,
+.zd-task-list button.zd-task-list__group-header {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
   width: 100%;
+  height: auto;
+  min-height: 0;
   padding: 8px 12px;
   border: none;
-  background: color-mix(in srgb, var(--zd-tl-tone) 12%, var(--zd-tl-surface));
+  border-radius: 0;
+  background-color: color-mix(in srgb, var(--zd-tl-tone) 12%, var(--zd-tl-surface));
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-tl-text);
   font-family: inherit;
   text-align: left;
 }
 
-button.zd-task-list__group-header {
+.zd-task-list button.zd-task-list__group-header {
   cursor: pointer;
 }
 
-button.zd-task-list__group-header:hover {
-  background: color-mix(in srgb, var(--zd-tl-tone) 18%, var(--zd-tl-surface));
+.zd-task-list button.zd-task-list__group-header:hover {
+  background-color: color-mix(in srgb, var(--zd-tl-tone) 18%, var(--zd-tl-surface));
+  box-shadow: none;
 }
 
-.theme-dark .zd-task-list__group-header {
-  background: color-mix(in srgb, var(--zd-tl-tone) 17%, var(--zd-tl-surface));
+.theme-dark .zd-task-list .zd-task-list__group-header,
+.theme-dark .zd-task-list button.zd-task-list__group-header {
+  background-color: color-mix(in srgb, var(--zd-tl-tone) 17%, var(--zd-tl-surface));
 }
 
 .zd-task-list__group-chevron {
@@ -348,7 +387,11 @@ button.zd-task-list__group-header:hover {
   cursor: pointer;
 }
 
-.zd-task-list__checkbox {
+.zd-task-list input[type="checkbox"].zd-task-list__checkbox {
+  --checkbox-size: 15px;
+  --checkbox-color: var(--zd-shanyin-fill);
+  --checkbox-color-hover: var(--zd-shanyin-hover);
+  box-shadow: none;
   appearance: none;
   -webkit-appearance: none;
   width: 15px;
@@ -365,26 +408,43 @@ button.zd-task-list__group-header:hover {
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.zd-task-list__checkbox:checked {
-  border-color: var(--zd-shanyin-pine, var(--zd-tl-accent));
-  background-color: var(--zd-shanyin-pine, var(--zd-tl-accent));
+.zd-task-list input[type="checkbox"].zd-task-list__checkbox:checked {
+  border-color: var(--zd-shanyin-fill);
+  background-color: var(--zd-shanyin-fill);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.3l2.3 2.3 4.7-5'/%3E%3C/svg%3E");
 }
 
-.zd-task-list__row-btn {
+/* 只保留居中的 SVG 勾，避免原生伪元素按正文字号再绘制一层。 */
+.zd-task-list input[type="checkbox"].zd-task-list__checkbox:checked::after {
+  content: none;
+  display: none;
+}
+
+.zd-task-list button.zd-task-list__row-btn {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 9px 2px;
+  height: auto;
+  min-height: 36px;
+  padding: 8px 2px;
   border: none;
-  background: transparent;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: inherit;
   font-family: inherit;
   text-align: left;
+  white-space: normal;
   cursor: pointer;
+}
+
+.zd-task-list button.zd-task-list__row-btn:hover {
+  background-color: transparent;
+  box-shadow: none;
 }
 
 .zd-task-list__row-title {
@@ -443,6 +503,13 @@ button.zd-task-list__group-header:hover {
   background: var(--zd-tl-tone);
   transform: rotate(45deg);
   flex-shrink: 0;
+}
+
+.zd-task-list__point[data-start-only="true"] {
+  border: 2px solid var(--zd-tl-tone);
+  border-radius: 50%;
+  background: transparent;
+  transform: none;
 }
 
 .zd-task-list__priority {
@@ -524,8 +591,9 @@ button.zd-task-list__group-header:hover {
     display: none;
   }
 
-  .zd-task-list__filter-chip {
+  .zd-task-list button.zd-task-list__filter-chip {
     height: 32px;
+    min-height: 32px;
   }
 
   .zd-task-list__search-wrap {
@@ -545,7 +613,7 @@ button.zd-task-list__group-header:hover {
     align-self: flex-start;
   }
 
-  .zd-task-list__row-btn {
+  .zd-task-list button.zd-task-list__row-btn {
     flex-direction: column;
     align-items: flex-start;
     gap: 5px;
@@ -568,11 +636,11 @@ button.zd-task-list__group-header:hover {
     min-height: 40px;
   }
 
-  .zd-task-list__filter-chip {
+  .zd-task-list button.zd-task-list__filter-chip {
     min-height: 34px;
   }
 
-  .zd-task-list__create-btn {
+  .zd-task-list button.zd-task-list__create-btn {
     min-height: 34px;
   }
 }

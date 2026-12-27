@@ -119,4 +119,23 @@ export class ReadingPositionService {
       onSplit: () => void open(true),
     };
   }
+
+  /** 返回属于指定项目目录内的最近真实阅读位置（只读，不产生写入） */
+  currentForProject(projectPath: string): { path: string; title: string; heading?: string } | null {
+    const p = this.last;
+    const prefix = projectPath.endsWith("/") ? projectPath : `${projectPath}/`;
+    if (!p || !p.path.startsWith(prefix)) return null;
+    const file = this.resolve(p);
+    if (!file) return null;
+    const headings = this.app.metadataCache.getFileCache(file)?.headings ?? [];
+    const matchedHeading = p.heading
+      ? headings.find((h) => h.heading === p.heading)
+      : undefined;
+    const heading = matchedHeading?.heading ?? headings.filter((h) => h.position.start.line <= p.line).pop()?.heading;
+    return {
+      path: file.path,
+      title: file.basename,
+      heading,
+    };
+  }
 }

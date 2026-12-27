@@ -1,24 +1,38 @@
 /* 山隐工作区。每个窗格独立适配，导航和页眉共用内容宽度。 */
 .zendian-homepage .zd-workspace {
-  --paper: #faf8f3;
-  --ink: #202824;
-  --muted: #58615a;
-  --jade: #286548;
-  --rule: color-mix(in srgb, var(--ink) 15%, transparent);
+  --paper: var(--zd-shanyin-page);
+  --paper-card: var(--zd-shanyin-paper);
+  --paper-soft: var(--zd-shanyin-wash);
+  --ink: var(--zd-shanyin-ink);
+  --muted: var(--zd-shanyin-muted);
+  --jade: var(--zd-shanyin-pine);
+  --jade-strong: var(--zd-shanyin-fill);
+  --jade-hover: var(--zd-shanyin-hover);
+  --jade-ink: white;
+  --rule: color-mix(in srgb, var(--ink) 14%, transparent);
   --wash: color-mix(in srgb, var(--jade) 9%, transparent);
   --book: "Songti SC", "Noto Serif CJK SC", serif;
+
+  /* 首页组件共用主题色阶 */
+  --primary: var(--jade);
+  --primary-light: color-mix(in srgb, var(--jade) 10%, transparent);
+  --surface: var(--paper-card);
+  --hp-border: var(--rule);
+  --hp-divider: color-mix(in srgb, var(--ink) 8%, transparent);
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --hp-heat-0: color-mix(in srgb, var(--ink) 7%, transparent);
+  --hp-heat-1: color-mix(in srgb, var(--jade) 24%, var(--paper));
+  --hp-heat-2: color-mix(in srgb, var(--jade) 46%, var(--paper));
+  --hp-heat-3: color-mix(in srgb, var(--jade) 72%, var(--paper));
+  --hp-heat-4: var(--jade);
+
   background: var(--paper);
   color: var(--ink);
   height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
   container: zd-pane / inline-size;
-}
-.theme-dark .zendian-homepage .zd-workspace {
-  --paper: #1c1d1c;
-  --ink: #efece3;
-  --muted: #bcbdb6;
-  --jade: #a3d3b3;
 }
 .zd-workspace .zd-work-main {
   container: zendian-home / inline-size;
@@ -28,47 +42,62 @@
   max-width: 1400px;
   margin: auto;
   box-sizing: border-box;
-  padding: 24px clamp(16px, 2.7cqi, 38px) 40px;
+  padding: 24px clamp(16px, 2.7cqi, 38px) 44px;
 }
-.zd-workspace .zd-work-main::before {
+
+/* 以页眉底部定位，留出下方一行导航的高度，标题换行时插画随之下移。 */
+.zd-workspace .zd-masthead { position: relative; }
+.zd-workspace .zd-masthead::before,
+.zc-root.zd-console-root .zd-console-hero::before {
   content: "";
   position: absolute;
   pointer-events: none;
   z-index: -1;
-  inset: 0 0 auto auto;
-  width: 76%;
-  height: 126px;
-  background: url("../overlays/shanyin.jpg") center 49% / 100% 145% no-repeat;
-  mix-blend-mode: multiply;
-  mask-image: linear-gradient(to right, transparent, black 52%), linear-gradient(transparent, black 16%, black 73%, transparent);
+  inset: auto 0 -55px auto;
+  width: min(60%, 665px);
+  height: clamp(128px, 15cqi, 180px);
+  background: color-mix(in srgb, var(--jade) 62%, var(--ink));
+  opacity: .78;
+  --ridge-fade: linear-gradient(90deg, transparent 19%, #0009 44%, black 63%, black 92%, transparent);
+  mask-image: url("../overlays/shanyin-pavilion.png"), var(--ridge-fade),
+    linear-gradient(black 63%, transparent 99%);
+  mask-mode: luminance, alpha, alpha;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
   mask-composite: intersect;
 }
-.theme-dark .zd-workspace .zd-work-main::before {
-  filter: invert(1) hue-rotate(180deg) saturate(.7);
-  mix-blend-mode: screen;
-  opacity: .65;
+.theme-dark .zd-workspace .zd-masthead::before,
+.theme-dark .zc-root.zd-console-root .zd-console-hero::before { opacity: .58; }
+@container zd-pane (max-width: 700px) {
+  .zd-workspace .zd-masthead::before {
+    bottom: -8px;
+    width: min(76%, 430px);
+    height: clamp(84px, 20cqi, 118px);
+    --ridge-fade: linear-gradient(90deg, transparent 43%, black 74%, black 92%, transparent);
+  }
 }
 .zd-workspace .zd-work-main [hidden] { display: none !important; }
-.zd-workspace .zd-page-heading,
+
+/* 常驻页眉与胶囊复合搜索栏 */
 .zd-workspace .zd-masthead .homepage-header-greeting {
-  font: 700 clamp(25px, 3cqi, 34px)/1.3 var(--book);
-  letter-spacing: .02em;
+  font: 600 clamp(23px, 2.75cqi, 32px)/1.32 var(--book);
+  min-width: 0;
+  letter-spacing: .012em;
   color: var(--ink);
   margin: 0;
   width: 100%;
 }
-.zd-workspace .zd-page-heading { padding: 22px 0 32px; }
 .zd-workspace .zd-masthead .homepage-header {
   display: grid;
   grid-template-columns: minmax(0,1fr);
-  gap: 13px;
-  margin: 0 0 10px;
+  gap: 12px;
+  margin: 0 0 12px;
 }
 .zd-workspace .zd-masthead .homepage-header-left {
   display: flex;
   align-items: center;
   flex-flow: row wrap;
-  gap: 5px 14px;
+  gap: 5px 16px;
 }
 .zd-workspace .zd-masthead :is(.homepage-header-date,.homepage-weather-card,.homepage-weather-temp,.homepage-weather-desc,.homepage-weather-location) {
   margin: 0;
@@ -83,19 +112,97 @@
   font: 400 13px/1.6 var(--font-interface);
 }
 .zd-workspace .zd-masthead :is(.homepage-weather-info,.homepage-weather-card) { display: flex; flex-direction: row; gap: 7px; align-items: center; }
-.zd-masthead :is(.homepage-weather-icon-wrap,.homepage-weather-separator,.homepage-weather-location .homepage-icon) { display: none; }
+.zd-workspace .zd-masthead .homepage-header-greeting-text {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zd-workspace .zd-masthead .homepage-weather-icon-wrap {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  background: none;
+  color: var(--weather-day, var(--muted));
+}
+.theme-dark .zd-workspace .zd-masthead .homepage-weather-icon-wrap {
+  color: var(--weather-night, var(--muted));
+}
+.zd-workspace .zd-masthead .homepage-weather-icon-wrap svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65;
+}
+.zd-workspace .zd-masthead .homepage-weather-card {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.zd-workspace .zd-masthead .homepage-weather-info {
+  white-space: nowrap;
+  gap: 5px;
+}
+.zd-workspace .zd-masthead .homepage-weather-temp {
+  color: color-mix(in srgb, var(--ink) 80%, var(--muted));
+  font-weight: 500;
+}
+.zd-workspace .zd-masthead .homepage-header-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@container zendian-home (max-width: 480px) {
+  .zd-workspace .zd-masthead .homepage-header-left { column-gap: 10px; }
+  .zd-workspace .zd-masthead .homepage-header-greeting-text { max-width: 76%; }
+}
+@container zendian-home (max-width: 330px) {
+  .zd-workspace .zd-masthead .homepage-header-left { row-gap: 3px; }
+  .zd-workspace .zd-masthead .homepage-weather-card { gap: 4px; }
+}
+.zd-workspace .zd-masthead .homepage-weather-location {
+  min-width: 0;
+  gap: 6px;
+}
+.zd-workspace .zd-masthead .homepage-weather-location::before { content: "·"; }
+.zd-masthead .homepage-weather-location-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .zd-workspace .zd-masthead .homepage-header-right {
   display: flex;
-  width: min(100%, 540px);
-  gap: 4px;
-  border-radius: 14px;
+  width: min(100%, 660px);
+  gap: 6px;
+  border-radius: 9999px;
   border: 1px solid var(--rule);
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
-  padding: 3px 7px;
+  background: color-mix(in srgb, var(--paper-card) 94%, transparent);
+  padding: 4px 6px 4px 12px;
   box-sizing: border-box;
   align-items: center;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.zd-masthead .homepage-header-right .homepage-search-box { flex: 1; min-width: 0; width: auto; }
+.zd-workspace .zd-masthead .homepage-header-right:focus-within {
+  border-color: var(--jade);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--jade) 18%, transparent);
+}
+.zd-masthead .homepage-header-right .homepage-search-box {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zd-masthead .homepage-search-box .homepage-search-icon {
+  position: static;
+  transform: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  flex: none;
+}
 .zd-masthead .homepage-search-box input.homepage-search-input {
   background: transparent;
   border: 0;
@@ -103,16 +210,75 @@
   color: var(--ink);
   width: 100%;
   height: 32px;
+  padding: 0;
+  font-size: 13.5px;
 }
+.zd-masthead .homepage-search-box input.homepage-search-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.zd-workspace .zd-search-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--rule);
+  flex: none;
+}
+.zendian-homepage .zd-workspace button.zd-quick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  margin: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.zendian-homepage .zd-workspace button.zd-quick:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.zendian-homepage .zd-workspace button.zd-quick.is-active {
+  background: var(--wash);
+  color: var(--jade);
+  font-weight: 600;
+}
+.zendian-homepage .zd-workspace button.zd-quick--search {
+  background: var(--jade-strong);
+  color: var(--jade-ink);
+  padding: 0 14px;
+}
+.zendian-homepage .zd-workspace button.zd-quick--search:hover {
+  background: var(--jade-hover);
+  color: var(--jade-ink);
+}
+.zd-workspace .zd-quick-icon {
+  display: inline-flex;
+  align-items: center;
+}
+.zd-workspace .zd-quick-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 顶部工作区四项横排 Tab 导航 */
 .zd-workspace .zd-work-nav {
   display: flex;
-  gap: clamp(4px, 1.1cqi, 18px);
+  gap: clamp(6px, 1.3cqi, 20px);
   overflow-x: auto;
   border-bottom: 1px solid var(--rule);
   margin-bottom: 20px;
   scrollbar-width: thin;
 }
-.zendian-homepage .zd-workspace :is(.zd-work-nav button,.zd-quick,.zd-project-open,.zd-tile-details,.zd-section-link,.zd-side-row,.homepage-card-icon-btn) {
+.zendian-homepage .zd-workspace :is(.zd-work-nav button,.zd-project-open,.zd-tile-details,.zd-section-link,.zd-side-row,.homepage-card-icon-btn) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -130,21 +296,115 @@
 }
 .zendian-homepage .zd-workspace .zd-work-nav button {
   flex: none;
+  border: 0;
   border-radius: 8px 8px 0 0;
   border-bottom: 2px solid transparent;
-  padding: 10px 12px;
+  padding: 10px 14px;
   color: var(--muted);
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 .zendian-homepage .zd-workspace .zd-work-nav button[aria-pressed="true"] {
   color: var(--jade);
-  border-color: var(--jade);
+  border-bottom-color: var(--jade);
   font-weight: 600;
   background: var(--wash);
 }
 .zd-workspace :is(.zd-work-nav,.zd-section-link,.zd-tile-details) svg { display: block; width: 16px; height: 16px; }
-.zendian-homepage .zd-workspace :is(.zd-work-nav button,.zd-quick,.zd-tile-details,.zd-section-link,.zd-side-row,.homepage-card-icon-btn):hover { background: var(--wash); }
+.zendian-homepage .zd-workspace :is(.zd-work-nav button,.zd-tile-details,.zd-section-link,.zd-side-row,.homepage-card-icon-btn):hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.zendian-homepage .zd-workspace .zd-work-nav button[aria-pressed="true"]:hover {
+  color: var(--jade);
+}
 .zendian-homepage .zd-workspace button:focus:not(:focus-visible) { outline: none; }
-.zendian-homepage .zd-workspace button:focus-visible { outline: 2px solid var(--jade); outline-offset: -2px; }
+.zendian-homepage .zd-workspace button:focus-visible,
+.zendian-homepage .zd-workspace input:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: -2px;
+}
+
+/* 次级视图（数据统计 / 搜索）返回栏 */
+.zd-workspace .zd-subpage-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.zendian-homepage .zd-workspace button.zd-subpage-back {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+}
+.zendian-homepage .zd-workspace button.zd-subpage-back:hover {
+  background: var(--wash);
+  color: var(--jade);
+  border-color: color-mix(in srgb, var(--jade) 42%, var(--rule));
+}
+.zd-workspace .zd-subpage-title {
+  font: 650 17px/1.35 var(--book);
+  color: var(--ink);
+}
+
+/* 通用山隐按钮（主按钮 / 次按钮） */
+.zendian-homepage .zd-workspace button.zd-btn-primary,
+.zendian-homepage .zd-workspace button.mod-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  margin: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--jade-strong);
+  color: var(--jade-ink);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  background-image: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.zendian-homepage .zd-workspace button.zd-btn-primary:hover,
+.zendian-homepage .zd-workspace button.mod-cta:hover {
+  background: var(--jade-hover);
+  color: var(--jade-ink);
+}
+.zendian-homepage .zd-workspace button.zd-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  margin: 0;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  background: var(--paper-card);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  background-image: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.zendian-homepage .zd-workspace button.zd-btn-secondary:hover {
+  background: var(--wash);
+  border-color: color-mix(in srgb, var(--jade) 42%, var(--rule));
+}
+
 .zd-workspace :is(.zd-work-section,.zd-agenda,.zd-work-stack) {
   display: grid;
   gap: 18px;
@@ -154,9 +414,15 @@
 .zd-workspace .zd-work-section:not([data-work-page="home"]) { margin-top: 16px; }
 .zd-workspace .zd-plan-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(238px, 26cqi, 330px);
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 28cqi, 360px);
   align-items: start;
-  gap: 22px;
+  gap: 20px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.zd-workspace .zd-work-stack {
+  gap: 14px;
+  width: 100%;
 }
 .zd-workspace :is(.zd-week-host,.zd-agenda,.zd-work-stack,.zd-page-body) { min-width: 0; }
 .zd-workspace .zd-projects .homepage-card-title-row { margin: 0 0 10px; }
@@ -180,44 +446,91 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
-  background: color-mix(in srgb, var(--tone) 8%, transparent);
-  border-radius: 11px;
+  border: 1px solid var(--rule);
+  background: var(--paper-card);
+  border-radius: 12px;
 }
 .zd-project-tile:nth-child(2) { --tone: var(--zd-tone-1); }
 .zd-project-tile:nth-child(3) { --tone: var(--zd-tone-2); }
-.zd-project-tile:hover { background: color-mix(in srgb, var(--tone) 15%, transparent); }
-.zendian-homepage .zd-workspace button.zd-project-open { flex: 1; min-width: 0; padding: 12px 0 12px 10px; }
-.zd-tile-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; color: var(--tone); background: color-mix(in srgb,var(--tone) 12%, transparent); }
+.zd-project-tile:hover { border-color: color-mix(in srgb, var(--tone) 60%, var(--rule)); }
+.zendian-homepage .zd-workspace button.zd-project-open {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  flex: 1;
+  min-width: 0;
+  gap: 9px;
+  padding: 13px 0 12px 13px;
+}
+.zd-tile-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--tone); background: color-mix(in srgb,var(--tone) 13%, transparent); }
 .zd-tile-icon svg { width: 18px; height: 18px; }
 .zd-tile-text { display: grid; min-width: 0; gap: 4px; }
-.zd-tile-text span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.zd-tile-text span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .zd-project-open .zd-tile-text .zd-tile-title { color: var(--ink); font-size: 14px; font-weight: 600; }
-.zd-tile-text span { font-size: 12px; color: var(--muted); }
-.zendian-homepage .zd-workspace button.zd-tile-details { padding: 12px 5px; color: var(--muted); }
+.zd-project-open .zd-tile-text .zd-tile-next {
+  color: color-mix(in srgb, var(--jade-strong) 76%, var(--muted));
+  font-size: 11px;
+  letter-spacing: .01em;
+}
+.zendian-homepage .zd-workspace button.zd-tile-details { padding: 12px 6px; color: var(--muted); }
+.zd-tile-progress {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.zd-tile-track { flex: 1; height: 4px; background: var(--rule); border-radius: 4px; }
+.zd-tile-track::before { content: ""; display: block; height: 100%; width: var(--task-ratio); background: var(--tone); border-radius: inherit; }
 .zd-workspace .zd-side-card, .zd-workspace .zd-resume-panel {
+  width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--rule);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--paper) 97%, var(--ink));
-  padding: 15px;
+  background: var(--paper-card);
+  padding: 16px;
   box-shadow: none;
 }
 .zd-workspace .zd-resume-panel { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
 .zd-workspace .zd-resume-panel__header { flex-wrap: wrap; }
 .zd-workspace .zd-resume-panel__actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .zd-workspace .zd-resume-panel button.zd-resume-panel__btn { box-shadow: none; flex: 1; height: 30px; padding: 0 6px; font-size: 12px; }
+.zd-workspace .zd-resume-panel button.zd-resume-panel__btn--primary { background: var(--jade-strong); color: var(--jade-ink); }
+.zd-workspace .zd-resume-panel button.zd-resume-panel__btn--primary:hover { background: var(--jade-hover); filter: none; }
 .zd-workspace .zd-resume-panel button.zd-resume-panel__btn--secondary { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
-.zendian-homepage .zd-workspace button.zd-section-link { justify-content: space-between; width: 100%; padding: 0 0 10px; }
-.zd-workspace .zd-focus-row { display: flex; align-items: center; gap: 9px; padding-inline-start: 9px; border-left: 3px solid var(--zd-tone-0); margin-top: 7px; }
-.zd-workspace .zd-focus-row:nth-child(3n+2) { border-color: var(--zd-tone-1); }
-.zd-workspace .zd-focus-row:nth-child(3n) { border-color: var(--zd-tone-2); }
+.zendian-homepage .zd-workspace button.zd-section-link { width: 100%; padding: 0 0 10px; }
+.zd-section-link .zd-section-icon { color: var(--jade); }
+.zd-section-link span:last-child { margin-inline-start: auto; color: var(--muted); }
+.zd-workspace .zd-focus-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .zd-focus-row input[type="checkbox"] { margin: 0; flex: none; }
-.zd-focus-row[data-done="true"] button { text-decoration: line-through; }
-.zendian-homepage .zd-workspace button.zd-side-row { min-width: 0; padding: 4px 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; font-size: 13px; }
-.zd-workspace .zd-quiet,.zd-workspace .zd-side-row time { font-size: 13px; color: var(--muted); }
+.zd-focus-row[data-done="true"] .zd-focus-title { text-decoration: line-through; color: var(--muted); }
+.zendian-homepage .zd-workspace button.zd-side-row {
+  min-width: 0;
+  width: 100%;
+  padding: 6px 0;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.zd-focus-row .zd-focus-title {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.zd-focus-date { flex: none; margin-inline-start: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.zd-focus-row.is-due .zd-focus-date { color: var(--jade); font-weight: 600; }
+.zd-workspace .zd-quiet,.zd-workspace .zd-side-row time { font-size: 12px; color: var(--muted); }
+.zd-workspace .zd-quiet { padding-block: 8px; }
 .zd-workspace .zd-week-host .zd-week-plan {
-  --zd-wp-surface: var(--paper);
-  --zd-wp-surface-alt: var(--wash);
+  --zd-wp-surface: var(--paper-card);
+  --zd-wp-surface-alt: var(--paper-soft);
+  --zd-wp-label-col: minmax(150px, 2.6fr);
+  --zd-wp-today-bg: color-mix(in srgb, var(--jade) 7%, transparent);
+  --zd-wp-text-muted: var(--muted);
   --zd-wp-text: var(--ink);
   --zd-wp-border: var(--rule);
   padding: 14px 0 0;
@@ -248,21 +561,926 @@
 .zendian-homepage .zd-workspace .zd-week-plan button.zd-week-plan__row:hover { background: var(--wash); }
 .zd-workspace .zd-week-plan button:is(.zd-week-plan__today-btn,.zd-week-plan__nav-btn,.zd-select-menu__trigger) { background: transparent; color: var(--ink); }
 .zd-workspace .zd-week-plan__header { flex-wrap: wrap; }
-.zd-workspace :is(.zd-directory-tools,.zc-timeline-filters) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.zd-workspace .zd-directory-tools input { flex: 1 1 260px; min-width: 0; }
-.zd-workspace input.zd-query { width: 100%; height: 42px; margin-bottom: 16px; }
-.zd-workspace .zc-timeline-filter.is-active { background: var(--wash); color: var(--ink); }
-.zd-workspace .zd-work-section summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 8px 0; }
+
+.zd-week-host .zd-week-plan__icon { background: none; width: 16px; }
+.zd-week-host .zd-week-plan__unscheduled {
+  padding: 0;
+  border: none;
+  color: var(--muted);
+  background: none;
+  font-size: 12px;
+}
+.zd-week-host .zd-week-plan__grid-head,
+.zd-week-host .zd-week-plan__body {
+  background: var(--paper-card);
+  border-color: var(--rule);
+}
+.zd-week-host .zd-week-plan__grid-head { border-radius: 12px 12px 0 0; }
+.zd-week-host .zd-week-plan__body { border-radius: 0 0 12px 12px; }
+.zd-week-host .zd-week-plan__axis-label {
+  gap: 16px;
+  border: none;
+  padding-inline: 16px;
+}
+.zd-week-plan__key { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.zd-week-plan__key::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.zd-week-plan__key[data-kind="due"]::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.zd-week-host .zd-week-plan__day-cell { border: none; padding: 4px 2px; gap: 1px; }
+.zd-week-host .zd-week-plan__day-date {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.zd-week-host .zd-week-plan__day-weekday { font-size: 11px; color: var(--muted); }
+.zd-week-host [data-today="true"] .zd-week-plan__day-date {
+  background: var(--jade-strong);
+  color: var(--jade-ink);
+  border-radius: 50%;
+}
+.zd-week-host [data-today="true"] .zd-week-plan__day-weekday { color: var(--jade); }
+.zendian-homepage .zd-workspace .zd-week-host button.zd-week-plan__group-header {
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--zd-wp-group-color) 6%, var(--paper-card));
+  border-top: none;
+  gap: 7px;
+}
+.zendian-homepage .zd-workspace .zd-week-host button.zd-week-plan__group-header:hover {
+  background: color-mix(in srgb, var(--zd-wp-group-color) 12%, var(--paper-card));
+}
+.zd-week-host .zd-week-plan__group-name { font-size: 13px; }
+.zd-week-host .zd-week-plan__group-count { margin: 0; font-size: 12px; }
+.zd-week-host .zd-week-plan__group-chevron { color: var(--zd-wp-group-color); }
+.zendian-homepage .zd-workspace .zd-week-host button.zd-week-plan__row {
+  border-top: none;
+  min-height: 24px;
+}
+.zd-week-host .zd-week-plan__row-head { border: none; padding: 2px 10px 2px 33px; }
+.zd-week-host .zd-week-plan__row-title { font-size: 12.5px; font-weight: 400; }
+.zd-week-host .zd-week-plan__slot { border: none; }
+.zd-week-host .zd-week-plan__slot[data-today="true"]::after { display: none; }
+.zd-week-host .zd-week-plan__bar { height: 7px; background: var(--zd-wp-group-color); }
+.zd-week-host .zd-week-plan__point { width: 10px; height: 10px; border: none; border-radius: 2px; }
+.zd-week-host .zd-week-plan__start-only { width: 19px; margin-left: 9px; }
+.zd-week-host .zd-week-plan__start-only::before { box-sizing: border-box; width: 10px; height: 10px; }
+@container (width > 480px) {
+  .zendian-homepage .zd-workspace .zd-week-host button.zd-week-plan__group-header {
+    min-height: 24px;
+    padding-block: 2px;
+  }
+  .zd-week-host .zd-week-plan__row-title { line-height: 1.35; }
+  .zd-week-host .zd-week-plan__slot:not([data-active])::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%,-50%);
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--ink) 13%, transparent);
+  }
+}
+@container (max-width: 480px) {
+  .zd-workspace .zd-week-host .zd-week-plan .zd-week-plan__grid-head {
+    background: var(--paper-card);
+    box-shadow: none;
+  }
+  .zd-workspace .zd-week-host .zd-week-plan .zd-week-plan__body { background: transparent; }
+  .zendian-homepage .zd-workspace .zd-week-host .zd-week-plan button.zd-week-plan__row {
+    min-height: 44px;
+    padding: 6px 12px;
+    gap: 4px;
+  }
+  .zd-workspace .zd-week-host .zd-week-plan .zd-week-plan__row-head { padding: 0; }
+  .zd-workspace .zd-week-host .zd-week-plan .zd-week-plan__row-range { color: var(--muted); }
+}
+
+/* 任务页共用工作台配色，保留项目和优先级的语义色。 */
+.zd-workspace .zd-task-workspace {
+  --zd-ui-surface-raised: var(--paper-card);
+  --zd-ui-control: var(--paper-card);
+  --zd-ui-control-hover: var(--wash);
+  --zd-ui-text: var(--ink);
+  --zd-ui-text-muted: var(--muted);
+  --zd-ui-text-faint: var(--muted);
+  --zd-ui-divider: var(--rule);
+  --zd-ui-divider-strong: var(--zd-border-hairline-strong);
+}
+.zd-task-workspace .zd-task-list__summary {
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  font-size: 12px;
+}
+@container (max-width: 540px) {
+  .zd-task-workspace .zd-task-list__toolbar { flex-wrap: nowrap; }
+  .zd-task-workspace .zd-task-list__filters { width: 100%; }
+  .zd-task-workspace .zd-task-list__search-wrap { flex: none; }
+}
+.zd-task-workspace .zd-task-list__body { gap: 7px; }
+.zd-task-workspace .zd-task-list .zd-task-list__group-header {
+  background: color-mix(in srgb, var(--zd-tl-tone) 7%, var(--paper-card));
+  padding: 4px 10px;
+  min-height: 26px;
+}
+.zd-task-workspace .zd-task-list__group-count { margin-inline-start: 3px; }
+.zd-task-workspace .zd-task-list__row { border-color: var(--zd-shanyin-line-soft); }
+/* 右端为优先级预留固定列，避免日期随标签数量左右跳动。 */
+.zd-task-workspace .zd-task-list__row-meta {
+  display: grid;
+  grid-template-columns: auto auto 38px;
+  gap: 0;
+  justify-items: end;
+}
+.zd-task-workspace .zd-task-list__date {
+  grid-column: 1;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.zd-task-workspace .zd-task-list__overdue {
+  grid-column: 2;
+  padding: 0 0 0 5px;
+  background: transparent;
+  font-weight: 500;
+  font-size: 12px;
+}
+.zd-task-workspace .zd-task-list__priority {
+  grid-column: 3;
+  justify-content: center;
+  min-width: 28px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+.zd-task-workspace .zd-task-list__priority[data-priority="low"] {
+  color: var(--muted);
+  border: none;
+  background: transparent;
+}
+.zd-task-workspace .zd-task-list__priority[data-priority="high"] {
+  color: color-mix(in srgb, var(--ink) 46%, #dd8b20);
+}
+.zd-task-workspace .zd-task-list__row[data-completed] .zd-task-list__date { opacity: .75; }
+@container (max-width: 540px) {
+  .zd-task-workspace .zd-task-list__row-meta {
+    display: flex;
+    align-self: stretch;
+    gap: 0;
+  }
+  .zd-task-workspace .zd-task-list__priority { margin-inline-start: auto; }
+}
+.zd-task-workspace .zd-task-list__row:focus-within { background: var(--wash); }
+.zd-task-workspace .zd-week-plan { --zd-wp-surface-alt: var(--paper-soft); }
+.zendian-homepage .zd-workspace .zd-tl-view button.zd-tl-view__group-header {
+  padding: 0;
+  background: color-mix(in srgb, var(--zd-wp-group-color) 7%, var(--paper-card));
+}
+.zd-task-workspace .zd-tl-view__group-sticky { padding: 4px 10px; min-height: 25px; }
+.zd-task-workspace .zd-tl-view .zd-week-plan__day-cell { border: none; }
+.zd-task-workspace .zd-tl-view .zd-week-plan__slot { border-color: var(--zd-shanyin-line-soft); }
+.zd-task-workspace .zd-tl-view .zd-week-plan__slot[data-today="true"]::after { display: none; }
+/* 甘特图的任务列和日期轴使用同一列宽，双周视图每日至少留 28px。 */
+.zd-task-workspace .zd-tl-view { --zd-wp-label-col: clamp(136px, 27%, 210px); }
+/* 保留圆角裁切，让固定列以横向滚动区为参照。 */
+.zd-task-workspace .zd-tl-view :is(.zd-week-plan__body, .zd-tl-view__grid-head) { overflow: clip; }
+.zd-task-workspace .zd-tl-view[data-zoom="30d"] { --zd-wp-label-col: 180px; }
+.zd-task-workspace .zd-tl-view[data-zoom="14d"] .zd-tl-view__canvas { min-width: 540px; }
+.zd-task-workspace .zd-tl-view[data-zoom="30d"] .zd-tl-view__canvas { min-width: 1050px; }
+.zd-task-workspace .zd-tl-view .zd-week-plan__day-cell { padding: 6px 1px; gap: 2px; }
+.zd-task-workspace .zd-tl-view .zd-week-plan__day-date {
+  display: grid;
+  place-items: center;
+  min-width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.zd-task-workspace .zd-tl-view [data-today="true"] .zd-week-plan__day-date {
+  color: white;
+  background: var(--zd-shanyin-fill);
+}
+.zd-task-workspace .zd-tl-view :is(.zd-week-plan__day-cell, .zd-week-plan__slot)[data-weekend]:not([data-today]) {
+  background-color: color-mix(in srgb, var(--zd-wp-text) 4%, transparent);
+}
+.zd-task-workspace .zd-tl-view .zd-week-plan__day-cell[data-highlighted] {
+  box-shadow: inset 0 -2px var(--zd-wp-accent);
+}
+.zd-task-workspace .zd-tl-view .zd-week-plan__row:is(:hover, :focus-visible) .zd-week-plan__row-head {
+  background: color-mix(in srgb, var(--zd-wp-group-color) 10%, var(--zd-wp-surface));
+}
+@container (min-width: 280px) and (max-width: 480px) {
+  .zd-task-workspace .zd-tl-view .zd-week-plan__header {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 6px;
+  }
+  .zd-task-workspace .zd-tl-view .zd-week-plan__controls { display: contents; }
+  .zd-task-workspace .zd-tl-view .zd-week-plan__title-wrap { grid-column: 1 / 3; gap: 4px; }
+  .zd-task-workspace .zd-tl-view button.zd-week-plan__today-btn { grid-area: 1 / 3; padding-inline: 8px; }
+  .zd-task-workspace .zd-tl-view .zd-tl-view__zoom { grid-area: 2 / 1; }
+  .zd-task-workspace .zd-tl-view button.zd-tl-view__zoom-btn { padding-inline: 6px; min-height: 30px; }
+  .zd-task-workspace .zd-tl-view .zd-week-plan__pager { grid-area: 2 / 2 / 3 / 4; padding-inline: 1px; }
+  .zd-task-workspace .zd-tl-view .zd-week-plan__range { padding: 0; font-size: 11px; }
+  .zd-task-workspace .zd-tl-view .zd-tl-view__group-sticky { max-width: 96cqw; }
+  .zd-task-workspace .zd-tl-view:is([data-zoom="14d"], [data-zoom="30d"]) .zd-tl-view__canvas { --zd-wp-label-col: 114px; }
+}
+.zd-task-workspace .zd-tl-view .zd-week-plan__row-title { font-size: 12px; font-weight: 400; }
+.zd-task-workspace .zd-tl-view .zd-week-plan__group-name { font-size: 12.5px; }
+.zd-task-workspace .zd-tl-view .zd-week-plan__group-chevron { color: var(--zd-wp-group-color); }
+.zd-task-workspace .zd-tl-view .zd-week-plan__bar {
+  height: 11px;
+  border-radius: 4px;
+}
+.zd-task-workspace .zd-tl-view .zd-week-plan__bar:where(:not([data-overdue], [data-completed])) {
+  background: color-mix(in srgb, var(--zd-wp-group-color) 55%, var(--zd-wp-surface));
+  box-shadow: inset 3px 0 var(--zd-wp-group-color);
+}
+.zd-task-workspace .zd-tl-view .zd-week-plan__bar[data-continues-start] {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  box-shadow: none;
+}
+.zd-task-workspace .zd-tl-view .zd-week-plan__bar[data-continues-end] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.zd-task-workspace .zd-tl-view .zd-week-plan__day-today-tag { display: none; }
+.zd-task-workspace .zd-tl-view [data-today="true"] .zd-week-plan__day-date { font-weight: 700; }
+@media (pointer: fine) {
+  @container (width > 540px) {
+    .zd-task-workspace .zd-task-list__check-wrap { height: 27px; width: 30px; }
+    .zd-task-workspace .zd-task-list button.zd-task-list__row-btn { min-height: 27px; padding-block: 3px; }
+  }
+  @container (width > 480px) {
+    .zd-task-workspace .zd-tl-view button.zd-week-plan__row { min-height: 28px; }
+    .zd-task-workspace .zd-tl-view .zd-week-plan__row-head { padding-block: 2px; }
+  }
+  @container (width > 520px) {
+    .zd-task-workspace .zd-month-cal__cell { min-height: 64px; padding-block: 3px; gap: 2px; }
+    .zd-task-workspace .zd-month-cal__bars { gap: 2px; }
+    .zd-task-workspace .zd-month-cal button:is(.zd-month-cal__bar-chip,.zd-month-cal__point-chip) {
+      min-height: 19px;
+      padding-block: 1px;
+    }
+  }
+}
+.zd-workspace .zd-task-side-col .zd-work-drawer { position: static; scroll-margin-block-start: 12px; }
+@container zendian-home (width > 920px) {
+  .zd-workspace .zd-task-side-col:has(.zd-work-drawer:not([hidden])) { position: sticky; top: 12px; }
+}
+@container zendian-home (max-width: 920px) {
+  .zd-workspace .zd-task-side-col:has(.zd-work-drawer:not([hidden])) { grid-row: 1; }
+}
+
+/* 任务中心：主视图 + 右侧详情/未排期任务位 */
+.zd-workspace .zd-task-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(290px, 27cqi, 340px);
+  gap: 16px;
+  align-items: start;
+}
+.zd-workspace .zd-task-main-col,
+.zd-workspace .zd-task-side-col {
+  min-width: 0;
+}
+.zd-workspace .zd-task-side-default {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.zd-workspace .zd-unscheduled-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper-card);
+}
+.zd-workspace .zd-unscheduled-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zd-workspace .zd-unscheduled-card__title {
+  margin: 0;
+  font: 650 15px/1.4 var(--book);
+  color: var(--ink);
+}
+.zd-workspace .zd-unscheduled-card__count {
+  padding: 1px 8px;
+  border-radius: 9999px;
+  background: var(--paper-soft);
+  border: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.zd-workspace .zd-unscheduled-card__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 540px;
+  overflow-y: auto;
+}
+.zendian-homepage .zd-workspace button.zd-unscheduled-card__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  padding: 9px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: none;
+  background-image: none;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.zendian-homepage .zd-workspace button.zd-unscheduled-card__item:hover {
+
+  background: var(--wash);
+}
+.zd-workspace .zd-unscheduled-card__name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+  white-space: normal;
+  word-break: break-word;
+}
+.zd-workspace .zd-unscheduled-card__meta {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.zd-workspace .zd-unscheduled-card__proj {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--muted);
+}
+.zd-workspace .zd-unscheduled-card__pri {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+}
+.zd-workspace .zd-unscheduled-card__pri.is-urgent {
+  background: rgba(220, 38, 38, 0.14);
+  color: color-mix(in srgb, var(--ink) 32%, #ef4444);
+}
+.zd-workspace .zd-unscheduled-card__pri.is-high {
+  background: rgba(217, 119, 6, 0.15);
+  color: color-mix(in srgb, var(--ink) 46%, #dd8b20);
+}
+.zd-workspace .zd-unscheduled-card__pri.is-low {
+  background: var(--paper-card);
+  color: var(--muted);
+}
+.zendian-homepage .zd-workspace button.zd-unscheduled-card__item + button.zd-unscheduled-card__item {
+  border-top: 1px solid var(--zd-shanyin-line-soft);
+}
+.zd-workspace .zd-unscheduled-card__empty {
+  padding: 20px 12px;
+  border: 1px dashed var(--rule);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 任务中心与项目管理工具栏 */
+.zd-workspace :is(.zd-directory-tools,.zc-timeline-filters) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.zd-workspace .zd-task-mode-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+.zd-workspace .zd-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--rule);
+  background: var(--paper-soft);
+}
+.zendian-homepage .zd-workspace .zd-segmented button.zc-timeline-filter {
+  height: 28px;
+  padding: 0 12px;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  background-image: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.zendian-homepage .zd-workspace .zd-segmented button.zc-timeline-filter:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.zendian-homepage .zd-workspace .zd-segmented button.zc-timeline-filter.is-active {
+  background: var(--paper-card);
+  color: var(--jade);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.zd-workspace .zd-directory-tools input {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--rule);
+  background: var(--paper-card);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: none;
+}
+.zd-workspace .zd-directory-tools input:focus {
+  border-color: var(--jade);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--jade) 18%, transparent);
+  outline: none;
+}
+
+.zd-workspace .zd-search-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 20px;
+  border-radius: 12px;
+  border: 1px dashed var(--rule);
+  background: color-mix(in srgb, var(--paper-card) 60%, transparent);
+  text-align: center;
+}
+.zd-workspace .zd-search-guide__title {
+  font: 600 14px/1.5 var(--book);
+  color: var(--muted);
+}
+
+/* 兼容旧版 homepage-card（本月洞察、速记与收藏）统一山隐扁平质感 */
+.zd-workspace .homepage-card {
+  background: var(--paper-card);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: none;
+  padding: 18px 20px;
+}
+.zd-workspace .homepage-card:hover {
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--jade) 28%, var(--rule));
+}
+.zd-workspace .homepage-card-title {
+  font: 650 16px/1.4 var(--book);
+  color: var(--ink);
+}
+.zd-workspace .homepage-card-title .homepage-icon {
+  color: var(--jade);
+}
+
+/* 工作台双栏共用底边。窄窗仍按自然高度堆叠。 */
+@container zendian-home (width > 860px) {
+  .zd-workspace .zd-plan-layout { align-items: stretch; }
+  .zd-workspace .zd-work-stack { grid-template-rows: auto auto 1fr; gap: 12px; }
+  .zd-workspace .zd-work-stack :is(.zd-side-card, .zd-resume-panel) { padding-block: 12px; }
+  .zd-workspace .zd-work-stack .zd-resume-panel { gap: 8px; }
+  .zendian-homepage .zd-workspace .zd-work-stack button.zd-section-link { padding-bottom: 6px; }
+  .zendian-homepage .zd-workspace .zd-work-stack button.zd-side-row { padding-block: 3px; }
+  .zd-workspace .zd-agenda { display: flex; flex-direction: column; }
+  .zd-workspace .zd-week-host { flex: 1; display: grid; grid-template-columns: minmax(0,1fr); }
+  .zd-workspace .zd-week-host .zd-week-plan { display: flex; flex-direction: column; }
+  .zd-workspace .zd-week-host .zd-week-plan__empty { flex: 1; }
+  .zd-workspace .zd-week-host .zd-week-plan__body {
+    flex: 1 0 auto;
+    max-height: max(410px, 48vh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .zd-workspace .zd-side-card:has(.zd-activity) { display: flex; flex-direction: column; }
+  .zd-workspace .zd-activity { display: grid; grid-template-columns: minmax(0,1fr); flex: 1; align-content: start; }
+  .zd-workspace .zd-activity:has(.zd-side-row:nth-child(4)) { align-content: space-evenly; }
+}
+.zd-workspace .zd-activity time { font-variant-numeric: tabular-nums; flex: none; }
+.zendian-homepage .zd-workspace .zd-activity .zd-side-row { gap: 9px; padding-block: 5px; }
+.zd-event-action { flex: none; font-size: 12px; color: var(--jade); }
+.zd-activity [data-kind="task_completed"] .zd-event-action { color: color-mix(in srgb, var(--zd-tone-0) 65%, var(--ink)); }
+.zd-event-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 创作节律：标题和指标共用一行，月份与日期共用同一列宽。 */
+.zd-workspace .zd-rhythm {
+  --rhythm-cell-size: 13px;
+  --rhythm-cell-gap: 3px;
+  --rhythm-label: 16px;
+  --rhythm-columns: repeat(var(--rhythm-weeks, 52), minmax(0, 1fr));
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  background: var(--paper-card);
+  color: var(--ink);
+}
+.zd-rhythm-head, .zd-rhythm-title, .zd-rhythm-metrics, .zd-rhythm-metrics > span,
+.zd-workspace .zd-rhythm button.zd-rhythm-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zd-rhythm-head { flex-wrap: wrap; gap: 12px 26px; margin-bottom: 16px; }
+.zd-workspace .zd-rhythm-title { margin: 0; font: 650 18px/1.4 var(--book); color: var(--ink); }
+.zd-rhythm-head svg { display: block; width: 16px; height: 16px; color: var(--jade); }
+.zd-rhythm-metrics { flex-wrap: wrap; gap: 4px 20px; font-size: 12px; color: var(--muted); }
+.zd-rhythm-metrics > span { gap: 4px; align-items: baseline; white-space: nowrap; }
+.zd-rhythm-metrics strong { font: 600 15px/1.4 var(--font-interface); font-variant-numeric: tabular-nums; color: var(--ink); }
+.zd-workspace .zd-rhythm button.zd-rhythm-link {
+  gap: 3px; margin-left: auto; padding: 3px 6px; height: auto;
+  font-size: 13px; border: none; box-shadow: none; color: var(--jade); background: transparent; cursor: pointer;
+}
+.zd-workspace .zd-rhythm button.zd-rhythm-link:hover { background: var(--wash); }
+.zd-workspace .zd-rhythm .homepage-heatmap-wrap { overflow: visible; gap: 9px; }
+.zd-workspace .zd-rhythm .homepage-heatmap-months {
+  display: grid; grid-template-columns: var(--rhythm-columns); gap: var(--rhythm-cell-gap);
+  margin: 0; padding: 0 0 0 calc(var(--rhythm-label) + 8px);
+  white-space: nowrap; font-size: 11px; color: var(--muted);
+}
+.zd-rhythm .homepage-heatmap-month-label.is-end { justify-self: end; min-width: max-content; }
+.zd-workspace .zd-rhythm .homepage-heatmap-body { gap: 8px; overflow: visible; }
+.zd-workspace .zd-rhythm :is(.homepage-heatmap-days,.homepage-heatmap-grid) {
+  display: grid; grid-template-rows: repeat(7, var(--rhythm-cell-size)); gap: var(--rhythm-cell-gap);
+}
+.zd-workspace .zd-rhythm .homepage-heatmap-days {
+  width: var(--rhythm-label); font-size: 11px; color: var(--muted); line-height: var(--rhythm-cell-size); text-align: center;
+}
+.zd-rhythm .homepage-heatmap-day-label:nth-child(even) { visibility: hidden; }
+.zd-workspace .zd-rhythm .homepage-heatmap-grid { grid-template-columns: var(--rhythm-columns); min-width: 0; }
+.zd-workspace .zd-rhythm .homepage-heatmap-cell {
+  width: auto; height: auto; border-radius: 3px; box-shadow: none; filter: none; transform: none;
+}
+.zd-rhythm .homepage-heatmap-cell.is-future { visibility: hidden; }
+.zd-rhythm .homepage-heatmap-cell.is-today { outline: 1px solid var(--jade); outline-offset: 1px; }
+.zd-rhythm .homepage-heatmap-cell.is-clickable:is(:hover,:focus-visible) { outline: 2px solid var(--jade); outline-offset: 1px; }
+.zd-workspace .zd-rhythm .homepage-heatmap-legend {
+  border: 0; padding: 3px 0 0; gap: 4px; font-size: 12px; color: var(--muted); flex-wrap: wrap;
+}
+.zd-workspace .zd-rhythm .homepage-heatmap-legend-cell { width: 11px; height: 11px; cursor: default; }
+.zd-rhythm-detail { order: -1; margin-right: auto; font-variant-numeric: tabular-nums; }
+@container zendian-home (max-width: 680px) {
+  .zd-workspace .zd-rhythm { --rhythm-cell-size: 12px; --rhythm-cell-gap: 3px; padding: 14px; }
+  .zd-workspace .zd-rhythm .homepage-heatmap-legend { font-size: 11px; }
+  .zd-rhythm-metrics { order: 1; width: 100%; column-gap: 12px; }
+}
+
+/* 数据统计：周期明细操作按钮与本月洞察卡片 */
+.zd-workspace .zendian-popout-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.zendian-homepage .zd-workspace .zendian-popout-form-actions button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  box-shadow: none;
+  background-image: none;
+  cursor: pointer;
+}
+.zendian-homepage .zd-workspace .zendian-popout-form-actions button:hover {
+  background: var(--wash);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--jade) 38%, var(--rule));
+}
+.zd-workspace .homepage-metric-value {
+  font-family: var(--book);
+}
+.zd-workspace .homepage-metric-item {
+  background: var(--paper-soft);
+  border: 1px solid var(--hp-divider);
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+/* 速记与收藏 */
+.zd-workspace .homepage-sticky-card {
+  height: auto;
+  min-height: 200px;
+}
+.zd-workspace .homepage-sticky-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+}
+.zd-workspace .homepage-sticky-empty .homepage-empty-text {
+  font: 600 14px/1.5 var(--book);
+  color: var(--ink);
+  margin: 0;
+}
+.zd-workspace .homepage-sticky-empty .homepage-empty-hint {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  margin: 0;
+}
+.zendian-homepage .zd-workspace .homepage-sticky-nav-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  background-image: none;
+}
+.zendian-homepage .zd-workspace .homepage-sticky-nav-button:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--jade) 38%, var(--rule));
+}
+.zd-workspace .homepage-recent-item:hover {
+  background: var(--wash);
+}
+
+@container zendian-home (max-width: 920px) {
+  .zd-workspace .zd-task-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @container zendian-home (max-width: 860px) {
   .zd-workspace .zd-plan-layout { grid-template-columns: minmax(0,1fr); }
   .zd-workspace .zd-work-stack { grid-template-columns: repeat(auto-fit,minmax(min(100%,215px),1fr)); }
+  .zd-workspace .zd-work-stack .zd-side-card { min-width: 0; }
+}
+@container zendian-home (444px <= width < 673px) {
+  .zd-workspace .zd-work-stack .zd-side-card:has(.zd-activity) { grid-column: 1 / -1; }
 }
 @container zendian-home (max-width: 560px) {
   .zd-workspace .zd-masthead .homepage-header-right { flex-wrap: nowrap; }
-  .zendian-homepage .zd-workspace .zd-quick { padding: 5px; flex: none; }
+  .zendian-homepage .zd-workspace .zd-quick { padding: 0 8px; }
   .zd-workspace .zd-projects .homepage-project-list { grid-template-columns: 1fr; }
   .zd-workspace .zd-work-nav { margin-bottom: 12px; }
+  .zd-workspace .zd-task-mode-actions { margin-left: 0; }
 }
 @media (hover: none) {
   .zc-root .zc-row .zc-del { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zendian-homepage .zd-workspace * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* 项目清单 */
+.zd-workspace .zd-project-finder {
+  --columns: minmax(0, 1fr) 80px 112px 72px;
+  container-type: inline-size;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper-card);
+  overflow: clip;
+}
+.zd-workspace .zd-finder-filters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+.zendian-homepage .zd-workspace .zd-finder-filters button {
+  display: inline-flex;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 6px;
+  height: 27px;
+  padding: 0 9px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.zd-workspace .zd-finder-filters button span { font-size: 11px; opacity: .8; }
+.zendian-homepage .zd-workspace .zd-finder-filters button:is(:hover,[aria-pressed="true"]) {
+  background: var(--wash);
+  color: var(--jade);
+}
+.zd-workspace .zd-finder-summary,
+.zendian-homepage .zd-workspace button.zd-finder-row {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 7px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.zd-workspace .zd-finder-summary { background: var(--paper-soft); }
+.zendian-homepage .zd-workspace button.zd-finder-row {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--zd-shanyin-line-soft);
+  box-shadow: none;
+  background: transparent;
+  cursor: pointer;
+}
+.zendian-homepage .zd-workspace button.zd-finder-row:is(:hover,:focus-visible) { background: var(--wash); }
+.zd-workspace .zd-finder-main, .zd-workspace .zd-finder-line, .zd-workspace .zd-finder-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.zd-workspace .zd-finder-main .zd-tile-icon { --tone: var(--jade); width: 27px; height: 27px; flex: none; border-radius: 7px; }
+.zd-workspace .zd-finder-info { min-width: 0; line-height: 1.5; }
+.zd-workspace .zd-finder-line { color: var(--ink); font-size: 13px; font-weight: 500; }
+.zd-workspace .zd-finder-line span, .zd-workspace .zd-finder-path {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zd-workspace .zd-finder-type, .zd-workspace .zd-finder-path { color: var(--muted); font-size: 11px; font-weight: 400; }
+.zd-workspace .zd-finder-type { flex-shrink: 0; max-width: 30%; }
+.zd-workspace .zd-finder-summary span:last-child, .zd-workspace .zd-finder-time { text-align: right; }
+.zd-workspace .zd-finder-track { width: 56px; height: 4px; border-radius: 5px; background: var(--rule); }
+.zd-workspace .zd-finder-track::before { content: ""; display: block; width: var(--done); height: 100%; background: var(--jade); border-radius: inherit; }
+.zd-workspace .zd-finder-empty { padding: 26px 16px; color: var(--muted); text-align: center; }
+@container (max-width: 590px) {
+  .zd-workspace .zd-finder-summary, .zd-workspace .zd-finder-row { --columns: minmax(0,1fr) 65px 52px; }
+  .zd-workspace :is(.zd-finder-time,.zd-finder-summary span:last-child,.zd-finder-track,.zd-finder-type) { display: none; }
+}
+@container (max-width: 390px) {
+  .zd-workspace .zd-finder-summary, .zd-workspace .zd-finder-row { --columns: minmax(0,1fr) 55px; }
+  .zd-workspace :is(.zd-finder-progress,.zd-finder-summary span:nth-child(3)) { display: none; }
+}
+.zd-workspace .zd-finder-overview { margin-inline-start: auto; }
+.zd-workspace .zd-finder-row .zd-project-status-tag { justify-self: start; }
+.zendian-homepage .zd-workspace button.zd-finder-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -2px; }
+@container zendian-home (width < 580px) {
+  .zd-workspace .zd-directory-tools input { order: 1; flex-basis: 100%; }
+}
+.zd-workspace .zd-finder-entry { position: relative; }
+.zendian-homepage .zd-workspace button.zd-finder-row { padding-inline-start: 39px; }
+.zendian-homepage .zd-workspace button.zd-finder-pin {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 6px;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--muted);
+  opacity: .55;
+  cursor: pointer;
+}
+.zd-workspace .zd-finder-pin svg { width: 14px; height: 14px; }
+.zendian-homepage .zd-workspace button.zd-finder-pin:is(:hover,:focus-visible,[aria-pressed="true"]) {
+  color: var(--jade);
+  opacity: 1;
+  background: var(--wash);
+}
+.zd-workspace .zd-finder-pin[aria-pressed="true"] svg { fill: currentColor; }
+.zd-workspace .zd-finder-filters select {
+  min-height: 27px;
+  height: 27px;
+  font-size: 12px;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+/* 月度对比与工作台创作节律 */
+.zd-workspace .zd-month-insights {
+  container-type: inline-size;
+  padding: 15px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  background: var(--paper-card);
+  min-width: 0;
+}
+.zd-month-insights-head, .zd-month-caption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.zd-month-insights-head { justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }
+.zd-month-insights svg { display: block; width: 15px; height: 15px; color: var(--jade); }
+.zd-month-insights-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); row-gap: 14px; }
+.zd-month-stat { font-variant-numeric: tabular-nums; }
+.zd-month-stat + .zd-month-stat { border-left: 1px solid var(--rule); padding-left: 18px; }
+.zd-month-stat strong { display: block; margin: 4px 0; font: 600 23px/1.3 var(--font-interface); color: var(--ink); }
+.zd-month-stat strong span { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 5px; }
+.zd-month-delta { color: var(--muted); font-size: 12px; }
+.zd-month-delta[data-growth="true"] { color: var(--jade); }
+@container (width < 580px) {
+  .zd-month-insights-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .zd-month-stat:nth-child(odd) { border-left: 0; padding-left: 0; }
+}
+.zd-workspace .zd-rhythm {
+  --hp-heat-0: color-mix(in srgb, var(--ink) 7%, var(--paper-card));
+  --hp-heat-1: color-mix(in srgb, var(--jade) 28%, var(--paper-card));
+  --hp-heat-2: color-mix(in srgb, var(--jade) 50%, var(--paper-card));
+  --hp-heat-3: color-mix(in srgb, var(--jade) 74%, var(--paper-card));
+  --hp-heat-4: var(--jade);
+}
+.zd-workspace .zd-rhythm-head { column-gap: 16px; }
+.zd-workspace .zd-rhythm-modes { margin-left: auto; }
+.zd-workspace .zd-rhythm button.zd-rhythm-link { margin-left: 0; }
+@container zendian-home (width < 900px) {
+  .zd-rhythm-metrics { order: 1; width: 100%; }
+}
+@container zendian-home (width < 470px) {
+  .zd-workspace .zd-rhythm-head { gap: 7px; }
+  .zd-workspace .zd-rhythm-modes { order: 2; margin: 0; }
+  .zd-workspace .zd-rhythm button.zd-rhythm-link { margin-left: auto; }
+  .zd-workspace .zd-rhythm-metrics { column-gap: 10px; }
+}
+
+.zd-console-primary[data-project-kind="course"] { --project-art: url("../overlays/project-art/course.jpg"); }
+.zd-console-primary[data-project-kind="research"] { --project-art: url("../overlays/project-art/research.jpg"); }
+.zd-console-primary[data-project-kind="competition"] { --project-art: url("../overlays/project-art/competition.jpg"); }
+.zd-console-primary[data-project-kind="skill"] { --project-art: url("../overlays/project-art/skill.jpg"); }
+.zd-console-primary[data-project-kind="life"] { --project-art: url("../overlays/project-art/life.jpg"); }
+.zd-console-primary[data-project-kind="generic"] { --project-art: url("../overlays/project-art/generic.jpg"); }
+
+/* 白纸黑墨，扣除纸白后由主题色着墨。 */
+.zc-root.zd-console-root .zd-console-hero[data-kind]::before {
+  width: min(48%, 480px);
+  height: auto;
+  aspect-ratio: 3 / 1;
+  bottom: -48px;
+  mask-image: linear-gradient(90deg, transparent, black 40%, black 95%, transparent), var(--project-art);
+  mask-mode: alpha, luminance;
+  mask-composite: subtract;
+  opacity: .82;
+}
+@container zd-pane (max-width: 700px) {
+  .zc-root.zd-console-root .zd-console-hero[data-kind]::before { bottom: -8px; opacity: .42; }
 }

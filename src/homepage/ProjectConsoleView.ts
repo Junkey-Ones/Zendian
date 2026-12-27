@@ -1,3 +1,5 @@
+import { recordProjectVisit } from "./utils/ProjectVisits";
+import { projectIdentityTags, supplementProjectTags } from "./services/project-tag-service";
 import { addTaskStartDate } from "./components/TaskStartDate";
 import {
   renderVersionHistoryPanel,
@@ -24,12 +26,10 @@ import { isTaskScheduleValid } from "../services/task-schedule";
 import {
   renderProjectOverviewPanel,
   type OverviewMainCard,
-  type OverviewPlanBar,
   type OverviewPlanGantt,
   type OverviewResourceItem,
   type OverviewRichRow,
   type OverviewSideCard,
-  type OverviewStatsSummary,
   type ProjectCategoryKind,
   type ProjectOverviewPanelModel,
 } from "./components/ProjectOverviewPanel";
@@ -38,12 +38,13 @@ import { renderSearchResultsPanel, type SearchHitKind as PanelSearchKind } from 
 import { searchWorkspaceContent, type SearchHit } from "./services/search-service";
 import { ExternalFolderService, type ResolvedExternalFolder } from "./services/external-folder-service";
 import { detectProjectCategoryKind } from "./services/project-overview-service";
-import { applyProjectTagChanges, previewProjectTagChanges, type ProjectTagPlan } from "./services/project-tag-service";
-import { parseGitIgnoreList, ProjectGitService } from "./services/project-git-service";
+import { parseGitIgnoreList, ProjectGitService, type ProjectGitChangedFile } from "./services/project-git-service";
 import { archiveProject, computeArchiveTargetPath, unarchiveProject } from "./services/project-archive-service";
 import { changeProjectStage } from "./services/project-stage";
 import { projectFileStem } from "../utils/project-path";
 import type { ActivityLogService } from "../services/ActivityLogService";
+import type { ReadingPositionService } from "../services/ReadingPositionService";
+import { analyzeCourseProject, cleanCourseTaskDisplayTitle } from "./services/course-project-service";
 import { TaskEditModal } from "./TaskEditModal";
 /**
  * ProjectConsoleView — 项目控制台视图（仪表盘风格）
@@ -57,7 +58,6 @@ import type {
 } from "./types";
 import { getProjectTypeColor } from "./project-categories";
 import {
-  calculateProjectProgress,
   PROJECT_STATUS_OPTIONS,
   getProjectStatusOption,
   normalizeProjectStatus,
@@ -65,7 +65,7 @@ import {
   type ProjectStatus,
 } from "./project-status";
 import { getServiceManager } from "./services";
-import type { ServiceManager, ProjectStatistics, ProjectHealth, ProjectCheckpoint } from "./services";
+import type { ServiceManager, ProjectStatistics, ProjectCheckpoint } from "./services";
 import { LineChart } from "./components/charts";
 import { mountActivityHeatmap } from "./components/ActivityHeatmap";
 import type { Task } from "../services/TaskSyncService";
@@ -935,6 +935,7 @@ function latestDeliverable<T extends { createdAt?: string }>(items: T[]): T | un
     .filter(entry => Number.isFinite(entry.time)).sort((a, b) => b.time - a.time);
   return dated[0]?.item ?? items[items.length - 1];
 }
+void latestDeliverable;
 
 export class ProjectConsoleView extends FileView {
   private data: ProjectConsoleData | null = null;
@@ -948,14 +949,15 @@ export class ProjectConsoleView extends FileView {
   private propertiesValidationError = "";
   private propertiesConflictNotice = "";
   private propertiesSaving = false;
-  private overviewAnalyticsExpanded = false;
   private selectedGitCommit: string | null = null;
+  private selectedGitFile: string | null = null;
+  private gitCommitFilesCache = new Map<string, ProjectGitChangedFile[]>();
   private projectGitService: ProjectGitService;
   private externalFolderService: ExternalFolderService;
   private gitStageTimer: number | null = null;
   private fileViewMode: "tree" | "recent" = "tree";
   private expandedDirPaths = new Map<string, Set<string>>();
-  private taskViewMode: "list" | "calendar" | "gantt" | "classic" = "list";
+  private taskViewMode: "list" | "calendar" | "gantt" = "list";
   private taskTimelineZoom: TimelineZoomScale = "14d";
   private taskTimelineOffset = 0;
   private taskListFilter: TaskListFilterKey = "all";
@@ -976,7 +978,6 @@ export class ProjectConsoleView extends FileView {
   /** The path currently registered in FileWatcher; this can lag behind projPath during an async rebase. */
   private watchedProjectPath = "";
   private projectStats: ProjectStatistics | null = null;
-  private health: ProjectHealth | null = null;
   private timelineFilter: "all" | "files" | "tasks" | "project" | "checkpoints" = "all";
   private releaseService: DeliverableReleaseService;
   private unsubSettings: (() => void) | null = null;
@@ -992,6 +993,7 @@ export class ProjectConsoleView extends FileView {
     private settingsManager: SettingsManager,
     private events: EventBus,
     private activityLog?: ActivityLogService,
+    private reading?: ReadingPositionService,
   ) {
     super(l);
     this.services = getServiceManager(this.app, taskSyncService);
@@ -1014,10 +1016,28 @@ export class ProjectConsoleView extends FileView {
   getIcon() { return "layout-dashboard"; }
   getExtension() { return "home"; }
 
+  private recordVisit(): void {
+    if (this.data && !this.accessBlockedReason) recordProjectVisit(this.app, this.data.projectId || this.projPath);
+  }
+
   async onLoadFile(file: TFile) {
     const epoch = ++this.fileEpoch;
+    const now = new Date();
+    this.tab = "overview";
+    this.taskViewMode = "list";
+    this.taskListFilter = "all";
+    this.taskTimelineOffset = 0;
+    this.calendarCursor = { year: now.getFullYear(), month: now.getMonth() };
+    this.calendarSelectedDate = formatDate(now);
+    this.activeDrawerTask = null;
+    this.taskDrawerDraft = null;
+    this.taskDrawerDirty = this.taskDrawerSaving = false;
+    this.taskDrawerError = this.taskDrawerConflict = "";
     this.stopProjectWatch();
     this.projPath = this.resolveProjectPath(file);
+    this.selectedGitCommit = null;
+    this.selectedGitFile = null;
+    this.gitCommitFilesCache.clear();
     this.accessBlockedReason = null;
     try {
       const discovery = await new ProjectRegistry(this.app).discover();
@@ -1044,6 +1064,7 @@ export class ProjectConsoleView extends FileView {
     }
     await this.loadProjectData();
     if (epoch !== this.fileEpoch) return;
+    if (this.app.workspace.getActiveFile() === file) this.recordVisit();
     await this.services.trackProjectSnapshots(this.projPath);
     if (epoch !== this.fileEpoch) return;
     this.services.timeline.clearCache(this.projPath);
@@ -1072,14 +1093,12 @@ export class ProjectConsoleView extends FileView {
     this.propertiesDraft = null;
     this.propertiesValidationError = "";
     this.propertiesConflictNotice = "";
-    this.overviewAnalyticsExpanded = false;
     this.disposeHeatmap();
     const c = this.containerEl.children[1];
     if (c) { c.empty(); c.removeClass("zc-root"); }
     this.data = null;
     this.accessBlockedReason = null;
     this.projectStats = null;
-    this.health = null;
 
     // 停止监听。目录移动期间 projPath 会先切到新路径，必须解除实际已注册的旧路径。
     this.stopProjectWatch();
@@ -1096,6 +1115,9 @@ export class ProjectConsoleView extends FileView {
     });
     if (!this.renameListenerRegistered) {
       this.renameListenerRegistered = true;
+      this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
+        if (leaf === this.leaf) this.recordVisit();
+      }));
       this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
         if (!(file instanceof TFolder) || !this.projPath) return;
         if (oldPath !== this.projPath && !this.projPath.startsWith(`${oldPath}/`)) return;
@@ -1235,7 +1257,7 @@ export class ProjectConsoleView extends FileView {
     this.data = data;
     this.timelineTasks = tasks;
     this.projectStats = projectStats;
-    this.health = health;
+    void health;
     if (nameChanged) this.refreshProjectTabTitle();
     if (!data.archived && this.settingsManager?.getSettings?.().homepage?.gitEnabled !== false) {
       void this.projectGitService?.ensureProjectRepo(projectPath, {
@@ -1265,15 +1287,6 @@ export class ProjectConsoleView extends FileView {
       path: f.path,
       mtime: f.modified,
     }));
-  }
-
-  private progress() {
-    if (!this.data) {
-      return { done: 0, total: 0, pct: 0, isPaused: false, status: normalizeProjectStatus(undefined), nodeIndex: 0 };
-    }
-    const t = this.data.tasks, total = t.length, done = t.filter((x) => x.completed).length;
-    const progress = calculateProjectProgress(this.data.status, done, total);
-    return { done, total, pct: progress.percent, isPaused: progress.isPaused, status: progress.status, nodeIndex: progress.nodeIndex };
   }
 
   // ── 渲染 ──────────────────────────────────────────
@@ -1360,6 +1373,7 @@ export class ProjectConsoleView extends FileView {
       this.settingsManager.getSettings().homepage.projectCategories,
     );
 
+    p.dataset.projectKind = kind;
     const sec = p.createEl("header", {
       cls: "zd-console-hero",
       attr: { "data-kind": kind, "data-tone": String(tone) },
@@ -1367,36 +1381,23 @@ export class ProjectConsoleView extends FileView {
 
     const topMeta = sec.createDiv({ cls: "zd-console-hero-meta" });
     const kindTag = topMeta.createSpan({
-      cls: "zd-console-kind-pill",
+      cls: "zd-console-kind-pill is-course-pill",
       text: this.getCategoryBadgeLabel(kind, d.type),
+      attr: { title: `项目目录：${this.projPath}` },
     });
-    kindTag.style.setProperty("--zd-kind-color", color);
+    // 全类型统一松绿山隐色相，与启动台及各类型页面视觉一致
+    kindTag.style.setProperty("--zd-kind-color", "var(--zd-shanyin-pine)");
+    // 直接点击状态胶囊就地切换项目状态，不再绕进「更多」或跳转「项目属性」
     this.renderProjectStatusButton(topMeta);
     if (d.archived) {
       topMeta.createSpan({ cls: "zd-console-archived-pill", text: "已归档冻结" });
     }
-    if (d.createdAt) {
-      const date = topMeta.createSpan({ cls: "zd-console-date" });
-      date.appendChild(svg("calendar"));
-      date.createSpan({ text: fmtDate(d.createdAt) });
-    }
-    const pathChip = topMeta.createSpan({
-      cls: "zd-console-path-chip",
-      text: this.projPath,
-      attr: { title: `项目物理目录：${this.projPath}` },
-    });
-    void pathChip;
 
     const titleRow = sec.createDiv({ cls: "zd-console-title-row" });
     const title = titleRow.createEl("h1", {
       cls: "zd-console-title",
       attr: { title: d.name },
     });
-    const icon = title.createSpan({
-      cls: "zd-console-title-icon zc-hero-title-icon",
-      attr: { "aria-hidden": "true" },
-    });
-    void this.renderIcon(icon, d.icon);
     const titleText = title.createSpan({ cls: "zd-console-title-text", text: d.name });
     const renameButton = titleRow.createEl("button", {
       cls: "zd-console-icon-btn",
@@ -1445,72 +1446,101 @@ export class ProjectConsoleView extends FileView {
     });
 
     const heroActions = sec.createDiv({ cls: "zd-console-actions" });
-    const details = heroActions.createEl("button", {
-      cls: `zd-console-action-btn${this.showPropertiesDrawer ? " is-active" : ""}`,
-      text: "项目属性",
-      attr: { type: "button", "aria-pressed": String(this.showPropertiesDrawer) },
+    // 全类型统一启动台同款简洁胶囊搜索栏（作用域锁定当前项目，回车即搜）
+    const searchShell = heroActions.createDiv({ cls: "zd-console-search-bar" });
+    const searchBox = searchShell.createDiv({ cls: "zd-console-search-box" });
+    const searchIcon = searchBox.createSpan({
+      cls: "zd-console-search-icon",
+      attr: { "aria-hidden": "true" },
     });
-    details.addEventListener("click", () => this.openProjectDetails());
-
-    const tagBtn = heroActions.createEl("button", {
-      cls: "zd-console-action-btn",
-      text: "标签维护",
-      attr: { type: "button" },
+    searchIcon.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m16.6 16.6 4.4 4.4"/></svg>`;
+    const searchPlaceholder =
+      kind === "course"
+        ? "搜索本课程笔记与资料…"
+        : kind === "skill"
+          ? "搜索本技能笔记与案例…"
+          : "搜索本项目笔记与资料…";
+    const searchInput = searchBox.createEl("input", {
+      cls: "zd-console-search-input",
+      attr: {
+        type: "search",
+        placeholder: searchPlaceholder,
+        "aria-label": searchPlaceholder,
+      },
     });
-    tagBtn.disabled = Boolean(this.data?.archived);
-    tagBtn.addEventListener("click", () => {
-      if (this.data?.archived) {
-        new Notice("项目已归档冻结，请先取消归档");
-        return;
+    const triggerProjectSearch = () => {
+      this.openProjectSearchModal(searchInput.value.trim());
+    };
+    searchInput.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") {
+        evt.preventDefault();
+        triggerProjectSearch();
       }
-      this.openProjectTagMaintenanceModal();
     });
 
-    const extBtn = heroActions.createEl("button", {
-      cls: "zd-console-action-btn",
-      text: "外部目录",
-      attr: { type: "button" },
-    });
-    extBtn.addEventListener("click", () => this.openExternalFoldersModal());
-
-    const searchBtn = heroActions.createEl("button", {
-      cls: "zd-console-action-btn",
-      text: "全文搜索",
-      attr: { type: "button" },
-    });
-    searchBtn.addEventListener("click", () => this.openProjectSearchModal());
-
-    if (this.data?.archived) {
-      const unarchiveBtn = heroActions.createEl("button", {
-        cls: "zd-console-action-btn",
-        text: "取消归档",
+    // 课程主入口：综合复习资料；竞赛主入口：导出提交包
+    if (kind === "course") {
+      const courseMeta = analyzeCourseProject(
+        this.projPath,
+        this.recent(Number.MAX_SAFE_INTEGER),
+        this.reading?.currentForProject(this.projPath) ?? null,
+      );
+      if (courseMeta.reviewFile) {
+        const reviewBtn = heroActions.createEl("button", {
+          cls: "zd-console-hero-cta",
+          attr: { type: "button" },
+        });
+        reviewBtn.appendChild(svg("fileText"));
+        reviewBtn.createSpan({ text: courseMeta.reviewFile.name.replace(/\.(?:md|markdown)$/i, "") });
+        reviewBtn.createSpan({ cls: "zd-console-hero-cta-arrow", text: "›", attr: { "aria-hidden": "true" } });
+        reviewBtn.addEventListener("click", () => void this.openRel(courseMeta.reviewFile!.path));
+      }
+    } else if (kind === "competition") {
+      const exportPkgBtn = heroActions.createEl("button", {
+        cls: "zd-console-hero-cta",
         attr: { type: "button" },
       });
-      unarchiveBtn.addEventListener("click", () => {
-        void (async () => {
-          const result = await unarchiveProject(this.app, this.services, this.projPath, this.projectGitService);
-          new Notice(result.message);
-          if (result.ok && result.targetPath) {
-            this.queueProjectPathChange(this.projPath, result.targetPath);
-          }
-        })();
-      });
-    } else if (computeArchiveTargetPath(this.projPath)) {
-      const archiveBtn = heroActions.createEl("button", {
-        cls: "zd-console-action-btn",
-        text: "归档",
-        attr: { type: "button" },
-      });
-      archiveBtn.addEventListener("click", () => this.openArchiveProjectModal());
+      exportPkgBtn.appendChild(svg("package"));
+      exportPkgBtn.createSpan({ text: "导出提交包" });
+      exportPkgBtn.addEventListener("click", () => this.openPackageExport());
     }
 
-    const exportBtn = heroActions.createEl("button", {
-      cls: "zd-console-action-btn is-export",
-      attr: { type: "button", "aria-label": "导出项目数据" },
+    // 「更多」仅保留主界面没有入口的低频操作（不重复放置版本历史 / 资源目录 / 状态切换 / AI 助手）
+    const moreBtn = heroActions.createEl("button", {
+      cls: "zd-console-action-btn is-quiet",
+      text: "更多 ▾",
+      attr: { type: "button", "aria-haspopup": "menu", title: "更多项目操作" },
     });
-    exportBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`;
-    exportBtn.createSpan({ text: "导出" });
-    exportBtn.addEventListener("click", () => this.showExportMenu(exportBtn));
+    moreBtn.addEventListener("click", (evt) => {
+      const menu = new Menu();
+      menu.addItem((item) =>
+        item.setTitle("项目属性").setIcon("sliders-horizontal").onClick(() => this.openProjectDetails()),
+      );
+      menu.addItem((item) =>
+        item.setTitle("导出数据").setIcon("download").onClick(() => this.showExportMenu(moreBtn)),
+      );
+      if (this.data?.archived) {
+        menu.addSeparator();
+        menu.addItem((item) =>
+          item.setTitle("取消归档").setIcon("archive-restore").onClick(() => {
+            void (async () => {
+              const result = await unarchiveProject(this.app, this.services, this.projPath, this.projectGitService);
+              new Notice(result.message);
+              if (result.ok && result.targetPath) {
+                this.queueProjectPathChange(this.projPath, result.targetPath);
+              }
+            })();
+          }),
+        );
+      } else if (computeArchiveTargetPath(this.projPath)) {
+        menu.addSeparator();
+        menu.addItem((item) =>
+          item.setTitle("归档项目").setIcon("archive").onClick(() => this.openArchiveProjectModal()),
+        );
+      }
+      menu.showAtMouseEvent(evt);
+    });
+    void color;
   }
 
   private editProjectName(titleText: HTMLElement, renameButton: HTMLButtonElement): void {
@@ -1902,14 +1932,55 @@ export class ProjectConsoleView extends FileView {
       cls: "zd-console-tabs",
       attr: { role: "tablist", "aria-label": "项目标签页" },
     });
-    const defs: Array<[typeof this.tab, string, number | undefined]> = [
-      ["overview", "概览", undefined],
-      ["tasks", "任务", pendingCount || undefined],
-      ["deliverables", "交付", deliverableCount || undefined],
-      ["timeline", "动态", undefined],
-      ["versions", "版本", undefined],
-      ["recent", "文件", fileCount || undefined],
-    ];
+    if (this.tab === "timeline") {
+      this.tab = "overview";
+    }
+    if ((kind === "course" || kind === "skill" || kind === "life" || kind === "generic") && this.tab === "deliverables") {
+      this.tab = "overview";
+    }
+    const defs: Array<[typeof this.tab, string, number | undefined]> = kind === "course"
+      ? [
+          ["overview", "概览", undefined],
+          ["recent", "资源", fileCount || undefined],
+          ["tasks", "作业", pendingCount || undefined],
+          ["versions", "版本", undefined],
+        ]
+      : kind === "research"
+        ? [
+            ["overview", "概览", undefined],
+            ["recent", "资料", fileCount || undefined],
+            ["tasks", "任务", pendingCount || undefined],
+            ["deliverables", "交付", deliverableCount || undefined],
+            ["versions", "版本", undefined],
+          ]
+        : kind === "competition"
+          ? [
+              ["overview", "概览", undefined],
+              ["recent", "资料", fileCount || undefined],
+              ["tasks", "任务", pendingCount || undefined],
+              ["deliverables", "交付", deliverableCount || undefined],
+              ["versions", "版本", undefined],
+            ]
+          : kind === "skill"
+            ? [
+                ["overview", "概览", undefined],
+                ["recent", "资料", fileCount || undefined],
+                ["tasks", "练习", pendingCount || undefined],
+                ["versions", "版本", undefined],
+              ]
+            : kind === "life"
+              ? [
+                  ["overview", "概览", undefined],
+                  ["recent", "资料", fileCount || undefined],
+                  ["tasks", "待办", pendingCount || undefined],
+                  ["versions", "版本", undefined],
+                ]
+              : [
+                  ["overview", "概览", undefined],
+                  ["recent", "资料", fileCount || undefined],
+                  ["tasks", "任务", pendingCount || undefined],
+                  ["versions", "版本", undefined],
+                ];
     for (const [key, label, badge] of defs) {
       const btn = tabBar.createEl("button", {
         cls: `zd-console-tab${this.tab === key ? " is-active" : ""}`,
@@ -1953,33 +2024,8 @@ export class ProjectConsoleView extends FileView {
     this.tabBody(body);
   }
 
-  private renderNavExtraAction(container: HTMLElement, kind: ProjectCategoryKind): void {
-    if (this.tab !== "overview") return;
-    // 竞赛项目概览：提供导出提交包主操作（稿 04）
-    if (kind === "competition") {
-      const btn = container.createEl("button", {
-        cls: "zd-console-nav-cta",
-        attr: { type: "button" },
-      });
-      btn.appendChild(svg("package"));
-      btn.createSpan({ text: "导出提交包" });
-      btn.addEventListener("click", () => this.openPackageExport());
-      return;
-    }
-    // 课程项目概览：若存在真实复习资料文件则提供直达入口（稿 03）
-    if (kind === "course") {
-      const allFiles = this.recent(Number.MAX_SAFE_INTEGER);
-      const reviewFile = allFiles.find((f) => /综合复习|复习资料|复习总结|exam.*review/i.test(f.name));
-      if (reviewFile) {
-        const btn = container.createEl("button", {
-          cls: "zd-console-nav-cta is-subtle",
-          attr: { type: "button" },
-        });
-        btn.appendChild(svg("fileText"));
-        btn.createSpan({ text: reviewFile.name.replace(/\.md$/i, "") });
-        btn.addEventListener("click", () => void this.openRel(reviewFile.path));
-      }
-    }
+  private renderNavExtraAction(_container: HTMLElement, _kind: ProjectCategoryKind): void {
+    // 各类项目主入口已统一前置到页眉搜索栏旁，不再在 Tab 栏右侧重复放置
   }
 
   private createPanelShell(
@@ -2036,6 +2082,12 @@ export class ProjectConsoleView extends FileView {
     this.render();
   }
 
+  private showAllTasks(): void {
+    this.taskListFilter = "all";
+    this.taskViewMode = "list";
+    this.switchToTab("tasks");
+  }
+
   private async toggleTaskFromOverview(task: Task): Promise<void> {
     if (this.data?.archived) {
       new Notice("项目已归档冻结，请先取消归档");
@@ -2067,6 +2119,10 @@ export class ProjectConsoleView extends FileView {
   }
 
   private openTaskDrawerFromOverview(task: Task): void {
+    if (this.data?.archived) {
+      new Notice("项目已归档，请先取消归档再编辑任务");
+      return;
+    }
     const projectPath = this.projPath;
     const projectName = this.data?.name || projectPath.split("/").pop() || "当前项目";
     const epoch = this.fileEpoch;
@@ -2148,124 +2204,33 @@ export class ProjectConsoleView extends FileView {
     tasks: readonly Task[],
     milestones: NonNullable<ProjectConsoleData["timeline"]>["milestones"],
   ): OverviewPlanGantt | undefined {
-    const parseDay = (iso?: string): number | null => {
-      if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-      const [y, m, d] = iso.split("-").map(Number);
-      const dt = new Date(y, m - 1, d, 12);
-      return Number.isNaN(dt.getTime()) ? null : dt.getTime();
-    };
-    const DAY_MS = 86_400_000;
-    const todayIso = formatDate(new Date());
-    const todayMs = parseDay(todayIso)!;
-
-    type SpanItem = {
-      id: string;
-      title: string;
-      startMs: number;
-      endMs: number;
-      point: boolean;
-      milestone: boolean;
-      completed: boolean;
-      overdue: boolean;
-      dateLabel: string;
-      onOpen: () => void;
-    };
-
-    const items: SpanItem[] = [];
-    for (const task of tasks) {
-      const s = parseDay(task.startDate);
-      const e = parseDay(task.due);
-      if (s === null && e === null) continue;
-      const startMs = s ?? e!;
-      const endMs = e ?? s!;
-      const point = s === null || e === null || s === e;
-      const overdue = Boolean(task.due && !task.completed && task.due < todayIso);
-      const dateLabel = task.startDate && task.due && task.startDate !== task.due
-        ? `${task.startDate.slice(5)} — ${task.due.slice(5)}`
-        : (task.due || task.startDate || "").slice(5);
-      items.push({
-        id: task.id || task.raw,
-        title: task.text,
-        startMs: Math.min(startMs, endMs),
-        endMs: Math.max(startMs, endMs),
-        point,
-        milestone: false,
-        completed: task.completed,
-        overdue,
-        dateLabel,
-        onOpen: () => this.openTaskDrawerFromOverview(task),
-      });
-    }
-    for (const ms of milestones) {
-      const m = parseDay(ms.date);
-      if (m === null) continue;
-      items.push({
-        id: `ms-${ms.id}`,
-        title: ms.name,
-        startMs: m,
-        endMs: m,
-        point: true,
-        milestone: true,
-        completed: ms.completed,
-        overdue: false,
-        dateLabel: ms.date.slice(5),
-        onOpen: () => this.switchToTab("tasks"),
-      });
-    }
-    if (items.length === 0) return undefined;
-
-    items.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
-    const visible = items.slice(0, 8);
-    let minMs = Math.min(...visible.map((i) => i.startMs));
-    let maxMs = Math.max(...visible.map((i) => i.endMs));
-    if (todayMs >= minMs - 14 * DAY_MS && todayMs <= maxMs + 14 * DAY_MS) {
-      minMs = Math.min(minMs, todayMs);
-      maxMs = Math.max(maxMs, todayMs);
-    }
-    minMs -= 2 * DAY_MS;
-    maxMs += 3 * DAY_MS;
-    const spanMs = Math.max(7 * DAY_MS, maxMs - minMs);
-
-    const tickCount = Math.min(6, Math.max(3, Math.round(spanMs / (14 * DAY_MS))));
-    const ticks: string[] = [];
-    const spanDays = spanMs / DAY_MS;
-    for (let i = 0; i < tickCount; i++) {
-      const dt = new Date(minMs + (spanMs * i) / (tickCount - 1));
-      ticks.push(spanDays > 65 ? `${dt.getMonth() + 1}月` : `${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getDate()).padStart(2, "0")}`);
-    }
-
-    const fmtDay = (ms: number) => {
-      const dt = new Date(ms);
-      return `${dt.getMonth() + 1}/${dt.getDate()}`;
-    };
-
-    const bars: OverviewPlanBar[] = visible.map((item, idx) => ({
-      id: item.id,
-      title: item.title,
-      startPct: ((item.startMs - minMs) / spanMs) * 100,
-      widthPct: item.point ? 0 : ((Math.max(item.endMs - item.startMs, DAY_MS) + DAY_MS) / spanMs) * 100,
-      point: item.point && !item.milestone,
-      milestone: item.milestone,
-      completed: item.completed,
-      overdue: item.overdue,
-      dateLabel: item.dateLabel,
-      tone: item.milestone ? 2 : idx % 3,
-      onOpen: item.onOpen,
-    }));
-
-    const todayPct = todayMs >= minMs && todayMs <= maxMs ? ((todayMs - minMs) / spanMs) * 100 : undefined;
-
+    if (!tasks.length && !milestones.length) return undefined;
     return {
       title,
-      rangeLabel: `${fmtDay(minMs)} — ${fmtDay(maxMs)}${items.length > visible.length ? ` · 展示前 ${visible.length}/${items.length}` : ""}`,
-      todayPct,
-      ticks,
-      actionLabel: "全部计划",
       onOpenAll: () => {
         this.taskViewMode = "gantt";
         this.switchToTab("tasks");
       },
-      bars,
+      mount: (host) => {
+        const draw = () => renderProjectTimelineView(host, {
+          timeline: projectFullProjectTimeline({
+            tasks, milestones, now: new Date(), zoom: this.taskTimelineZoom,
+            offsetPeriods: this.taskTimelineOffset, includeCompleted: true,
+            onOpenTask: task => this.openTaskDrawerFromOverview(task),
+          }),
+          singleProject: true,
+          compactHeader: true,
+          onZoom: zoom => { this.taskTimelineZoom = zoom; this.taskTimelineOffset = 0; draw(); },
+          onShift: delta => { this.taskTimelineOffset += delta; draw(); },
+          onToday: () => { this.taskTimelineOffset = 0; draw(); },
+          onOpenUnscheduled: () => {
+            this.taskListFilter = "unscheduled";
+            this.taskViewMode = "list";
+            this.switchToTab("tasks");
+          },
+        });
+        draw();
+      },
     };
   }
 
@@ -2276,11 +2241,7 @@ export class ProjectConsoleView extends FileView {
     recentFiles: ProjectRecentFile[],
     externalFolders: ResolvedExternalFolder[],
   ): ProjectOverviewPanelModel {
-    const naturalCompare = (a: string, b: string) => a.localeCompare(b, "zh-CN", { numeric: true, sensitivity: "base" });
-    const sortedByName = recentFiles.slice().sort((a, b) => naturalCompare(a.name, b.name));
     const milestones = d.timeline?.milestones ?? [];
-    const latestDeliv = latestDeliverable(d.deliverables);
-    const { done, total, pct } = this.progress();
     const tasks = this.timelineTasks;
     const todayIso = formatDate(new Date());
     const memoText = d.overview?.markdown?.trim() || "";
@@ -2341,6 +2302,32 @@ export class ProjectConsoleView extends FileView {
       return a.text.localeCompare(b.text);
     });
     const completedRecent = tasks.filter((t) => t.completed).slice(0, 3);
+    const nextTask = sortedPending[0];
+    const nextAction: ProjectOverviewPanelModel["nextAction"] = nextTask
+      ? {
+          kind: "task",
+          title: nextTask.text,
+          meta: nextTask.due
+            ? (nextTask.due < todayIso ? `逾期 · 截止 ${nextTask.due.slice(5)}` : `截止 ${nextTask.due.slice(5)}`)
+            : "未排期任务",
+          buttonLabel: "打开任务",
+          onOpen: () => this.openTaskDrawerFromOverview(nextTask),
+        }
+      : recentFiles[0]
+        ? {
+            kind: "file",
+            title: stripExt(recentFiles[0].name),
+            meta: "暂无待办 · 从最近资料继续",
+            buttonLabel: "打开资料",
+            onOpen: () => void this.openRel(recentFiles[0].path),
+          }
+        : {
+            kind: "empty",
+            title: "项目还没有下一步行动",
+            meta: "添加任务或打开项目资料，工作台会在这里接着你",
+            buttonLabel: "添加任务",
+            onOpen: () => void this.openAddTaskModal(),
+          };
 
     const stagesDone = milestones.filter((m) => m.completed).length;
     const stages = milestones.length > 0 && kind !== "life"
@@ -2352,32 +2339,71 @@ export class ProjectConsoleView extends FileView {
       : undefined;
     const stageSummary = stages ? `阶段完成 ${stagesDone}/${stages.length}（与任务完成率分开）` : undefined;
 
-    const statsSummary: OverviewStatsSummary = {
-      title: "项目统计",
-      completionPct: pct,
-      completionLabel: "任务完成率",
-      rows: [
-        { label: "阶段", value: statusLabel },
-        { label: "任务", value: `${done} / ${total}` },
-        { label: "项目文件", value: `${this.projectStats?.totalFiles ?? recentFiles.length} 个` },
-        { label: "健康度", value: this.health ? String(this.health.score) : "暂无数据", warn: Boolean(this.health && this.health.score < 50) },
-        { label: "最新交付", value: latestDeliv?.name || "暂无" },
-      ],
-    };
-
     const mainCards: OverviewMainCard[] = [];
     const sideCards: OverviewSideCard[] = [];
     let planGantt: OverviewPlanGantt | undefined;
     let resources: OverviewResourceItem[] = [];
     let resourcesTitle: string | undefined;
+    let researchStagesModel: ProjectOverviewPanelModel["stages"] | undefined;
+    let researchStageAction: ProjectOverviewPanelModel["stageAction"] | undefined;
+    let researchStageEmpty: ProjectOverviewPanelModel["stageEmpty"] | undefined;
+    let researchStageSummary: string | undefined;
+    let skillStageModel: ProjectOverviewPanelModel["stages"] | undefined;
+    let skillStageAction: ProjectOverviewPanelModel["stageAction"] | undefined;
+    let skillStageEmpty: ProjectOverviewPanelModel["stageEmpty"] | undefined;
+    let skillStageSummary: string | undefined;
 
     if (kind === "research") {
-      // 稿 02：科研 — 技术路线、研究计划（全项目任务+缩放入口）、数据与脚本（仅已配置）、最近实验记录、备忘
+      // 稿 02：科研 — 技术路线（独立阶段）、研究计划、数据与脚本、待验证问题（独立模型）、最近实验记录（真实目录）、研究备忘（轻量编辑）
+      const rawStages = d.researchStages;
+      if (rawStages && rawStages.length > 0) {
+        const doneN = rawStages.filter((s) => s.state === "done").length;
+        researchStageSummary = `${doneN}/${rawStages.length}`;
+        researchStagesModel = rawStages.map((s) => ({
+          label: s.label,
+          state: s.state,
+          hint: s.hint ?? s.shortHash,
+          title: s.commitHash
+            ? `点击在「版本」中查看提交「${s.label}」（${s.shortHash || s.commitHash.slice(0, 7)}）`
+            : `点击切换「${s.label}」状态`,
+          onClick: s.commitHash
+            ? () => {
+                this.selectedGitCommit = s.commitHash!;
+                this.selectedGitFile = null;
+                this.switchToTab("versions");
+              }
+            : this.data?.archived
+              ? undefined
+              : () => void this.cycleResearchStageState(s.id),
+        }));
+      } else if (stages && stages.length > 0) {
+        researchStageSummary = stageSummary;
+        researchStagesModel = stages;
+      } else {
+        researchStageEmpty = {
+          text: "尚未定义研究阶段",
+          buttonLabel: this.data?.archived ? undefined : "+ 定义研究阶段",
+          onAction: this.data?.archived ? undefined : () => this.openResearchStagesModal(),
+        };
+      }
+      if (!this.data?.archived) {
+        researchStageAction = {
+          label: "编辑路线",
+          onClick: () => this.openResearchStagesModal(),
+        };
+      }
+
       planGantt = this.buildOverviewPlanGantt("研究计划", tasks, milestones);
-      const expFiles = recentFiles.filter((f) => /实验|记录|核对|分析|日志|exp|log/i.test(f.path));
-      const pickedExp = (expFiles.length > 0 ? expFiles : recentFiles).slice(0, 5);
+
+      // 严格识别明确实验目录；无明确实验目录时诚实显示「最近工作文档」
+      const expDirRe = /(?:^|\/)(?:\d+_)?(?:实验记录|实验|日志|exp|logs?)(?:\/|$)/i;
+      const expFiles = recentFiles.filter((f) => expDirRe.test(relOf(f.path)));
+      const pickedExp = (expFiles.length > 0 ? expFiles : recentFiles).slice(0, 6);
+
+      // 数据与脚本：外部绑定目录优先，过滤断盘说明等纯说明文档以免冒充外部入口
+      const dataScriptRe = /(?:^|\/)(?:\d+_)?(?:数据|脚本|代码|data|scripts?|code)(?:\/|$)|\.(?:py|r|m|ipynb|csv|xlsx|nc|h5|parquet)$/i;
       const resFiles = recentFiles
-        .filter((f) => /数据|脚本|资源|资料|data|script/i.test(f.path))
+        .filter((f) => dataScriptRe.test(relOf(f.path)) && !/断盘说明|readme/i.test(f.name))
         .slice(0, 6);
       resourcesTitle = "数据与脚本";
       resources = [
@@ -2389,22 +2415,46 @@ export class ProjectConsoleView extends FileView {
           onOpen: () => void this.openRel(f.path),
         })),
       ];
+
+      // 右 1：独立「待验证问题」（不与左侧任务清单重复）
+      const questions = d.researchQuestions ?? [];
+      const qStatusLabel: Record<string, string> = {
+        open: "待验证",
+        verifying: "验证中",
+        verified: "已验证",
+        rejected: "已排除",
+      };
       sideCards.push({
-        id: "research-tasks",
-        title: "待推进事项",
-        meta: sortedPending.length ? `${sortedPending.length} 项` : undefined,
+        id: "research-questions",
+        title: "待验证问题",
+        meta: questions.length > 0 ? `${questions.filter((q) => q.status !== "verified" && q.status !== "rejected").length} 待解` : undefined,
         kind: "checklist",
-        actionLabel: "全部任务",
-        onAction: () => this.switchToTab("tasks"),
-        items: sortedPending.slice(0, 5).map(taskRow),
-        emptyText: "暂无待推进事项",
+        items: questions.map((q) => ({
+          id: q.id,
+          title: q.text,
+          checked: q.status === "verified",
+          statusLabel: qStatusLabel[q.status] || "待验证",
+          tone: q.status === "verified" ? "done" : q.status === "verifying" ? "warn" : q.status === "rejected" ? "muted" : "default",
+          onToggle: this.data?.archived
+            ? undefined
+            : () => void this.toggleResearchQuestion(q.id),
+          onOpen: () => this.openResearchQuestionModal(q),
+        })),
+        emptyText: "暂无待验证问题，记录你的研究假设或疑问",
+        primaryButton: this.data?.archived
+          ? undefined
+          : {
+              label: "+ 添加问题",
+              onClick: () => this.openResearchQuestionModal(),
+            },
       });
+
       if (pickedExp.length > 0) {
         sideCards.push({
           id: "research-exp",
           title: expFiles.length > 0 ? "最近实验记录" : "最近工作文档",
           kind: "list",
-          actionLabel: "文件",
+          actionLabel: "资料",
           onAction: () => this.switchToTab("recent"),
           items: pickedExp.map((f) => ({
             title: stripExt(f.name),
@@ -2413,71 +2463,117 @@ export class ProjectConsoleView extends FileView {
           })),
         });
       }
+
       sideCards.push({
         id: "research-memo",
         title: "研究备忘",
         kind: "notes",
-        actionLabel: "编辑",
-        onAction: () => this.openProjectDetails(),
+        actionLabel: this.data?.archived ? undefined : "编辑",
+        onAction: this.data?.archived ? undefined : () => this.openResearchMemoModal(),
         text: memoText,
-        emptyText: "点击编辑补充核心问题或核对备忘",
+        emptyText: "点击编辑补充参数口径或核对备忘",
       });
     } else if (kind === "course") {
-      // 稿 03：课程 — 章节自然数字序、定位当前章与继续阅读、作业关联原任务、无考试日期不倒数、课程资源
-      const chapterRegex = /第\s*[零一二三四五六七八九十百\d]+\s*[章节讲课]|chapter\s*\d+|ch\s*\d+/i;
-      const chapterFiles = sortedByName.filter((f) => chapterRegex.test(f.name));
-      const allChapters = chapterFiles.length > 0 ? chapterFiles : sortedByName.filter((f) => f.path.endsWith(".md"));
-      const recentChapter = recentFiles.find((f) => allChapters.some((ch) => ch.path === f.path)) ?? allChapters[0];
-      const currentIdx = recentChapter ? allChapters.findIndex((ch) => ch.path === recentChapter.path) : -1;
+      // 稿 03：课程 — 真实章节自然序、同名目录消歧、真实阅读位置继续阅读、资源分类聚合（题库不刷屏）、作业与考试
+      const readingPos = this.reading?.currentForProject(this.projPath) ?? null;
+      const course = analyzeCourseProject(
+        this.projPath,
+        recentFiles,
+        readingPos,
+      );
 
-      if (allChapters.length > 0) {
-        const navHint = currentIdx >= 0
-          ? `共 ${allChapters.length} 篇${currentIdx > 0 ? ` · 上一章可达` : ""}${currentIdx < allChapters.length - 1 ? ` · 下一章可达` : ""}`
-          : `共 ${allChapters.length} 篇`;
+      if (course.chapters.length > 0) {
+        const navActions = course.chapters.length > 1
+          ? [
+              {
+                label: "‹ 上一章",
+                disabled: !course.prevChapter,
+                title: course.prevChapter ? `打开：${course.prevChapter.title}` : "已是第一章",
+                onClick: () => {
+                  if (course.prevChapter) void this.openRel(course.prevChapter.file.path);
+                },
+              },
+              {
+                label: "下一章 ›",
+                disabled: !course.nextChapter,
+                title: course.nextChapter ? `打开：${course.nextChapter.title}` : "已是最后一章",
+                onClick: () => {
+                  if (course.nextChapter) void this.openRel(course.nextChapter.file.path);
+                },
+              },
+            ]
+          : undefined;
+
         mainCards.push({
           id: "course-chapters",
           title: "课程章节",
-          badge: navHint,
+          badge: `共 ${course.chapters.length} 篇`,
           searchable: true,
           searchPlaceholder: "搜索章节…",
-          rows: allChapters.map((f) => {
-            const isCurrent = recentChapter?.path === f.path;
+          actions: navActions,
+          rows: course.chapters.map((ch) => {
+            const metaParts: string[] = [];
+            if (ch.isDuplicate && ch.relDir) metaParts.push(ch.relDir);
+            if (ch.isCurrent && ch.readingHeading) {
+              metaParts.push(`停留于 ${ch.readingHeading}`);
+            } else if (!ch.isCurrent && !ch.isDuplicate) {
+              metaParts.push(relTime(ch.file.mtime));
+            }
             return {
-              id: f.path,
-              title: stripExt(f.name),
-              meta: isCurrent ? undefined : relTime(f.mtime),
-              active: isCurrent,
-              actionLabel: isCurrent ? "继续阅读" : undefined,
-              onOpen: () => void this.openRel(f.path),
+              id: ch.file.path,
+              title: ch.title,
+              meta: metaParts.join(" · ") || undefined,
+              active: ch.isCurrent,
+              actionLabel: ch.isCurrent ? "继续阅读" : undefined,
+              onOpen: () => void this.openRel(ch.file.path),
             };
           }),
         });
       }
 
-      const courseResFiles = sortedByName
-        .filter((f) => !allChapters.some((ch) => ch.path === f.path))
-        .slice(0, 6);
       resourcesTitle = "课程资源";
       resources = [
-        ...courseResFiles.map((f) => ({
-          title: stripExt(f.name),
-          subtitle: relOf(f.path).split("/").slice(0, -1).join("/") || relTime(f.mtime),
-          icon: pickIcon(f.path),
-          onOpen: () => void this.openRel(f.path),
+        ...course.resources.map((res): OverviewResourceItem => ({
+          title: res.title,
+          subtitle: res.subtitle,
+          icon: res.icon,
+          tone: res.tone,
+          onOpen: () => {
+            if (res.filePath) {
+              void this.openRel(res.filePath);
+            } else {
+              this.switchToTab("recent");
+            }
+          },
         })),
         ...externalResources,
       ];
+
+      const courseTaskRow = (task: Task): OverviewRichRow => {
+        const overdue = Boolean(task.due && !task.completed && task.due < todayIso);
+        const cleanTitle = cleanCourseTaskDisplayTitle(task.text, {
+          hasOverdueBadge: overdue,
+          hasNoDate: !task.due,
+        });
+        return {
+          id: task.id || task.raw,
+          title: cleanTitle,
+          checked: task.completed,
+          meta: task.due ? task.due.slice(5) : undefined,
+          statusLabel: overdue ? "逾期" : task.priority === "urgent" ? "紧急" : task.priority === "high" ? "高" : undefined,
+          tone: task.completed ? "done" : overdue ? "urgent" : task.priority === "urgent" ? "urgent" : task.priority === "high" ? "warn" : "default",
+          onToggle: () => void this.toggleTaskFromOverview(task),
+          onOpen: () => this.openTaskDrawerFromOverview(task),
+        };
+      };
 
       sideCards.push({
         id: "course-homework",
         title: "作业安排",
         kind: "checklist",
         actionLabel: "计划",
-        onAction: () => {
-          this.taskViewMode = "list";
-          this.switchToTab("tasks");
-        },
-        items: [...sortedPending.slice(0, 5), ...completedRecent.slice(0, 2)].map(taskRow),
+        onAction: () => this.showAllTasks(),
+        items: [...sortedPending.slice(0, 5), ...completedRecent.slice(0, 2)].map(courseTaskRow),
         emptyText: "暂无作业任务",
         primaryButton: this.data?.archived
           ? undefined
@@ -2489,27 +2585,40 @@ export class ProjectConsoleView extends FileView {
 
       const examDate = d.metadata?.deadline?.trim();
       let examText: string | undefined;
+      let examMeta: string | undefined;
       if (examDate && /^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
         const [y, m, day] = examDate.split("-").map(Number);
         const diffDays = Math.round((new Date(y, m - 1, day, 12).getTime() - new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate(), 12).getTime()) / 86_400_000);
+        examMeta = examDate;
         examText = diffDays > 0
-          ? `${examDate}（距今 ${diffDays} 天）`
+          ? `距今 ${diffDays} 天`
           : diffDays === 0
-            ? `${examDate}（今天）`
-            : `${examDate}（已过 ${Math.abs(diffDays)} 天）`;
+            ? "今天考试"
+            : "考试已结束";
       }
       sideCards.push({
         id: "course-exam",
         title: "期末考试",
+        meta: examMeta,
         kind: "exam",
         text: examText,
         emptyText: "尚未设置考试日期",
-        primaryButton: this.data?.archived
-          ? undefined
-          : {
-              label: examDate ? "修改日期" : "设置日期",
+        actionLabel: !this.data?.archived && examDate ? "修改日期" : undefined,
+        onAction: !this.data?.archived && examDate ? () => this.openExamDateModal() : undefined,
+        primaryButton: !this.data?.archived && !examDate
+          ? {
+              label: "设置日期",
               onClick: () => this.openExamDateModal(),
-            },
+            }
+          : undefined,
+      });
+
+      sideCards.push({
+        id: "course-rhythm",
+        title: "学习节律",
+        meta: `${new Date().getMonth() + 1}月`,
+        kind: "slot",
+        mountSlot: (slotEl) => this.renderCourseRhythmSlot(slotEl),
       });
     } else if (kind === "competition") {
       // 稿 04：竞赛 — 项目计划、交付清单（制作中/已完成/已导出分开）、竞赛阶段与备忘、外部文件夹入口
@@ -2525,7 +2634,7 @@ export class ProjectConsoleView extends FileView {
           : undefined,
         progressRatio: d.deliverables.length ? producedCount / d.deliverables.length : undefined,
         kind: "list",
-        actionLabel: "提交包",
+        actionLabel: "管理交付",
         onAction: () => this.switchToTab("deliverables"),
         items: d.deliverables.slice(0, 6).map((item) => ({
           id: item.id || item.path,
@@ -2540,7 +2649,7 @@ export class ProjectConsoleView extends FileView {
           tone: item.format === "zip" || item.status === "done" ? "done" : item.status === "in-progress" ? "warn" : "muted",
           onOpen: () => void this.openRel(item.path),
         })),
-        emptyText: "暂无交付物，点击「提交包」选择文件并预览打包",
+        emptyText: "暂无交付物，点击「管理交付」添加或打包",
       });
 
       const upcomingMs = milestones.filter((m) => !m.completed && m.date).slice(0, 4);
@@ -2553,15 +2662,15 @@ export class ProjectConsoleView extends FileView {
         id: "comp-notes",
         title: "竞赛计划与备注",
         kind: "notes",
-        actionLabel: "编辑",
-        onAction: () => this.openProjectDetails(),
+        actionLabel: this.data?.archived ? undefined : "编辑",
+        onAction: this.data?.archived ? undefined : () => this.openResearchMemoModal("竞赛备注"),
         text: planNoteLines.join("\n"),
       });
 
-      resourcesTitle = "外部文件夹与资料入口";
+      resourcesTitle = "资源与工程目录";
       resources = [
         ...externalResources,
-        ...recentFiles.slice(0, 4).map((f) => ({
+        ...recentFiles.slice(0, 6).map((f) => ({
           title: stripExt(f.name),
           subtitle: relTime(f.mtime),
           icon: pickIcon(f.path),
@@ -2569,34 +2678,70 @@ export class ProjectConsoleView extends FileView {
         })),
       ];
     } else if (kind === "skill") {
-      // 稿 05：技能 — 只保留练习旁一个继续按钮；无路径时直接展示最近练习；案例/最近文件卡片
-      const latestPractice = recentFiles[0];
-      const caseFiles = recentFiles
-        .filter((f) => /案例|case|练习|demo|作品/i.test(f.path))
-        .slice(0, 6);
-      const pickedCases = caseFiles.length > 0 ? caseFiles : recentFiles.slice(1, 7);
-
-      if (pickedCases.length > 0) {
-        mainCards.push({
-          id: "skill-cases",
-          title: caseFiles.length > 0 ? "案例与练习" : "最近练习文件",
-          layout: "cards",
-          rows: pickedCases.map((f) => ({
-            id: f.path,
-            title: stripExt(f.name),
-            meta: relOf(f.path).split("/").slice(0, -1).join("/") || relTime(f.mtime),
-            onOpen: () => void this.openRel(f.path),
-          })),
-        });
+      // 稿 05：技能 — 技能路径（复用 researchStages / milestones，空态引导）、精选案例库、继续练习、练习清单、常用笔记速览
+      const rawStages = d.researchStages;
+      if (rawStages && rawStages.length > 0) {
+        const doneN = rawStages.filter((s) => s.state === "done").length;
+        skillStageSummary = `${doneN}/${rawStages.length}`;
+        skillStageModel = rawStages.map((s) => ({
+          label: s.label,
+          state: s.state,
+          hint: s.hint ?? s.shortHash,
+          onClick: this.data?.archived
+            ? undefined
+            : () => void this.cycleResearchStageState(s.id),
+        }));
+      } else if (stages && stages.length > 0) {
+        skillStageSummary = stageSummary;
+        skillStageModel = stages;
+      } else {
+        skillStageEmpty = {
+          text: "尚未定义学习路径，可按阶段规划练习重点",
+          buttonLabel: this.data?.archived ? undefined : "+ 定义路径",
+          onAction: this.data?.archived ? undefined : () => this.openResearchStagesModal(),
+        };
+      }
+      if (!this.data?.archived) {
+        skillStageAction = {
+          label: "编辑路径",
+          onClick: () => this.openResearchStagesModal(),
+        };
       }
 
-      if (latestPractice) {
+      const readingPos = this.reading?.currentForProject(this.projPath) ?? null;
+      const latestPractice = readingPos
+        ? recentFiles.find((f) => f.path === readingPos.path) ?? recentFiles[0]
+        : recentFiles[0];
+      const remainingFiles = recentFiles.filter((f) =>
+        f.path !== latestPractice?.path && (nextTask || f.path !== recentFiles[0]?.path),
+      );
+      const caseFiles = remainingFiles
+        .filter((f) => /案例|case|练习|demo|作品/i.test(f.path))
+        .slice(0, 6);
+      const pickedCases = caseFiles.length > 0 ? caseFiles : remainingFiles.slice(0, 6);
+
+      if (pickedCases.length) mainCards.push({
+        id: "skill-cases",
+        title: caseFiles.length > 0 ? "精选案例库" : "最近练习文件",
+        layout: "cards",
+        emptyText: "暂无案例或练习文件，放入项目目录或绑定外部目录后自动展示",
+        rows: pickedCases.map((f) => ({
+          id: f.path,
+          title: stripExt(f.name),
+          meta: relOf(f.path).split("/").slice(0, -1).join("/") || relTime(f.mtime),
+          onOpen: () => void this.openRel(f.path),
+        })),
+      });
+
+      if (latestPractice && (nextTask || latestPractice.path !== recentFiles[0]?.path)) {
         sideCards.push({
           id: "skill-continue",
           title: "继续练习",
           kind: "continue",
           text: stripExt(latestPractice.name),
-          emptyText: `上次打开：${relTime(latestPractice.mtime)}`,
+          emptyText: readingPos?.heading
+            ? `停留于 ${readingPos.heading}`
+            : `上次更新：${relTime(latestPractice.mtime)}`,
           primaryButton: {
             label: "继续练习",
             onClick: () => void this.openRel(latestPractice.path),
@@ -2608,24 +2753,37 @@ export class ProjectConsoleView extends FileView {
         id: "skill-tasks",
         title: "练习清单",
         kind: "checklist",
-        actionLabel: "全部任务",
-        onAction: () => this.switchToTab("tasks"),
+        actionLabel: "全部练习",
+        onAction: () => this.showAllTasks(),
         items: sortedPending.slice(0, 5).map(taskRow),
         emptyText: "暂无待练任务",
+        primaryButton: this.data?.archived
+          ? undefined
+          : {
+              label: "+ 添加练习",
+              onClick: () => void this.openAddTaskModal(),
+            },
       });
 
-      resourcesTitle = "常用资料与外部目录";
-      resources = [
-        ...externalResources,
-        ...recentFiles.slice(0, 4).map((f) => ({
+      const notes = remainingFiles.filter((f) => !pickedCases.includes(f));
+      if (notes.length) sideCards.push({
+        id: "skill-notes",
+        title: "常用笔记速览",
+        kind: "list",
+        actionLabel: "全部资料",
+        onAction: () => this.switchToTab("recent"),
+        emptyText: "暂无笔记文件",
+        items: notes.slice(0, 5).map((f) => ({
           title: stripExt(f.name),
-          subtitle: relTime(f.mtime),
-          icon: pickIcon(f.path),
+          meta: relTime(f.mtime),
           onOpen: () => void this.openRel(f.path),
         })),
-      ];
+      });
+
+      resourcesTitle = "资源与工具目录";
+      resources = externalResources;
     } else if (kind === "life") {
-      // 稿 06：生活 — 普通生活项目默认任务与资料，无日期不强制填写行程
+      // 稿 06：生活 — 轻量待办、按需时间线、关联笔记与生活备忘
       const datedTasks = tasks.filter((t) => Boolean(t.due || t.startDate));
       const datedRows: OverviewRichRow[] = [];
       for (const task of datedTasks.slice(0, 10)) {
@@ -2639,14 +2797,13 @@ export class ProjectConsoleView extends FileView {
           onOpen: () => this.openTaskDrawerFromOverview(task),
         });
       }
-      if (datedRows.length > 0) {
-        mainCards.push({
-          id: "life-itinerary",
-          title: "日程与安排",
-          layout: "timeline",
-          rows: datedRows,
-        });
-      }
+      if (datedRows.length) mainCards.push({
+        id: "life-itinerary",
+        title: "日程与安排",
+        layout: "timeline",
+        emptyText: "暂无排期日程，为待办设置日期后自动生成时间线",
+        rows: datedRows,
+      });
 
       resourcesTitle = "关联笔记与资料";
       resources = [
@@ -2663,8 +2820,8 @@ export class ProjectConsoleView extends FileView {
         id: "life-checklist",
         title: "待办清单",
         kind: "checklist",
-        actionLabel: "全部任务",
-        onAction: () => this.switchToTab("tasks"),
+        actionLabel: "全部待办",
+        onAction: () => this.showAllTasks(),
         items: [...sortedPending.slice(0, 6), ...completedRecent.slice(0, 2)].map(taskRow),
         emptyText: "暂无待办事项",
         primaryButton: this.data?.archived
@@ -2674,20 +2831,19 @@ export class ProjectConsoleView extends FileView {
               onClick: () => void this.openAddTaskModal(),
             },
       });
-      if (memoText) {
-        sideCards.push({
-          id: "life-memo",
-          title: "项目备忘",
-          kind: "notes",
-          actionLabel: "编辑",
-          onAction: () => this.openProjectDetails(),
-          text: memoText,
-        });
-      }
+      sideCards.push({
+        id: "life-memo",
+        title: "生活备忘",
+        kind: "notes",
+        actionLabel: this.data?.archived ? undefined : "编辑",
+        onAction: this.data?.archived ? undefined : () => this.openResearchMemoModal("生活备忘"),
+        text: memoText,
+        emptyText: "点击编辑记录地点、预算或注意事项",
+      });
     } else {
       // 通用项目
       const latest = recentFiles[0];
-      if (latest) {
+      if (latest && nextTask) {
         sideCards.push({
           id: "gen-continue",
           title: "最近打开",
@@ -2705,7 +2861,7 @@ export class ProjectConsoleView extends FileView {
         title: "待办事项",
         kind: "checklist",
         actionLabel: "全部任务",
-        onAction: () => this.switchToTab("tasks"),
+        onAction: () => this.showAllTasks(),
         items: sortedPending.slice(0, 6).map(taskRow),
         emptyText: "暂无待办事项",
       });
@@ -2737,66 +2893,448 @@ export class ProjectConsoleView extends FileView {
       statusLabel,
       tone: this.findCategoryToneIndex(d.type),
       hideHero: true,
-      stages,
-      stageSummary,
+      nextAction: d.archived && nextAction.kind !== "file" ? undefined : nextAction,
+      stages: kind === "course"
+        ? undefined
+        : kind === "research"
+          ? researchStagesModel
+          : kind === "skill"
+            ? skillStageModel
+            : stages,
+      stageSummary: kind === "course"
+        ? undefined
+        : kind === "research"
+          ? researchStageSummary
+          : kind === "skill"
+            ? skillStageSummary
+            : stageSummary,
+      stageAction: kind === "research"
+        ? researchStageAction
+        : kind === "skill"
+          ? skillStageAction
+          : undefined,
+      stageEmpty: kind === "research"
+        ? researchStageEmpty
+        : kind === "skill"
+          ? skillStageEmpty
+          : undefined,
       stageLayout: kind === "skill" ? "cards" : "track",
       planGantt,
       mainCards: mainCards.length > 0 ? mainCards : undefined,
       sideCards: sideCards.length > 0 ? sideCards : undefined,
-      statsSummary,
+      statsSummary: undefined,
       resources: resources.length > 0 ? resources : undefined,
       resourcesTitle,
+      bindResource: d.archived ? undefined : () => this.openExternalFoldersModal(),
       resourceAction: {
-        label: "管理外部目录",
-        onClick: () => this.openExternalFoldersModal(),
+        label: "资源目录",
+        onClick: () => this.switchToTab("recent"),
       },
-      bottomSlot: (slotEl) => this.renderOverviewAnalyticsToggle(slotEl),
+      bottomSlot: undefined,
     };
   }
 
-  private renderOverviewAnalyticsToggle(container: HTMLElement): void {
-    const wrap = container.createDiv({ cls: "zd-console-analytics-fold" });
-    const header = wrap.createDiv({ cls: "zd-console-analytics-bar" });
-    const toggleBtn = header.createEl("button", {
-      cls: "zd-console-analytics-toggle",
-      attr: {
-        type: "button",
-        "aria-expanded": String(this.overviewAnalyticsExpanded),
-      },
-    });
-    toggleBtn.createSpan({
-      text: this.overviewAnalyticsExpanded ? "收起活动统计与热力图" : "展开活动统计与热力图（近一年活跃度 / 30天趋势）",
-    });
-
-    const panel = wrap.createDiv({ cls: "zd-console-analytics-panel" });
-    const sync = () => {
-      toggleBtn.setAttribute("aria-expanded", String(this.overviewAnalyticsExpanded));
-      const label = toggleBtn.querySelector("span");
-      if (label) {
-        label.textContent = this.overviewAnalyticsExpanded
-          ? "收起活动统计与热力图"
-          : "展开活动统计与热力图（近一年活跃度 / 30天趋势）";
-      }
-      if (this.overviewAnalyticsExpanded) {
-        panel.empty();
-        panel.removeClass("is-collapsed");
-        void this.analytics(panel);
-      } else {
-        this.disposeHeatmap();
-        panel.empty();
-        panel.addClass("is-collapsed");
-      }
+  /** 科研项目：点击技术路线节点循环切换 todo → current → done */
+  private async cycleResearchStageState(stageId: string): Promise<void> {
+    if (this.data?.archived) return;
+    const projectPath = this.projPath;
+    const epoch = this.fileEpoch;
+    const nextState: Record<"todo" | "current" | "done", "todo" | "current" | "done"> = {
+      todo: "current",
+      current: "done",
+      done: "todo",
     };
-
-    toggleBtn.addEventListener("click", () => {
-      this.overviewAnalyticsExpanded = !this.overviewAnalyticsExpanded;
-      sync();
+    const saved = await this.services.projectData.mutateProjectConsoleData(projectPath, (latest) => {
+      const stages = latest.researchStages ?? [];
+      const target = stages.find((s) => s.id === stageId);
+      if (!target) return;
+      target.state = nextState[target.state] ?? "current";
+      latest.updatedAt = new Date().toISOString();
     });
-    sync();
+    if (!saved) {
+      new Notice("更新研究阶段失败，请刷新重试");
+      return;
+    }
+    this.services.clearProjectCache(projectPath);
+    await this.loadProjectData();
+    if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
+  }
+
+  /** 科研项目：从本地 Git 提交勾选研究阶段（亦保留手动添加未来阶段） */
+  private openResearchStagesModal(): void {
+    const projectPath = this.projPath;
+    const epoch = this.fileEpoch;
+    const existing = (this.data?.researchStages ?? []).map((s) => ({ ...s }));
+    const selectedCommitHashes = new Set(
+      existing.map((s) => s.commitHash).filter((h): h is string => Boolean(h)),
+    );
+    const manualStages = existing.filter((s) => !s.commitHash);
+
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    modal.titleEl.setText("选择研究阶段（关联 Git 提交）");
+    const content = modal.contentEl;
+    const gitHost = content.createDiv();
+    gitHost.createEl("p", { cls: "setting-item-description", text: "正在读取本地 Git 提交记录…" });
+
+    let loadedCommits: Array<{ hash: string; shortHash: string; timestamp: number; message: string }> = [];
+    void this.projectGitService.getProjectState(projectPath, { archived: this.data?.archived, limit: 50 }).then((state) => {
+      if (!modal.contentEl.isConnected) return;
+      gitHost.empty();
+      if (!state.available || !state.initialized || state.commits.length === 0) {
+        gitHost.createEl("p", {
+          cls: "setting-item-description",
+          text: state.available
+            ? "当前项目暂无 Git 提交记录。你可以先在「版本」中创建检查点，或在下方手动添加阶段。"
+            : state.reason || "当前平台不支持读取本地 Git。",
+        });
+        return;
+      }
+      loadedCommits = state.commits;
+      gitHost.createEl("div", {
+        cls: "setting-item-name",
+        text: "从 Git 检查点勾选（按时间从早到晚排入技术路线）：",
+      });
+      for (const commit of state.commits) {
+        const dt = new Date(commit.timestamp);
+        const dateLabel = `${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getDate()).padStart(2, "0")}`;
+        new Setting(gitHost)
+          .setName(commit.message)
+          .setDesc(`${commit.shortHash} · ${dateLabel}`)
+          .addToggle((t) =>
+            t.setValue(selectedCommitHashes.has(commit.hash)).onChange((on) => {
+              if (on) selectedCommitHashes.add(commit.hash);
+              else selectedCommitHashes.delete(commit.hash);
+            }),
+          );
+      }
+    });
+
+    const manualHead = content.createDiv();
+    manualHead.createEl("div", { cls: "setting-item-name", text: "未提交 / 自定义阶段（可选）：" });
+    const listHost = content.createDiv();
+    const renderManual = () => {
+      listHost.empty();
+      manualStages.forEach((stage, idx) => {
+        new Setting(listHost)
+          .setName(`${idx + 1}.`)
+          .addText((t) =>
+            t
+              .setPlaceholder("例如：论文撰写")
+              .setValue(stage.label)
+              .onChange((v) => { stage.label = v; }),
+          )
+          .addDropdown((d) =>
+            d
+              .addOption("todo", "待开始")
+              .addOption("current", "进行中")
+              .addOption("done", "已完成")
+              .setValue(stage.state)
+              .onChange((v) => { stage.state = v as "todo" | "current" | "done"; }),
+          )
+          .addExtraButton((b) =>
+            b.setIcon("trash").setTooltip("删除此阶段").onClick(() => {
+              manualStages.splice(idx, 1);
+              renderManual();
+            }),
+          );
+      });
+    };
+    renderManual();
+
+    const addBar = new Setting(content);
+    addBar.addButton((b) =>
+      b.setButtonText("+ 手动添加阶段").onClick(() => {
+        manualStages.push({ id: `stage-${Date.now()}-${manualStages.length}`, label: "", state: "todo" });
+        renderManual();
+      }),
+    );
+
+    const actions = new Setting(content);
+    actions.addButton((b) => b.setButtonText("取消").onClick(() => modal.close()));
+    actions.addButton((b) =>
+      b.setButtonText("保存路线").setCta().onClick(() => {
+        void (async () => {
+          // 保留原有已勾选但未出现在当前拉取列表中的 Git 阶段，避免加载未完成或提交超过 50 条时误删
+          const existingGitByHash = new Map(
+            existing
+              .filter((s): s is typeof s & { commitHash: string } => Boolean(s.commitHash))
+              .map((s) => [s.commitHash, s]),
+          );
+          const loadedHashes = new Set(loadedCommits.map((c) => c.hash));
+          const preservedGitStages = existing.filter(
+            (s) => s.commitHash && selectedCommitHashes.has(s.commitHash) && !loadedHashes.has(s.commitHash),
+          );
+          const gitStages = loadedCommits
+            .filter((c) => selectedCommitHashes.has(c.hash))
+            .slice()
+            .sort((a, b) => a.timestamp - b.timestamp)
+            .map((c) => {
+              const prev = existingGitByHash.get(c.hash);
+              const dt = new Date(c.timestamp);
+              const dateLabel = `${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getDate()).padStart(2, "0")}`;
+              return {
+                id: prev?.id || `git-${c.shortHash}`,
+                label: c.message,
+                state: prev?.state ?? ("done" as const),
+                hint: dateLabel,
+                commitHash: c.hash,
+                shortHash: c.shortHash,
+              };
+            });
+          const cleanedManual = manualStages
+            .map((s, i) => ({
+              id: s.id || `stage-${i}`,
+              label: s.label.trim(),
+              state: s.state,
+              ...(s.hint?.trim() ? { hint: s.hint.trim() } : {}),
+            }))
+            .filter((s) => s.label.length > 0);
+          const merged = [...preservedGitStages, ...gitStages, ...cleanedManual];
+          const saved = await this.services.projectData.mutateProjectConsoleData(projectPath, (latest) => {
+            latest.researchStages = merged;
+            latest.updatedAt = new Date().toISOString();
+          });
+          if (!saved) {
+            new Notice("保存失败，请刷新重试");
+            return;
+          }
+          modal.close();
+          this.services.clearProjectCache(projectPath);
+          await this.loadProjectData();
+          if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
+        })();
+      }),
+    );
+    modal.open();
+  }
+
+  /** 科研项目：勾选切换待验证问题状态（open/verifying ↔ verified） */
+  private async toggleResearchQuestion(questionId: string): Promise<void> {
+    if (this.data?.archived) return;
+    const projectPath = this.projPath;
+    const epoch = this.fileEpoch;
+    const saved = await this.services.projectData.mutateProjectConsoleData(projectPath, (latest) => {
+      const target = (latest.researchQuestions ?? []).find((q) => q.id === questionId);
+      if (!target) return;
+      target.status = target.status === "verified" ? "open" : "verified";
+      target.updatedAt = new Date().toISOString();
+      latest.updatedAt = target.updatedAt;
+    });
+    if (!saved) {
+      new Notice("更新问题状态失败");
+      return;
+    }
+    this.services.clearProjectCache(projectPath);
+    await this.loadProjectData();
+    if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
+  }
+
+  /** 科研项目：新增 / 编辑待验证问题 */
+  private openResearchQuestionModal(existing?: import("./types").ResearchQuestionItem): void {
+    const projectPath = this.projPath;
+    const epoch = this.fileEpoch;
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    modal.titleEl.setText(existing ? "编辑待验证问题" : "添加待验证问题");
+
+    let text = existing?.text ?? "";
+    let status: import("./types").ResearchQuestionStatus = existing?.status ?? "open";
+    let conclusion = existing?.conclusion ?? "";
+
+    new Setting(modal.contentEl)
+      .setName("问题 / 假设")
+      .addTextArea((a) =>
+        a
+          .setPlaceholder("例如：恢复时间对降水强度分区是否敏感？")
+          .setValue(text)
+          .onChange((v) => { text = v; }),
+      );
+    new Setting(modal.contentEl)
+      .setName("当前状态")
+      .addDropdown((d) =>
+        d
+          .addOption("open", "待验证")
+          .addOption("verifying", "验证中")
+          .addOption("verified", "已验证")
+          .addOption("rejected", "已排除")
+          .setValue(status)
+          .onChange((v) => { status = v as import("./types").ResearchQuestionStatus; }),
+      );
+    new Setting(modal.contentEl)
+      .setName("阶段结论（可选）")
+      .addTextArea((a) =>
+        a
+          .setPlaceholder("记录验证结果、证据或备注…")
+          .setValue(conclusion)
+          .onChange((v) => { conclusion = v; }),
+      );
+
+    const actions = new Setting(modal.contentEl);
+    if (existing && !this.data?.archived) {
+      actions.addButton((b) =>
+        b.setButtonText("删除").setWarning().onClick(() => {
+          void (async () => {
+            const saved = await this.services.projectData.mutateProjectConsoleData(projectPath, (latest) => {
+              latest.researchQuestions = (latest.researchQuestions ?? []).filter((q) => q.id !== existing.id);
+              latest.updatedAt = new Date().toISOString();
+            });
+            if (!saved) {
+              new Notice("删除失败");
+              return;
+            }
+            modal.close();
+            this.services.clearProjectCache(projectPath);
+            await this.loadProjectData();
+            if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
+          })();
+        }),
+      );
+    }
+    actions.addButton((b) => b.setButtonText("取消").onClick(() => modal.close()));
+    actions.addButton((b) =>
+      b.setButtonText("保存").setCta().onClick(() => {
+        const trimmed = text.trim();
+        if (!trimmed) {
+          new Notice("请填写问题或假设内容");
+          return;
+        }
+        void (async () => {
+          const nowIso = new Date().toISOString();
+          const saved = await this.services.projectData.mutateProjectConsoleData(projectPath, (latest) => {
+            const list = latest.researchQuestions ?? [];
+            if (existing) {
+              const found = list.find((q) => q.id === existing.id);
+              if (found) {
+                found.text = trimmed;
+                found.status = status;
+                found.conclusion = conclusion.trim() || undefined;
+                found.updatedAt = nowIso;
+              }
+            } else {
+              list.push({
+                id: `rq-${Date.now()}`,
+                text: trimmed,
+                status,
+                conclusion: conclusion.trim() || undefined,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              });
+            }
+            latest.researchQuestions = list;
+            latest.updatedAt = nowIso;
+          });
+          if (!saved) {
+            new Notice("保存失败，请刷新重试");
+            return;
+          }
+          modal.close();
+          this.services.clearProjectCache(projectPath);
+          await this.loadProjectData();
+          if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
+        })();
+      }),
+    );
+    modal.open();
+  }
+
+  /** 项目轻量备忘编辑弹窗（无需打开整个项目属性抽屉） */
+  private openResearchMemoModal(title = "研究备忘"): void {
+    const projectPath = this.projPath;
+    const epoch = this.fileEpoch;
+    const modal = new Modal(this.app);
+    modal.modalEl.addClass("zendian-shared-modal");
+    modal.titleEl.setText(title);
+    let text = this.data?.overview?.markdown ?? "";
+    const area = modal.contentEl.createEl("textarea", {
+      cls: "zd-research-memo-textarea",
+      attr: { rows: "7", placeholder: "记录数据口径、参数约定、导师提醒或核对事项…" },
+    });
+    area.value = text;
+    area.addEventListener("input", () => { text = area.value; });
+    const actions = new Setting(modal.contentEl);
+    actions.addButton((b) => b.setButtonText("取消").onClick(() => modal.close()));
+    actions.addButton((b) =>
+      b.setButtonText("保存备忘").setCta().onClick(() => {
+        void (async () => {
+          const saved = await this.services.projectData.mutateProjectConsoleData(projectPath, (latest) => {
+            latest.overview = { ...(latest.overview ?? { markdown: "" }), markdown: text.trim() };
+            latest.updatedAt = new Date().toISOString();
+          });
+          if (!saved) {
+            new Notice("保存备忘失败，请刷新重试");
+            return;
+          }
+          modal.close();
+          this.services.clearProjectCache(projectPath);
+          await this.loadProjectData();
+          if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
+        })();
+      }),
+    );
+    modal.open();
+    window.setTimeout(() => area.focus(), 0);
+  }
+
+  /** 课程项目主页：本月日历式学习节律热力图（一行七天，按真实星期对齐） */
+  private renderCourseRhythmSlot(slotEl: HTMLElement): void {
+    const projectPath = this.projPath;
+    const epoch = this.fileEpoch;
+    slotEl.empty();
+    const wrap = slotEl.createDiv({ cls: "zd-ov-mini-heat" });
+    const loading = wrap.createDiv({ cls: "zd-ov-mini-heat__meta", text: "读取本月记录…" });
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const todayDate = now.getDate();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    // 以周一为一周起始（0=周一 ... 6=周日）
+    const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
+
+    void this.services.timeline.getActivityHeatmap(projectPath, 45).then((heatmap) => {
+      if (!slotEl.isConnected || projectPath !== this.projPath || epoch !== this.fileEpoch) return;
+      loading.remove();
+
+      const weekRow = wrap.createDiv({ cls: "zd-ov-mini-heat__weekdays" });
+      for (const label of ["一", "二", "三", "四", "五", "六", "日"]) {
+        weekRow.createSpan({ cls: "zd-ov-mini-heat__weekday", text: label });
+      }
+
+      const grid = wrap.createDiv({ cls: "zd-ov-mini-heat__grid" });
+      for (let i = 0; i < firstWeekday; i++) {
+        grid.createDiv({ cls: "zd-ov-mini-heat__cell is-pad", attr: { "aria-hidden": "true" } });
+      }
+
+      let activeDays = 0;
+      let totalEvents = 0;
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dt = new Date(year, month, day, 12);
+        const key = formatDate(dt);
+        const isFuture = day > todayDate;
+        const count = isFuture ? 0 : (heatmap.get(key) ?? 0);
+        if (count > 0) activeDays += 1;
+        totalEvents += count;
+        const level = count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4;
+        grid.createDiv({
+          cls: `zd-ov-mini-heat__cell${isFuture ? " is-future" : ""}${day === todayDate ? " is-today" : ""}`,
+          text: String(day),
+          attr: {
+            "data-level": String(level),
+            title: isFuture ? `${key}（未来）` : `${key}：${count} 次学习活动`,
+          },
+        });
+      }
+
+      const meta = wrap.createDiv({ cls: "zd-ov-mini-heat__meta" });
+      meta.createSpan({ text: activeDays > 0 ? `本月活跃 ${activeDays} 天 · ${totalEvents} 次活动` : "本月暂无活动记录" });
+    }).catch(() => {
+      if (!slotEl.isConnected) return;
+      loading.textContent = "暂无法读取学习节律";
+    });
   }
 
   /** P5 项目内限定范围全文搜索（标题/别名/小节/路径/任务/正文，可取消，支持分屏打开） */
-  private openProjectSearchModal(): void {
+  private openProjectSearchModal(initialQuery = ""): void {
     const projectPath = this.projPath;
     const projectName = this.data?.name || projectPath.split("/").pop() || "当前项目";
     const modal = new Modal(this.app);
@@ -2905,18 +3443,25 @@ export class ProjectConsoleView extends FileView {
     modal.onClose = () => {
       controller?.abort();
     };
-    renderList("", [], false);
-    modal.open();
+    if (initialQuery) {
+      input.value = initialQuery;
+      renderList(initialQuery, [], true);
+      modal.open();
+      runSearch();
+    } else {
+      renderList("", [], false);
+      modal.open();
+    }
     window.setTimeout(() => input.focus(), 0);
   }
 
-  /** P4 本机外部目录绑定管理（仅存 localStorage，不写入 .home，不入迁移包） */
+  /** P4 本机资源目录绑定管理（仅存 localStorage，不写入 .home，不入迁移包） */
   private openExternalFoldersModal(): void {
     const projectPath = this.projPath;
     const projectId = this.data?.projectId ?? null;
     const modal = new Modal(this.app);
     modal.modalEl.addClass("zendian-shared-modal");
-    modal.titleEl.setText("外部目录绑定（仅本机）");
+    modal.titleEl.setText("资源目录（仅本机）");
     const content = modal.contentEl;
 
     const renderList = () => {
@@ -2968,74 +3513,30 @@ export class ProjectConsoleView extends FileView {
     modal.open();
   }
 
-  /** P4 原生 YAML 项目标签维护（先预览差异，确认后应用，异常 YAML 自动跳过） */
-  private openProjectTagMaintenanceModal(): void {
-    const projectPath = this.projPath;
-    const projectName = this.data?.name || projectPath.split("/").pop() || "项目";
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("zendian-shared-modal");
-    modal.titleEl.setText("原生 YAML 项目标签维护");
-    const content = modal.contentEl;
-    content.createEl("p", {
-      text: `仅处理「${projectPath}」目录内的 Markdown 文件；保留所有手工标签与其他 YAML 属性，异常 YAML 自动跳过。`,
-    });
-
-    let addTag = `项目/${projectName}`;
-    let removeTag = "";
-    let currentPlan: ProjectTagPlan | null = null;
-
-    new Setting(content)
-      .setName("添加项目标签")
-      .addText((text) => text.setValue(addTag).setPlaceholder("例如 项目/混凝土结构").onChange((v) => { addTag = v; }));
-    new Setting(content)
-      .setName("移除旧标签（可选）")
-      .setDesc("用于项目改名或迁移时清理明确的旧标签；留空则不删除任何标签。")
-      .addText((text) => text.setValue(removeTag).setPlaceholder("例如 项目/旧名称").onChange((v) => { removeTag = v; }));
-
-    const previewBox = content.createDiv({ cls: "zc-list" });
-    const actionBar = new Setting(content);
-    const applyBtn = actionBar.addButton((btn) =>
-      btn.setButtonText("应用变更").setCta().setDisabled(true).onClick(() => {
-        if (!currentPlan) return;
-        const plan = currentPlan;
-        void (async () => {
-          for (const item of plan.items) {
-            if (item.action !== "unchanged" && item.action !== "skipped") {
-              this.activityLog?.markAutomatedPath(item.path, 8000);
-            }
-          }
-          const result = await applyProjectTagChanges(this.app, plan);
-          new Notice(`已更新 ${result.updated} 篇，跳过 ${result.skipped} 篇${result.failed.length ? `，失败 ${result.failed.length} 篇` : ""}`);
-          modal.close();
-        })();
-      }),
-    );
-    void applyBtn;
-
-    const previewSetting = actionBar.addButton((btn) =>
-      btn.setButtonText("生成预览").onClick(() => {
-        void (async () => {
-          previewBox.empty();
-          const plan = await previewProjectTagChanges(this.app, projectPath, { addTag, removeTag });
-          currentPlan = plan;
-          previewBox.createDiv({
-            text: `新增 ${plan.counts.add} · 替换 ${plan.counts.replace} · 移除 ${plan.counts.remove} · 无变化 ${plan.counts.unchanged} · 跳过 ${plan.counts.skipped}`,
-          });
-          for (const item of plan.items.slice(0, 60)) {
-            if (item.action === "unchanged") continue;
-            const detail = item.action === "skipped"
-              ? `跳过（${item.reason}）`
-              : `${item.beforeTags.join(", ") || "无"} → ${item.afterTags.join(", ") || "无"}`;
-            previewBox.createDiv({ cls: "zc-row", text: `[${item.action}] ${item.path} · ${detail}` });
-          }
-          const btnEl = actionBar.settingEl.querySelector<HTMLButtonElement>(".mod-cta");
-          if (btnEl) btnEl.disabled = plan.counts.add + plan.counts.replace + plan.counts.remove === 0;
-        })();
-      }),
-    );
-    void previewSetting;
-
-    modal.open();
+  private async supplementTags(path: string, id: string | null): Promise<void> {
+    try {
+      const registry = await new ProjectRegistry(this.app).discover();
+      const project = registry.projects.find(p => p.folderPath === path && p.projectId === id);
+      if (!project || project.state !== "ready" || project.data.archived ||
+          registry.errors.some(error => error.startsWith(path + "/"))) {
+        new Notice("项目已归档或身份未确认，未补齐标签");
+        return;
+      }
+      const home = this.app.vault.getAbstractFileByPath(project.homePath);
+      if (!(home instanceof TFile)) return;
+      const stamp = home.stat.mtime;
+      const tags = projectIdentityTags(project.data.type, project.data.name);
+      const valid = () => this.projPath === path && this.data?.projectId === id &&
+        home.path === project.homePath && home.stat.mtime === stamp && this.app.vault.getAbstractFileByPath(home.path) === home;
+      let count = 0, failed = 0;
+      for (const file of this.app.vault.getMarkdownFiles().filter(f => f.path.startsWith(path + "/"))) {
+        if (!valid()) { new Notice("项目已变化，停止补齐标签"); break; }
+        try {
+          if (await supplementProjectTags(this.app, file, tags, valid)) count++;
+        } catch { failed++; }
+      }
+      new Notice(`标签已补齐 ${count} 篇，失败 ${failed} 篇`);
+    } catch { new Notice("无法核对项目，未补齐标签"); }
   }
 
   private openProjectDetails(): void {
@@ -3143,6 +3644,7 @@ export class ProjectConsoleView extends FileView {
                 if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
               }
               new Notice("项目属性已保存");
+              if (draft.supplementTags) void this.supplementTags(projectPath, snapshot.projectId ?? null);
               modal.close();
             } catch (error) {
               validationError = `保存失败：${error instanceof Error ? error.message : String(error)}`;
@@ -3250,6 +3752,7 @@ export class ProjectConsoleView extends FileView {
                 if (epoch === this.fileEpoch && projectPath === this.projPath) this.render();
               }
               new Notice("项目属性已保存");
+              if (draft.supplementTags) void this.supplementTags(projectPath, projectId);
             } catch (error) {
               this.propertiesValidationError = `保存失败：${error instanceof Error ? error.message : String(error)}`;
               this.propertiesSaving = false;
@@ -3263,47 +3766,23 @@ export class ProjectConsoleView extends FileView {
     redraw();
   }
 
-  /** 任务列表 */
+  /** 统一任务视图（去除重复标题、经典旧视图与多余表单层，对齐启动台简洁工具栏） */
   private tasks(c: HTMLElement, preview = false) {
     const d = this.data!;
+    const isCourse = detectProjectCategoryKind(d.type) === "course";
     const remaining = d.tasks.filter((task) => !task.completed).length;
-    const shell = this.createPanelShell(c, {
-      eyebrow: "当前焦点",
-      title: preview ? "任务与交付物" : "任务",
-      meta: `${remaining} 项待处理`,
-    });
-    const add = shell.heading.createEl("button", {
-      cls: "zc-add-btn zc-add-btn--inline",
-      attr: { type: "button", "aria-label": "添加任务" },
-    });
-    add.appendChild(svg("plus"));
-    add.createSpan({ text: "添加任务" });
-    add.disabled = Boolean(this.data?.archived);
-    add.addEventListener("click", () => {
-      if (this.data?.archived) {
-        new Notice("项目已归档冻结，请先取消归档");
-        return;
-      }
-      this.openAddTaskModal();
-    });
-    if (preview) {
-      const deliveries = shell.heading.createEl("button", { cls: "zc-panel-action", text: "交付物", attr: { type: "button" } });
-      deliveries.addEventListener("click", () => { this.tab = "deliverables"; this.render(); });
-    }
-
-    this.renderQuickTaskForm(shell.body);
 
     if (!preview) {
-      const modeBar = shell.body.createDiv({ cls: "zc-timeline-filters" });
-      const modes: Array<{ id: "list" | "calendar" | "gantt" | "classic"; label: string }> = [
+      const toolbar = c.createDiv({ cls: "zd-tab-toolbar" });
+      const seg = toolbar.createDiv({ cls: "zd-tab-seg", attr: { role: "group", "aria-label": "任务视图切换" } });
+      const modes: Array<{ id: "list" | "calendar" | "gantt"; label: string }> = [
         { id: "list", label: "列表" },
         { id: "calendar", label: "月历" },
         { id: "gantt", label: "甘特" },
-        { id: "classic", label: "经典" },
       ];
       for (const mode of modes) {
-        const btn = modeBar.createEl("button", {
-          cls: `zc-timeline-filter${this.taskViewMode === mode.id ? " is-active" : ""}`,
+        const btn = seg.createEl("button", {
+          cls: `zd-tab-seg__btn${this.taskViewMode === mode.id ? " is-active" : ""}`,
           text: mode.label,
           attr: { type: "button", "aria-pressed": String(this.taskViewMode === mode.id) },
         });
@@ -3315,14 +3794,37 @@ export class ProjectConsoleView extends FileView {
         });
       }
 
-      if (this.taskViewMode !== "classic") {
-        this.renderUnifiedTasksView(shell.body, c);
-        return;
-      }
+      const right = toolbar.createDiv({ cls: "zd-tab-toolbar__right" });
+      right.createSpan({ cls: "zd-tab-toolbar__meta", text: `${remaining} 项待处理` });
+      const add = right.createEl("button", {
+        cls: "zd-tab-toolbar__cta",
+        attr: { type: "button", "aria-label": isCourse ? "添加作业" : "添加任务" },
+      });
+      add.appendChild(svg("plus"));
+      add.createSpan({ text: isCourse ? "添加作业" : "添加任务" });
+      add.disabled = Boolean(this.data?.archived);
+      add.addEventListener("click", () => {
+        if (this.data?.archived) {
+          new Notice("项目已归档冻结，请先取消归档");
+          return;
+        }
+        this.openAddTaskModal();
+      });
+
+      this.renderUnifiedTasksView(c, c);
+      return;
     }
 
-    const list = shell.body.createDiv({ cls: "zc-list" });
+    const shell = this.createPanelShell(c, {
+      eyebrow: "当前焦点",
+      title: "任务与交付物",
+      meta: `${remaining} 项待处理`,
+    });
+    const deliveries = shell.heading.createEl("button", { cls: "zc-panel-action", text: "交付物", attr: { type: "button" } });
+    deliveries.addEventListener("click", () => { this.tab = "deliverables"; this.render(); });
+    this.renderQuickTaskForm(shell.body);
 
+    const list = shell.body.createDiv({ cls: "zc-list" });
     if (!d.tasks.length) {
       const e = list.createDiv({ cls: "zc-empty" });
       e.createDiv({ cls: "zc-empty-icon" }).innerHTML = SVG.checkSquare;
@@ -3330,14 +3832,11 @@ export class ProjectConsoleView extends FileView {
       e.createDiv({ cls: "zc-empty-sub", text: "添加第一个任务开始追踪进度" });
       return;
     }
-
     const pending = sortPendingProjectTasks(d.tasks);
     const done = d.tasks.map((t, i) => ({ t, i })).filter((x) => x.t.completed);
-
     for (const { t, i } of pending) this.taskRow(list, t, i);
     if (done.length && pending.length) list.createDiv({ cls: "zc-divider" });
     for (const { t, i } of done) this.taskRow(list, t, i);
-
   }
 
   /** P3 统一任务视图：列表 / 月历 / 详情抽屉共用同一任务集合 */
@@ -3345,15 +3844,15 @@ export class ProjectConsoleView extends FileView {
     const projectPath = this.projPath;
     const projectName = this.data?.name || projectPath.split("/").pop() || "当前项目";
     const epoch = this.fileEpoch;
-    const tasks = this.timelineTasks;
-
+    const isCurrent = () => epoch === this.fileEpoch && projectPath === this.projPath && tabContainer.isConnected && this.tab === "tasks";
     const workspace = body.createDiv({ cls: "zc-unified-tasks-host" });
-    const panelHost = workspace.createDiv({ cls: "zc-unified-tasks-main" });
+    const panelHost = workspace.createDiv({ cls: "zc-unified-tasks-main zd-task-workspace" });
     const drawerHost = workspace.createDiv({ cls: "zc-unified-tasks-drawer" });
 
     const refreshAll = async () => {
+      if (!isCurrent()) return;
       await this.loadProjectData();
-      if (!tabContainer.isConnected || projectPath !== this.projPath || epoch !== this.fileEpoch) return;
+      if (!isCurrent()) return;
       tabContainer.empty();
       this.tasks(tabContainer, false);
     };
@@ -3401,6 +3900,7 @@ export class ProjectConsoleView extends FileView {
           source.id || source.raw,
           {
             text: source.text,
+            startDate: source.startDate,
             due: source.due,
             dueTime: source.dueTime,
             priority: source.priority,
@@ -3417,7 +3917,9 @@ export class ProjectConsoleView extends FileView {
           return;
         }
         this.services.clearProjectCache(projectPath);
+        if (!isCurrent()) return;
         await this.loadProjectData();
+        if (!isCurrent() || this.activeDrawerTask !== source) return;
         const refreshed = this.timelineTasks.find((item) => item.id === source.id);
         if (refreshed) this.activeDrawerTask = refreshed;
         renderPanel();
@@ -3580,6 +4082,7 @@ export class ProjectConsoleView extends FileView {
                 source.id || source.raw,
                 {
                   text: title,
+                  tags: source.tags,
                   startDate: currentDraft.startDate,
                   due: currentDraft.due,
                   dueTime: currentDraft.dueTime,
@@ -3589,19 +4092,20 @@ export class ProjectConsoleView extends FileView {
                 },
                 source,
               );
+              if (ok) this.services.clearProjectCache(projectPath);
+              if (!isCurrent() || this.activeDrawerTask !== source) return;
               if (!ok) {
                 this.taskDrawerConflict = "保存未完成：任务可能已被其他窗口修改，你的草稿已保留";
                 return;
               }
-              this.services.clearProjectCache(projectPath);
               closeDrawer();
               await refreshAll();
               new Notice("任务已更新");
             } catch (error) {
-              this.taskDrawerError = `保存失败：${error instanceof Error ? error.message : String(error)}`;
+              if (isCurrent()) this.taskDrawerError = `保存失败：${error instanceof Error ? error.message : String(error)}`;
             } finally {
-              this.taskDrawerSaving = false;
-              if (this.activeDrawerTask) renderDrawer();
+              if (epoch === this.fileEpoch) this.taskDrawerSaving = false;
+              if (isCurrent() && this.activeDrawerTask) renderDrawer();
             }
           })();
         },
@@ -3609,6 +4113,7 @@ export class ProjectConsoleView extends FileView {
     };
 
     const renderPanel = () => {
+      const tasks = this.timelineTasks;
       panelHost.empty();
       if (this.taskViewMode === "list") {
         const listModel = projectTaskList({
@@ -3646,23 +4151,12 @@ export class ProjectConsoleView extends FileView {
         });
         renderTaskListPanel(panelHost, {
           title: "任务列表",
+          compactMeta: true,
+          singleProject: true,
           scheduledCount: listModel.scheduledCount,
           unscheduledCount: listModel.unscheduledCount,
           filters: listModel.filters,
           groups: listModel.groups,
-          onCreate: () => {
-            if (this.data?.archived) {
-              new Notice("项目已归档冻结，请先取消归档");
-              return;
-            }
-            new TaskDrawerModal(this.app, {
-              mode: "create",
-              defaultProjectKey: projectPath,
-              projects: [{ key: projectPath, name: projectName, projectId: this.data?.projectId ?? null }],
-              taskSyncService: this.taskSyncService,
-              onSaved: refreshAll,
-            }).open();
-          },
         });
       } else if (this.taskViewMode === "gantt") {
         const timeline = projectFullProjectTimeline({
@@ -3676,6 +4170,8 @@ export class ProjectConsoleView extends FileView {
         });
         renderProjectTimelineView(panelHost, {
           timeline,
+          singleProject: true,
+          compactHeader: true,
           onZoom: (zoom) => { this.taskTimelineZoom = zoom; this.taskTimelineOffset = 0; renderPanel(); },
           onShift: (delta) => { this.taskTimelineOffset += delta; renderPanel(); },
           onToday: () => { this.taskTimelineOffset = 0; renderPanel(); },
@@ -3725,12 +4221,15 @@ export class ProjectConsoleView extends FileView {
             this.tasks(tabContainer, false);
           },
         });
-        renderMonthCalendar(panelHost, calModel);
+        renderMonthCalendar(panelHost, {
+          ...calModel,
+          selectedItems: calModel.selectedItems.map(item => ({ ...item, project: undefined })),
+        });
       }
     };
 
     renderPanel();
-    if (this.activeDrawerTask && !tasks.some((t) => t.id === this.activeDrawerTask?.id)) {
+    if (this.activeDrawerTask && !this.timelineTasks.some((t) => t.id === this.activeDrawerTask?.id)) {
       closeDrawer();
     } else {
       renderDrawer();
@@ -4468,24 +4967,37 @@ export class ProjectConsoleView extends FileView {
     modal.open();
   }
 
-  /** 交付物 */
+  /** 交付物（新版山隐卡片界面，去除重复标题栏，统一固定视口高度与内部滚动） */
   private deliverables(c: HTMLElement) {
     const d = this.data!;
     const releaseCount = d.deliverables.filter((item) => item.format === "zip").length;
-    const shell = this.createPanelShell(c, {
-      eyebrow: "阶段成果",
-      title: "交付物",
-      meta: d.deliverables.length ? `${releaseCount} 个已发布版本` : "将成果封装为 ZIP",
+    const configuredFolder = this.releaseService.resolveFolder(this.projPath, d.type);
+
+    const toolbar = c.createDiv({ cls: "zd-tab-toolbar" });
+    const leftMeta = toolbar.createDiv({ cls: "zd-tab-toolbar__left" });
+    leftMeta.createSpan({
+      cls: "zd-tab-toolbar__meta",
+      text: d.deliverables.length
+        ? `共 ${d.deliverables.length} 项 · ${releaseCount} 个发布包`
+        : configuredFolder
+          ? `发布目录：${configuredFolder.folderName}`
+          : "交付物目录配置无效",
     });
-    const submit = shell.heading.createEl("button", {
-      cls: "zc-release-submit zc-panel-action",
+
+    const right = toolbar.createDiv({ cls: "zd-tab-toolbar__right" });
+    const recover = right.createEl("button", {
+      cls: "zd-tab-toolbar__ghost",
+      text: "补登记发布包",
+      attr: { type: "button" },
+    });
+    recover.addEventListener("click", () => this.openRecoverDeliverablePanel());
+
+    const submit = right.createEl("button", {
+      cls: "zd-tab-toolbar__cta",
       attr: { type: "button" },
     });
     submit.appendChild(svg("plus"));
     submit.createSpan({ text: "提交交付物" });
-    const configuredFolder = this.releaseService.resolveFolder(this.projPath, d.type);
-    const recover = shell.body.createEl("button", { text: "补登记已有发布包", attr: { type: "button" } });
-    recover.addEventListener("click", () => this.openRecoverDeliverablePanel());
     submit.disabled = !configuredFolder;
     submit.title = configuredFolder ? `发布到 ${configuredFolder.folderName}` : "交付物目录名称无效，请在设置中修正";
     submit.addEventListener("click", () => {
@@ -4496,49 +5008,89 @@ export class ProjectConsoleView extends FileView {
       void this.openSubmitDeliverablePanel(d.type);
     });
 
-    const list = shell.body.createDiv({ cls: "zc-release-list" });
+    const card = c.createDiv({ cls: "zd-deliv-card" });
+    const head = card.createDiv({ cls: "zd-deliv-card__head" });
+    head.createSpan({ text: "交付物" });
+    head.createSpan({ cls: "zd-deliv-card__col-status", text: "状态" });
+    head.createSpan({ cls: "zd-deliv-card__col-act", text: "操作" });
+
     if (!d.deliverables.length) {
-      const e = list.createDiv({ cls: "zc-empty" });
-      e.createDiv({ cls: "zc-empty-icon" }).innerHTML = SVG.package;
-      e.createDiv({ cls: "zc-empty-title", text: "还没有交付物" });
-      e.createDiv({
-        cls: "zc-empty-sub",
-        text: configuredFolder ? `发布包将保存到 ${configuredFolder.folderName}` : "交付物目录配置无效",
+      const empty = card.createDiv({ cls: "zd-deliv-card__empty" });
+      const eIcon = empty.createDiv({ cls: "zd-deliv-card__empty-icon", attr: { "aria-hidden": "true" } });
+      eIcon.innerHTML = SVG.package;
+      empty.createDiv({ cls: "zd-deliv-card__empty-title", text: "还没有交付物" });
+      empty.createDiv({
+        cls: "zd-deliv-card__empty-sub",
+        text: configuredFolder
+          ? `点击右上角「提交交付物」将成果封装为 ZIP 并保存至 ${configuredFolder.folderName}`
+          : "请在设置 → 项目子文件夹中修正交付物目录名称",
       });
       return;
     }
+
+    const list = card.createDiv({ cls: "zd-deliv-card__list" });
+    const statusLabelMap: Record<string, string> = {
+      pending: "待制作",
+      "in-progress": "制作中",
+      done: "已完成",
+      exported: "已导出",
+      submitted: "已提交",
+      confirmed: "已确认",
+    };
+
     for (const item of d.deliverables) {
       const isRelease = item.format === "zip";
-      const row = list.createDiv({ cls: `zc-release-row${isRelease ? "" : " is-legacy"}` });
-      const ic = row.createDiv({ cls: "zc-release-icon" });
+      const row = list.createDiv({ cls: "zd-deliv-card__row" });
+
+      const ic = row.createSpan({ cls: "zd-deliv-card__icon", attr: { "aria-hidden": "true" } });
       ic.innerHTML = SVG.package;
-      const main = row.createDiv("zc-release-main");
-      const nameRow = main.createDiv("zc-release-name-row");
-      nameRow.createSpan({ cls: "zc-release-name", text: item.name });
-      if (!isRelease) nameRow.createSpan({ cls: "zc-release-legacy", text: "旧版交付物" });
-    if (item.description) {
-      const description = main.createDiv({ cls: "zc-release-description zc-row-markdown zc-inline-markdown markdown-preview-view markdown-rendered" });
-      void MarkdownRenderer.render(this.app, item.description, description, this.projPath, this);
-    }
-      const meta = main.createDiv("zc-release-meta");
+
+      const main = row.createDiv({ cls: "zd-deliv-card__main" });
+      const nameRow = main.createDiv({ cls: "zd-deliv-card__name-row" });
+      nameRow.createSpan({ cls: "zd-deliv-card__name", text: item.name });
+      if (isRelease) {
+        nameRow.createSpan({ cls: "zd-deliv-card__tag is-zip", text: "ZIP" });
+      }
+      if (item.description) {
+        const description = main.createDiv({
+          cls: "zd-deliv-card__desc zc-row-markdown zc-inline-markdown markdown-preview-view markdown-rendered",
+        });
+        void MarkdownRenderer.render(this.app, item.description, description, this.projPath, this);
+      }
+      const meta = main.createDiv({ cls: "zd-deliv-card__meta" });
       if (isRelease) {
         meta.createSpan({ text: `${item.fileCount ?? 0} 个文件` });
         if (item.createdAt) meta.createSpan({ text: fmtDate(item.createdAt) });
-      } else if (item.status) {
-        meta.createSpan({ text: item.status });
       }
-      meta.createSpan({ cls: "zc-release-path", text: item.path });
+      meta.createSpan({ cls: "zd-deliv-card__path", text: item.path, attr: { title: item.path } });
 
-      const actions = row.createDiv("zc-release-actions");
+      const rawStatus = String(item.status || "");
+      const statusText = isRelease
+        ? "已发布"
+        : statusLabelMap[rawStatus] || rawStatus || "制作中";
+      const statusTone = isRelease || rawStatus === "done" || rawStatus === "confirmed" || rawStatus === "submitted"
+        ? "done"
+        : rawStatus === "in-progress"
+          ? "warn"
+          : "default";
+      row.createSpan({
+        cls: "zd-deliv-card__status",
+        text: statusText,
+        attr: { "data-tone": statusTone },
+      });
+
+      const actions = row.createDiv({ cls: "zd-deliv-card__actions" });
       const open = actions.createEl("button", {
-        attr: { type: "button", "aria-label": isRelease ? "打开 ZIP 文件" : "打开交付物" },
+        cls: "zd-deliv-card__act-btn",
+        attr: { type: "button", title: isRelease ? "打开 ZIP 文件" : "打开交付物", "aria-label": isRelease ? "打开 ZIP 文件" : "打开交付物" },
       });
       open.appendChild(svg("folder"));
-      open.addEventListener("click", () => this.openRel(item.path));
+      open.addEventListener("click", () => void this.openRel(item.path));
+
       if (isRelease) {
         const remove = actions.createEl("button", {
-          cls: "is-danger",
-          attr: { type: "button", "aria-label": "删除交付物" },
+          cls: "zd-deliv-card__act-btn is-danger",
+          attr: { type: "button", title: "删除交付物", "aria-label": "删除交付物" },
         });
         remove.appendChild(svg("trash"));
         remove.addEventListener("click", async () => {
@@ -4627,30 +5179,26 @@ export class ProjectConsoleView extends FileView {
     }
   }
 
-  /** 项目文件（支持目录树与最近修改双视图） */
+  /** 项目文件 / 课程资源（去除重复标题，目录树与最近修改统一山隐风格） */
   private files(c: HTMLElement) {
     const projectPath = this.projPath;
     const fs = this.recent(Number.MAX_SAFE_INTEGER);
-    const shell = this.createPanelShell(c, {
-      eyebrow: "工作记录",
-      title: "项目文件",
-      meta: `${fs.length} 个文件 · ${this.fileViewMode === "tree" ? "按目录层级" : "按修改时间"}`,
-    });
     if (!fs.length) {
-      const e = shell.body.createDiv({ cls: "zc-empty" });
+      const e = c.createDiv({ cls: "zc-empty" });
       e.createDiv({ cls: "zc-empty-icon" }).innerHTML = SVG.fileStack;
       e.createDiv({ cls: "zc-empty-title", text: "暂无文件" });
       return;
     }
 
-    const modeBar = shell.body.createDiv({ cls: "zc-timeline-filters" });
+    const toolbar = c.createDiv({ cls: "zd-tab-toolbar" });
+    const seg = toolbar.createDiv({ cls: "zd-tab-seg", attr: { role: "group", "aria-label": "资源视图切换" } });
     const modes: Array<{ id: "tree" | "recent"; label: string }> = [
       { id: "tree", label: "目录树" },
       { id: "recent", label: "最近修改" },
     ];
     for (const mode of modes) {
-      const btn = modeBar.createEl("button", {
-        cls: `zc-timeline-filter${this.fileViewMode === mode.id ? " is-active" : ""}`,
+      const btn = seg.createEl("button", {
+        cls: `zd-tab-seg__btn${this.fileViewMode === mode.id ? " is-active" : ""}`,
         text: mode.label,
         attr: { type: "button", "aria-pressed": String(this.fileViewMode === mode.id) },
       });
@@ -4662,10 +5210,15 @@ export class ProjectConsoleView extends FileView {
       });
     }
 
-    const search = shell.body.createEl("input", {
-      attr: { type: "search", placeholder: "搜索文件名或相对路径", "aria-label": "搜索项目文件" },
+    const searchWrap = toolbar.createDiv({ cls: "zd-tab-search" });
+    const sIcon = searchWrap.createSpan({ cls: "zd-tab-search__icon", attr: { "aria-hidden": "true" } });
+    sIcon.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m16.6 16.6 4.4 4.4"/></svg>`;
+    const search = searchWrap.createEl("input", {
+      cls: "zd-tab-search__input",
+      attr: { type: "search", placeholder: "搜索文件名或相对路径…", "aria-label": "搜索项目文件" },
     });
-    const host = shell.body.createDiv({ cls: this.fileViewMode === "tree" ? "zc-dir-tree-host" : "zc-list" });
+
+    const host = c.createDiv({ cls: this.fileViewMode === "tree" ? "zc-dir-tree-host" : "zd-recent-files-host" });
 
     const savedExpanded = this.loadExpandedDirs(projectPath);
     if (!this.expandedDirPaths.has(projectPath)) {
@@ -4695,27 +5248,59 @@ export class ProjectConsoleView extends FileView {
         renderProjectDirectoryTree(host, {
           title: "项目目录",
           nodes,
+          columnLabels: {
+            name: "文件 / 目录",
+            status: "",
+            meta: "数量 / 修改",
+            action: "",
+          },
           emptyText: query.trim() ? "没有匹配的文件" : "暂无可浏览的项目目录",
         });
         return;
       }
 
+      // 新版山隐「最近修改」卡片列表（与目录树同一边框、圆角、表头与字号体系）
       host.empty();
-      const needle = query.toLocaleLowerCase();
-      const filtered = fs.filter((file) => file.path.toLocaleLowerCase().includes(needle));
-      if (!filtered.length) host.createDiv({ text: "没有匹配的文件" });
-      for (const f of filtered.slice(0, 200)) {
-        const row = host.createDiv({ cls: "zc-row zc-clickable" });
-        const ic = row.createDiv({ cls: "zc-row-icon" });
-        ic.innerHTML = SVG.fileText;
-        const wrap = row.createDiv({ cls: "zc-row-main" });
-        wrap.createSpan({ cls: "zc-row-text", text: f.name });
-        const folder = f.path.split("/").slice(-2, -1)[0] || "";
-        if (folder) wrap.createSpan({ cls: "zc-row-sub", text: f.path.replace(projectPath + "/", "") });
-        row.createSpan({ cls: "zc-row-time", text: relTime(f.mtime) });
-        row.addEventListener("click", () => this.openRel(f.path));
+      const needle = query.trim().toLocaleLowerCase();
+      const filtered = needle
+        ? fs.filter((file) => file.path.toLocaleLowerCase().includes(needle))
+        : fs;
+
+      const card = host.createDiv({ cls: "zd-recent-files" });
+      const head = card.createDiv({ cls: "zd-recent-files__head" });
+      head.createSpan({ text: "文件" });
+      head.createSpan({ text: "修改时间" });
+
+      if (!filtered.length) {
+        card.createDiv({ cls: "zd-recent-files__empty", text: "没有匹配的文件" });
+        return;
       }
-      if (filtered.length > 200) host.createDiv({ text: "仅显示前 200 个结果，请输入关键词缩小范围或切换到目录树" });
+
+      const list = card.createDiv({ cls: "zd-recent-files__list" });
+      for (const f of filtered.slice(0, 200)) {
+        const rel = f.path.startsWith(projectPath + "/") ? f.path.slice(projectPath.length + 1) : f.path;
+        const slashIdx = rel.lastIndexOf("/");
+        const relDir = slashIdx >= 0 ? rel.slice(0, slashIdx) : "";
+        const row = list.createEl("button", {
+          cls: "zd-recent-files__row",
+          attr: { type: "button", title: rel },
+        });
+        const ic = row.createSpan({ cls: "zd-recent-files__icon", attr: { "aria-hidden": "true" } });
+        ic.innerHTML = SVG.fileText;
+        const copy = row.createSpan({ cls: "zd-recent-files__copy" });
+        copy.createSpan({ cls: "zd-recent-files__name", text: f.name });
+        if (relDir) {
+          copy.createSpan({ cls: "zd-recent-files__dir", text: relDir });
+        }
+        row.createSpan({ cls: "zd-recent-files__time", text: relTime(f.mtime) });
+        row.addEventListener("click", () => void this.openRel(f.path));
+      }
+      if (filtered.length > 200) {
+        card.createDiv({
+          cls: "zd-recent-files__more",
+          text: `仅显示前 200 项（共 ${filtered.length} 项），请输入关键词缩小范围或切换到目录树`,
+        });
+      }
     };
 
     search.addEventListener("input", renderFiles);
@@ -4989,24 +5574,12 @@ export class ProjectConsoleView extends FileView {
     }
   }
 
-  /** 版本历史（单轨本地 Git 检查点引擎，取代旧私有快照双轨） */
+  /** 版本历史（单轨本地 Git 检查点引擎，去除重复的旧顶部标题栏） */
   private async versions(c: HTMLElement): Promise<void> {
     const projectPath = this.projPath;
     const epoch = this.fileEpoch;
-    const shell = this.createPanelShell(c, {
-      eyebrow: "版本与检查点",
-      title: "版本历史",
-      meta: this.data?.archived ? "已归档冻结（只读）" : "本地 Git · 无分支",
-    });
-    if (!this.data?.archived) {
-      const ignoreBtn = shell.heading.createEl("button", {
-        cls: "zc-panel-action",
-        text: "忽略规则",
-        attr: { type: "button" },
-      });
-      ignoreBtn.addEventListener("click", () => this.openGitIgnoreModal(c));
-    }
-    await this.renderProjectGitSection(shell.body, c, projectPath, epoch);
+    const body = c.createDiv({ cls: "zc-versions-unified" });
+    await this.renderProjectGitSection(body, c, projectPath, epoch);
   }
 
   /** 编辑项目级 `.home` gitIgnore 规则并同步到 `.gitignore` 受管区块 */
@@ -5108,119 +5681,208 @@ export class ProjectConsoleView extends FileView {
     if (!body.isConnected || projectPath !== this.projPath || epoch !== this.fileEpoch) return;
     loading.remove();
 
-    const rerender = () => {
-      if (!tabContainer.isConnected || projectPath !== this.projPath || epoch !== this.fileEpoch) return;
-      tabContainer.empty();
-      void this.versions(tabContainer);
-    };
-
     if (!state.available) {
       body.createDiv({ cls: "zc-snapshot-meta", text: state.reason || "当前平台不支持本地 Git" });
       return;
     }
 
-    const pendingCount = state.stagedFiles.length + state.unstagedFiles.length;
-    const entries: VersionEntry[] = [];
-    if (!state.archived && pendingCount > 0) {
-      const sample = [...state.stagedFiles, ...state.unstagedFiles].slice(0, 3).join(" · ");
-      entries.push({
-        id: "__staged__",
-        title: `待提交改动（${pendingCount} 个文件）`,
-        timestamp: state.unstagedFiles.length > 0 ? "正在自动暂存…" : "已全部暂存，等待创建检查点",
-        path: sample,
-        source: "auto",
-        sourceLabel: "暂存区",
-        recoverable: false,
-        selected: this.selectedGitCommit === "__staged__",
-        onSelect: () => {
-          this.selectedGitCommit = "__staged__";
-          rerender();
-        },
-      });
-    }
-    for (const commit of state.commits) {
-      entries.push({
-        id: commit.hash,
-        title: commit.message,
-        timestamp: new Date(commit.timestamp).toLocaleString(),
-        path: commit.body ? `${commit.shortHash} · ${commit.body}` : commit.shortHash,
-        source: "manual",
-        sourceLabel: "检查点",
-        recoverable: !state.archived,
-        selected: this.selectedGitCommit === commit.hash,
-        onSelect: () => {
-          this.selectedGitCommit = commit.hash;
-          rerender();
-        },
-      });
-    }
-
-    const selectedCommit = this.selectedGitCommit && this.selectedGitCommit !== "__staged__"
-      ? state.commits.find((item) => item.hash === this.selectedGitCommit)
-      : undefined;
-
-    let diff: VersionDiffPreview | undefined;
-    if (this.selectedGitCommit) {
-      const targetHash = this.selectedGitCommit === "__staged__" ? undefined : this.selectedGitCommit;
-      const d = await this.projectGitService.getProjectDiff(projectPath, targetHash);
-      if (d.available) {
-        diff = {
-          leftLabel: "上一检查点",
-          rightLabel: `${d.label}（+${d.added} / -${d.removed}）`,
-          lines: d.preview.map((line) => ({ kind: line.kind === "same" ? "context" : line.kind, text: line.text })),
-          identical: d.preview.length === 0,
-          truncated: d.truncated,
-          onRestorePreview: selectedCommit && !state.archived
-            ? () => {
-                const modal = new Modal(this.app);
-                modal.modalEl.addClass("zendian-shared-modal");
-                modal.titleEl.setText("恢复到此检查点");
-                modal.contentEl.createEl("p", {
-                  text: `将恢复项目到「${selectedCommit.message}」（${selectedCommit.shortHash}）。恢复前会自动为当前改动创建一份备份检查点，可随时反悔。`,
-                });
-                const bar = new Setting(modal.contentEl);
-                bar.addButton((b) => b.setButtonText("取消").onClick(() => modal.close()));
-                bar.addButton((b) => b.setButtonText("确认恢复").setWarning().onClick(() => {
-                  void (async () => {
-                    for (const file of this.recent(Number.MAX_SAFE_INTEGER)) {
-                      this.activityLog?.markAutomatedPath(file.path, 8000);
-                    }
-                    const res = await this.projectGitService.restoreToCommit(projectPath, selectedCommit.hash, { archived: false });
-                    new Notice(res.message);
-                    modal.close();
-                    if (res.ok) {
-                      this.services.clearProjectCache(projectPath);
-                      await this.loadProjectData();
-                      if (projectPath === this.projPath && epoch === this.fileEpoch) this.render();
-                    }
-                  })();
-                }));
-                modal.open();
-              }
-            : undefined,
-        };
-      }
-    }
+    const pendingFiles: ProjectGitChangedFile[] =
+      state.pendingFiles ??
+      Array.from(new Set([...state.stagedFiles, ...state.unstagedFiles])).map((path) => ({ path, status: "M" as const }));
+    const pendingCount = pendingFiles.length;
 
     const panelHost = body.createDiv({ cls: "zc-version-history-host" });
-    renderVersionHistoryPanel(panelHost, {
-      title: "项目检查点（Git）",
-      scopeNote: state.archived
-        ? "已归档冻结 · 历史只读保留"
-        : pendingCount > 0
-          ? `已暂存 ${state.stagedFiles.length} 个 · 待提交`
-          : "与最新检查点一致",
-      entries,
-      diff,
-      externalGuidance: state.archived
-        ? "项目已归档冻结，已暂停自动暂存与提交。点击右上角「取消归档」即可恢复管理。"
-        : "仅本地独立 Git 管理（无分支，自动忽略默认临时与压缩包文件）；改完自动暂存，点击「新建检查点」手动提交。",
-      onCreateCheckpoint: state.archived
-        ? undefined
-        : () => {
-            void this.openCreateCheckpointPanel(tabContainer);
+    const diffCache = new Map<string, VersionDiffPreview | undefined>();
+    let renderToken = 0;
+
+    const buildEntries = (): VersionEntry[] => {
+      const list: VersionEntry[] = [];
+      if (!state.archived && pendingCount > 0) {
+        const isExpanded = this.selectedGitCommit === "__staged__";
+        list.push({
+          id: "__staged__",
+          title: `待提交改动（${pendingCount}）`,
+          timestamp: state.unstagedFiles.length > 0 ? "正在自动暂存…" : "已全部暂存，等待提交",
+          source: "auto",
+          sourceLabel: "工作区",
+          recoverable: false,
+          selected: isExpanded,
+          expanded: isExpanded,
+          files: isExpanded
+            ? pendingFiles.map((f) => ({
+                path: f.path,
+                status: f.status,
+                selected: this.selectedGitFile === f.path,
+                onSelect: () => {
+                  this.selectedGitCommit = "__staged__";
+                  this.selectedGitFile = f.path;
+                  void updateInPlace();
+                },
+              }))
+            : undefined,
+          onSelect: () => {
+            if (this.selectedGitCommit === "__staged__") {
+              this.selectedGitCommit = null;
+              this.selectedGitFile = null;
+            } else {
+              this.selectedGitCommit = "__staged__";
+              this.selectedGitFile = pendingFiles[0]?.path ?? null;
+            }
+            void updateInPlace();
           },
-    });
+        });
+      }
+      for (const commit of state.commits) {
+        const isExpanded = this.selectedGitCommit === commit.hash;
+        const commitFiles = isExpanded ? this.gitCommitFilesCache.get(commit.hash) : undefined;
+        list.push({
+          id: commit.hash,
+          title: commit.message,
+          timestamp: new Date(commit.timestamp).toLocaleString(),
+          path: commit.body ? `${commit.shortHash} · ${commit.body}` : commit.shortHash,
+          source: "manual",
+          sourceLabel: "检查点",
+          recoverable: !state.archived,
+          selected: isExpanded,
+          expanded: isExpanded,
+          filesLoading: isExpanded && !commitFiles,
+          files: commitFiles?.map((f) => ({
+            path: f.path,
+            status: f.status,
+            selected: this.selectedGitFile === f.path,
+            onSelect: () => {
+              this.selectedGitCommit = commit.hash;
+              this.selectedGitFile = f.path;
+              void updateInPlace();
+            },
+          })),
+          onSelect: () => {
+            if (this.selectedGitCommit === commit.hash) {
+              this.selectedGitCommit = null;
+              this.selectedGitFile = null;
+            } else {
+              this.selectedGitCommit = commit.hash;
+              const cached = this.gitCommitFilesCache.get(commit.hash);
+              this.selectedGitFile = cached?.[0]?.path ?? null;
+            }
+            void updateInPlace();
+          },
+        });
+      }
+      return list;
+    };
+
+    const paint = (diff?: VersionDiffPreview) => {
+      if (!panelHost.isConnected || projectPath !== this.projPath || epoch !== this.fileEpoch) return;
+      // 保留列表与 Diff 内部滚动位置，避免点击文件时闪动和回顶
+      const prevListScroll = panelHost.querySelector<HTMLElement>(".zd-ver-panel__list-col")?.scrollTop ?? 0;
+      const prevDiffScroll = panelHost.querySelector<HTMLElement>(".zd-ver-panel__diff-col")?.scrollTop ?? 0;
+      renderVersionHistoryPanel(panelHost, {
+        title: "项目检查点（Git）",
+        scopeNote: state.archived
+          ? "已归档冻结 · 历史只读保留"
+          : pendingCount > 0
+            ? `已暂存 ${state.stagedFiles.length} 个 · 待提交`
+            : "与最新检查点一致",
+        entries: buildEntries(),
+        diff,
+        externalGuidance: state.archived
+          ? "项目已归档冻结，已暂停自动暂存与提交。点击右上角「取消归档」即可恢复管理。"
+          : "仅本地独立 Git 管理（无分支，自动忽略默认临时与压缩包文件）；改完自动暂存，点击「新建检查点」手动提交。",
+        headerActions: state.archived
+          ? undefined
+          : [
+              {
+                label: "忽略规则",
+                onClick: () => this.openGitIgnoreModal(tabContainer),
+              },
+            ],
+        onCreateCheckpoint: state.archived
+          ? undefined
+          : () => {
+              void this.openCreateCheckpointPanel(tabContainer);
+            },
+      });
+      const nextList = panelHost.querySelector<HTMLElement>(".zd-ver-panel__list-col");
+      const nextDiff = panelHost.querySelector<HTMLElement>(".zd-ver-panel__diff-col");
+      if (nextList) nextList.scrollTop = prevListScroll;
+      if (nextDiff) nextDiff.scrollTop = prevDiffScroll;
+    };
+
+    const updateInPlace = async () => {
+      const myToken = ++renderToken;
+      const activeCommit = this.selectedGitCommit;
+      const activeFile = this.selectedGitFile;
+      // 先立即用缓存状态更新选中态与展开态，绝不清空整个 Tab 导致闪烁
+      const immediateKey = `${activeCommit ?? ""}::${activeFile ?? ""}`;
+      paint(activeCommit ? diffCache.get(immediateKey) : undefined);
+
+      if (activeCommit && activeCommit !== "__staged__" && !this.gitCommitFilesCache.has(activeCommit)) {
+        const files = await this.projectGitService.getCommitChangedFiles(projectPath, activeCommit);
+        if (myToken !== renderToken || !panelHost.isConnected || projectPath !== this.projPath || epoch !== this.fileEpoch) return;
+        this.gitCommitFilesCache.set(activeCommit, files);
+        if (!this.selectedGitFile && files.length > 0) {
+          this.selectedGitFile = files[0].path;
+        }
+        paint(diffCache.get(`${activeCommit}::${this.selectedGitFile ?? ""}`));
+      }
+
+      if (!this.selectedGitCommit) return;
+      const targetHash = this.selectedGitCommit === "__staged__" ? undefined : this.selectedGitCommit;
+      const resolvedFile = this.selectedGitFile ?? undefined;
+      const cacheKey = `${this.selectedGitCommit}::${resolvedFile ?? ""}`;
+      if (diffCache.has(cacheKey)) {
+        paint(diffCache.get(cacheKey));
+        return;
+      }
+
+      const selectedCommit = this.selectedGitCommit !== "__staged__"
+        ? state.commits.find((item) => item.hash === this.selectedGitCommit)
+        : undefined;
+      const d = await this.projectGitService.getProjectDiff(projectPath, targetHash, resolvedFile);
+      if (myToken !== renderToken || !panelHost.isConnected || projectPath !== this.projPath || epoch !== this.fileEpoch) return;
+      const nextDiff: VersionDiffPreview | undefined = d.available
+        ? {
+            leftLabel: "上一检查点",
+            rightLabel: `${d.label}（+${d.added} / -${d.removed}）`,
+            lines: d.preview.map((line) => ({ kind: line.kind === "same" ? "context" : line.kind, text: line.text })),
+            identical: d.preview.length === 0,
+            truncated: d.truncated,
+            onRestorePreview: selectedCommit && !state.archived
+              ? () => {
+                  const modal = new Modal(this.app);
+                  modal.modalEl.addClass("zendian-shared-modal");
+                  modal.titleEl.setText("恢复到此检查点");
+                  modal.contentEl.createEl("p", {
+                    text: `将恢复项目到「${selectedCommit.message}」（${selectedCommit.shortHash}）。恢复前会自动为当前改动创建一份备份检查点，可随时反悔。`,
+                  });
+                  const bar = new Setting(modal.contentEl);
+                  bar.addButton((b) => b.setButtonText("取消").onClick(() => modal.close()));
+                  bar.addButton((b) => b.setButtonText("确认恢复").setWarning().onClick(() => {
+                    void (async () => {
+                      for (const file of this.recent(Number.MAX_SAFE_INTEGER)) {
+                        this.activityLog?.markAutomatedPath(file.path, 8000);
+                      }
+                      const res = await this.projectGitService.restoreToCommit(projectPath, selectedCommit.hash, { archived: false });
+                      new Notice(res.message);
+                      modal.close();
+                      if (res.ok) {
+                        this.services.clearProjectCache(projectPath);
+                        await this.loadProjectData();
+                        if (projectPath === this.projPath && epoch === this.fileEpoch) this.render();
+                      }
+                    })();
+                  }));
+                  modal.open();
+                }
+              : undefined,
+          }
+        : undefined;
+      diffCache.set(cacheKey, nextDiff);
+      paint(nextDiff);
+    };
+
+    void updateInPlace();
   }
 
   private matchesTimelineFilter(event: TimelineEvent, filter = this.timelineFilter): boolean {
@@ -5281,8 +5943,9 @@ export class ProjectConsoleView extends FileView {
     return icons[type] || SVG.circle;
   }
 
-  /** 数据可视化 */
-  private async analytics(c: HTMLElement) {
+  /** 数据可视化（旧底部折叠热力图已移除，保留方法签名避免外部引用断裂） */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  public async analytics(c: HTMLElement) {
     const projectPath = this.projPath;
     const epoch = this.fileEpoch;
     const shell = this.createPanelShell(c, {

@@ -993,7 +993,7 @@ body.theme-dark,
 ) {
     border: 1px solid transparent;
     border-radius: 8px;
-    background: linear-gradient(135deg, #2b5e46 0%, #3d765a 100%);
+    background: var(--zd-shanyin-fill);
     color: #fdfcf9;
     box-shadow: none;
     transition: filter 120ms ease, opacity 120ms ease;
@@ -1011,7 +1011,7 @@ body.theme-dark,
     .zd-task-drawer__primary-btn,
     .zd-proj-form__primary-btn
 ) {
-    background: linear-gradient(135deg, #3c7058 0%, #50896d 100%);
+    background: var(--zd-shanyin-fill);
     color: #f4f7f5;
     box-shadow: none;
 }
@@ -1061,30 +1061,41 @@ body.theme-dark,
     box-shadow: none;
 }
 
-/* 9. 统一全套山隐 5.0 卡片与分组外边框（消除发蓝/发绿/发黑不一致） */
-body.theme-light,
-.theme-light body {
-    --zd-border-hairline: #e4e0d6;
-    --zd-border-hairline-strong: #d4cfc3;
-    --zd-shanyin-paper: #fdfcf9;
-    --zd-shanyin-wash: #f5f3ed;
-    --zd-shanyin-ink: #1f2a24;
-    --zd-shanyin-pine: #2a5a44;
-    --zd-shanyin-line-soft: rgba(31, 42, 36, 0.065);
+/* 9. 山隐共用配色。在 body 计算，避免设置面板局部重映射原生变量造成循环。 */
+body {
+    --zd-shanyin-source: hsl(var(--accent-h), var(--accent-s), var(--accent-l));
+    --zd-shanyin-page: var(--background-primary);
+    --zd-shanyin-ink: var(--text-normal);
+    --zd-shanyin-muted: var(--text-muted);
+    --zd-shanyin-paper: color-mix(in srgb, var(--zd-shanyin-page) 55%, white);
+    --zd-shanyin-wash: color-mix(in srgb, var(--zd-shanyin-pine) 6%, var(--zd-shanyin-page));
+    --zd-shanyin-pine: color-mix(in srgb, var(--zd-shanyin-source) 48%, var(--zd-shanyin-ink));
+    --zd-shanyin-fill: color-mix(in srgb, var(--zd-shanyin-source) 42%, #111);
+    --zd-shanyin-hover: color-mix(in srgb, var(--zd-shanyin-fill) 86%, black);
+    --zd-border-hairline: color-mix(in srgb, var(--zd-shanyin-ink) 13%, transparent);
+    --zd-border-hairline-strong: color-mix(in srgb, var(--zd-shanyin-ink) 22%, transparent);
+    --zd-shanyin-line-soft: color-mix(in srgb, var(--zd-shanyin-ink) 7%, transparent);
     --zd-shanyin-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235a6860' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }
 
 body.theme-dark,
 .theme-dark body {
-    --zd-border-hairline: rgba(255, 255, 255, 0.11);
-    --zd-border-hairline-strong: rgba(255, 255, 255, 0.18);
-    --zd-shanyin-paper: #202422;
-    --zd-shanyin-wash: #1a1e1c;
-    --zd-shanyin-ink: #e8ece9;
-    --zd-shanyin-pine: #6ba389;
-    --zd-shanyin-line-soft: rgba(255, 255, 255, 0.07);
+    --zd-shanyin-paper: color-mix(in srgb, var(--zd-shanyin-page) 96%, white);
+    --zd-shanyin-hover: color-mix(in srgb, var(--zd-shanyin-fill) 93%, white);
     --zd-shanyin-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23aeb8b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     --text-faint: #9aa59e;
+}
+
+/* 保留主题色相，限制彩度。白字实心按钮和正文强调色各自控制明度。 */
+@supports (color: oklch(from red l c h)) {
+    body {
+        --zd-shanyin-pine: oklch(from var(--zd-shanyin-source) clamp(.40, l, .49) min(c, .135) h);
+        --zd-shanyin-fill: oklch(from var(--zd-shanyin-source) clamp(.44, l, .49) min(c, .14) h);
+    }
+    body.theme-dark, .theme-dark body {
+        --zd-shanyin-pine: oklch(from var(--zd-shanyin-source) clamp(.75, l, .84) min(c, .12) h);
+        --zd-shanyin-fill: oklch(from var(--zd-shanyin-source) .51 min(c, .13) h);
+    }
 }
 
 :is(
@@ -1385,7 +1396,7 @@ body.theme-dark,
 }
 
 
-.zd-workspace .zd-page-body:has(.zd-work-drawer:not([hidden])) {
+.zd-workspace .zd-page-body:has(> .zd-work-drawer:not([hidden])) {
   display: grid;
   grid-template-columns: minmax(0,1fr) minmax(300px,340px);
   align-items: start;
@@ -1394,7 +1405,7 @@ body.theme-dark,
 .zd-workspace .zd-work-drawer { position: sticky; top: 16px; min-width: 0; }
 .zd-workspace .zd-page-body > div { min-width: 0; }
 @container zendian-home (max-width: 880px) {
-  .zd-workspace .zd-page-body:has(.zd-work-drawer:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+  .zd-workspace .zd-page-body:has(> .zd-work-drawer:not([hidden])) { grid-template-columns: minmax(0,1fr); }
   .zd-workspace .zd-work-drawer { grid-row: 1; position: static; scroll-margin-top: 72px; }
 }
 .zd-workspace .zd-task-project-filter { width: min(220px,100%); margin-inline-end: auto; }

@@ -43,6 +43,7 @@ export interface ActivityDetailEntry {
 export interface ActivityRangeStats {
   startDate: string;
   endDate: string;
+  daily?: Array<Pick<DailyActivity, "date" | "taskCompleted" | "focusSeconds" | "noteCreated" | "noteEdited">>;
   uniqueFiles: number;
   createdFiles: number;
   editEvents: number;
@@ -329,6 +330,7 @@ export class ActivityLogService {
    * 早于明细采集日期的历史汇总仍保留，但通过 hasLegacyOnlyDays 明确标记。
    */
   getRangeStats(startDate: string, endDate: string): ActivityRangeStats {
+    const daily: NonNullable<ActivityRangeStats["daily"]> = [];
     const uniqueFileSet = new Set<string>();
     const createdFileSet = new Set<string>();
     const projectSet = new Set<string>();
@@ -355,7 +357,10 @@ export class ActivityLogService {
       if (summary) {
         editEvents += summary.noteEdited;
         taskCompleted += summary.taskCompleted;
-        focusSeconds += summary.focusSeconds ?? Math.round(summary.focusMinutes * 60);
+        const seconds = summary.focusSeconds ?? Math.round(summary.focusMinutes * 60);
+        focusSeconds += seconds;
+        daily.push({ date, taskCompleted: summary.taskCompleted, focusSeconds: seconds,
+          noteCreated: summary.noteCreated, noteEdited: summary.noteEdited });
         if (this.isActiveDay(summary)) activeDays++;
         if (dayDetails.length === 0 && (summary.noteCreated > 0 || summary.noteEdited > 0 || summary.taskCompleted > 0)) {
           hasLegacyOnlyDays = true;
@@ -381,6 +386,7 @@ export class ActivityLogService {
     return {
       startDate,
       endDate,
+      daily,
       uniqueFiles: uniqueFileSet.size,
       createdFiles: createdFileSet.size,
       editEvents,

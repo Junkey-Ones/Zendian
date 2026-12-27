@@ -14,6 +14,7 @@ export interface TaskListRow {
   priority: TaskListPriority;
   overdue?: boolean;
   point?: boolean;
+  startOnly?: boolean;
   label: string;
   onToggle: (completed: boolean) => void;
   onOpen: () => void;
@@ -37,6 +38,8 @@ export interface TaskListFilterChip {
 }
 
 export interface TaskListPanelModel {
+  compactMeta?: boolean;
+  singleProject?: boolean;
   title?: string;
   scheduledCount: number;
   unscheduledCount: number;
@@ -368,7 +371,7 @@ export function renderTaskListPanel(
     groupCount.textContent = `${group.rows.length} 项`;
     groupHeader.appendChild(groupCount);
 
-    groupEl.appendChild(groupHeader);
+    if (!model.singleProject) groupEl.appendChild(groupHeader);
 
     const rowsWrap = doc.createElement("div");
     rowsWrap.className = "zd-task-list__rows";
@@ -399,8 +402,9 @@ export function renderTaskListPanel(
       const openBtn = doc.createElement("button");
       openBtn.type = "button";
       openBtn.className = "zd-task-list__row-btn";
-      openBtn.setAttribute("aria-label", row.label);
-      openBtn.title = row.label;
+      const description = row.priority === "normal" ? row.label : row.label + "，优先级：" + PRIORITY_LABEL[row.priority];
+      openBtn.setAttribute("aria-label", description);
+      openBtn.title = description;
       openBtn.addEventListener("click", () => row.onOpen());
 
       const titleSpan = doc.createElement("span");
@@ -414,7 +418,9 @@ export function renderTaskListPanel(
       if (row.dateLabel) {
         const dateSpan = doc.createElement("span");
         dateSpan.className = "zd-task-list__date";
-        dateSpan.textContent = row.dateLabel;
+        dateSpan.textContent = model.compactMeta
+          ? row.dateLabel.replace("（截止未定）", "").replace(/ 截止$/, row.overdue && !row.completed ? "" : " 截止")
+          : row.dateLabel;
         meta.appendChild(dateSpan);
       }
 
@@ -425,14 +431,15 @@ export function renderTaskListPanel(
         meta.appendChild(overdueTag);
       }
 
-      if (row.point) {
+      if (row.point && !model.compactMeta) {
         const pointDot = doc.createElement("span");
         pointDot.className = "zd-task-list__point";
+        if (row.startOnly) pointDot.dataset.startOnly = "true";
         pointDot.setAttribute("aria-hidden", "true");
         meta.appendChild(pointDot);
       }
 
-      if (row.priority !== "normal") {
+      if (row.priority !== "normal" && !(model.compactMeta && row.completed)) {
         const pri = doc.createElement("span");
         pri.className = "zd-task-list__priority";
         pri.dataset.priority = row.priority;

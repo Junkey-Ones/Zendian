@@ -1,30 +1,50 @@
 /* ============================================================
-   ZENdian 5.0「山隐」— 搜索结果与预览面板
+   ZENdian 5.0「山隐」— 搜索结果与预览面板 & 搜索工作区
+   对应稿件：15-search (6432)
    ============================================================ */
 
-.zd-search-panel {
-  --zd-sp-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
-  --zd-sp-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
-  --zd-sp-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
-  --zd-sp-hover: var(--zd-ui-control-hover, var(--zd-bg-hover, rgba(0, 0, 0, 0.04)));
-  --zd-sp-border: var(--zd-ui-divider, var(--zd-border-default, var(--background-modifier-border, #e5e7eb)));
-  --zd-sp-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
-  --zd-sp-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
-  --zd-sp-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
-  --zd-sp-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
-  --zd-sp-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
-  --zd-sp-mark-bg: rgba(245, 198, 66, 0.34);
+section.zd-search-panel {
+  --zd-sp-accent: var(--zd-shanyin-pine);
+  --zd-sp-accent-hover: var(--zd-shanyin-hover);
+  --zd-sp-surface: var(--zd-shanyin-paper, var(--paper, #fdfcf9));
+  --zd-sp-surface-alt: var(--zd-shanyin-wash, #f4f1ea);
+  --zd-sp-hover: rgba(31, 42, 36, 0.045);
+  --zd-sp-border: var(--zd-border-hairline, #e4e0d6);
+  --zd-sp-border-strong: var(--zd-border-hairline-strong, #d4cfc3);
+  --zd-sp-text: var(--zd-shanyin-ink, var(--ink, #1f2a24));
+  --zd-sp-text-muted: #526058;
+  --zd-sp-text-faint: #6c7971;
+  --zd-sp-btn-text: white;
+  --zd-sp-mark-bg: rgba(242, 198, 72, 0.36);
+  --zd-sp-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
 
   container-type: inline-size;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: var(--zd-space-4, 16px);
+  padding: 16px;
   border: 1px solid var(--zd-sp-border);
-  border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
+  border-radius: 12px;
   background: var(--zd-sp-surface);
   color: var(--zd-sp-text);
-  box-shadow: var(--zd-ui-shadow-card, var(--zd-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.05)));
+  box-shadow: none;
+}
+
+.theme-dark section.zd-search-panel,
+body.theme-dark section.zd-search-panel {
+  --zd-sp-accent: var(--zd-shanyin-pine);
+  --zd-sp-accent-hover: var(--zd-shanyin-hover);
+  --zd-sp-surface: var(--zd-shanyin-paper, #202321);
+  --zd-sp-surface-alt: rgba(255, 255, 255, 0.045);
+  --zd-sp-hover: rgba(255, 255, 255, 0.055);
+  --zd-sp-border: var(--zd-border-hairline, rgba(255, 255, 255, 0.1));
+  --zd-sp-border-strong: var(--zd-border-hairline-strong, rgba(255, 255, 255, 0.17));
+  --zd-sp-text: var(--zd-shanyin-ink, #ecebe4);
+  --zd-sp-text-muted: #b5bdb7;
+  --zd-sp-text-faint: #929c95;
+  --zd-sp-btn-text: white;
+  --zd-sp-mark-bg: rgba(242, 198, 72, 0.28);
+  box-shadow: none;
 }
 
 .zd-search-panel *,
@@ -33,20 +53,31 @@
   box-sizing: border-box;
 }
 
-.theme-dark .zd-search-panel {
-  --zd-sp-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
-  --zd-sp-mark-bg: rgba(245, 198, 66, 0.28);
+/* 彻底清除 Obsidian 默认按钮高度、背景与立体阴影（修复搜索命中项重叠） */
+.zd-search-panel button {
+  box-shadow: none;
+  background-image: none;
+  margin: 0;
+  min-height: 0;
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .zd-search-panel__input-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
-  margin-bottom: 10px;
+  padding: 0 12px;
+  margin-bottom: 12px;
   border: 1px solid var(--zd-sp-border-strong);
-  border-radius: var(--zd-radius-md, 8px);
-  background: var(--zd-sp-surface-alt);
+  border-radius: 10px;
+  background: var(--zd-sp-surface);
+}
+
+.zd-search-panel__input-wrap:focus-within {
+  border-color: var(--zd-sp-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--zd-sp-accent) 16%, transparent);
 }
 
 .zd-search-panel__search-icon {
@@ -55,27 +86,36 @@
   flex-shrink: 0;
 }
 
-.zd-search-panel__input {
+.zd-search-panel input.zd-search-panel__input {
   flex: 1 1 auto;
   min-width: 0;
   height: 36px;
-  border: none;
+  border: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--zd-sp-text);
   font-family: inherit;
-  font-size: var(--zd-text-md, 14px);
+  font-size: 13.5px;
   outline: none;
 }
 
-.zd-search-panel__clear-btn {
-  padding: 2px 8px;
+.zd-search-panel button.zd-search-panel__clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 9px;
   border: 1px solid var(--zd-sp-border);
-  border-radius: var(--zd-radius-full, 9999px);
-  background: var(--zd-sp-surface);
+  border-radius: 9999px;
+  background-color: transparent;
   color: var(--zd-sp-text-muted);
-  font-family: inherit;
   font-size: 11px;
   cursor: pointer;
+}
+
+.zd-search-panel button.zd-search-panel__clear-btn:hover {
+  background-color: var(--zd-sp-hover);
+  color: var(--zd-sp-text);
 }
 
 .zd-search-panel__meta-bar {
@@ -84,7 +124,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .zd-search-panel__filters {
@@ -93,27 +133,36 @@
   gap: 6px;
 }
 
-.zd-search-panel__chip {
-  height: 26px;
-  padding: 0 10px;
+.zd-search-panel button.zd-search-panel__chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
   border: 1px solid var(--zd-sp-border);
-  border-radius: var(--zd-radius-full, 9999px);
-  background: var(--zd-sp-surface-alt);
+  border-radius: 9999px;
+  background-color: transparent;
   color: var(--zd-sp-text-muted);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: var(--zd-font-medium, 500);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.zd-search-panel__chip[data-active="true"] {
-  border-color: var(--zd-sp-accent);
-  background: var(--zd-sp-accent);
+.zd-search-panel button.zd-search-panel__chip:hover {
+  background-color: var(--zd-sp-hover);
+  color: var(--zd-sp-text);
+}
+
+.zd-search-panel button.zd-search-panel__chip[data-active="true"] {
+  border-color: transparent;
+  background-color: var(--zd-shanyin-fill);
   color: var(--zd-sp-btn-text);
 }
 
 .zd-search-panel__count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--zd-sp-text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -121,29 +170,30 @@
 .zd-search-panel__notice {
   margin-bottom: 10px;
   padding: 6px 10px;
-  border-radius: var(--zd-radius-md, 8px);
+  border-radius: 8px;
   background: color-mix(in srgb, var(--zd-sp-accent) 9%, transparent);
   color: var(--zd-sp-text-muted);
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
-.zd-search-panel :is(button):focus-visible {
-  outline: var(--zd-ui-focus-ring, 2px solid var(--zd-sp-accent));
-  outline-offset: 2px;
+.zd-search-panel button:focus-visible {
+  outline: 2px solid var(--zd-sp-accent);
+  outline-offset: -1px;
 }
 
 .zd-search-panel__workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(240px, 0.9fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+  gap: 14px;
   min-width: 0;
+  align-items: start;
 }
 
 .zd-search-panel__list,
 .zd-search-panel__preview {
   min-width: 0;
   border: 1px solid var(--zd-sp-border);
-  border-radius: var(--zd-radius-md, 8px);
+  border-radius: 10px;
   background: var(--zd-sp-surface);
   overflow: hidden;
 }
@@ -153,61 +203,93 @@
   flex-direction: column;
 }
 
-.zd-search-panel__hit {
+/* 关键修复：强制覆盖 Obsidian button 的 height/justify-content/box-shadow/white-space */
+.zd-search-panel button.zd-search-panel__hit {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 5px;
   width: 100%;
-  padding: 10px 12px;
-  border: none;
+  height: auto;
+  min-height: 0;
+  padding: 12px 14px;
+  border: 0;
   border-top: 1px solid color-mix(in srgb, var(--zd-sp-border) 72%, transparent);
-  background: transparent;
+  border-radius: 0;
+  background-color: transparent;
   color: inherit;
-  font-family: inherit;
   text-align: left;
+  white-space: normal;
+  line-height: 1.45;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background-color 120ms ease;
 }
 
-.zd-search-panel__hit:first-child {
+.zd-search-panel button.zd-search-panel__hit:first-child {
   border-top: none;
 }
 
-.zd-search-panel__hit:hover {
-  background: var(--zd-sp-hover);
+.zd-search-panel button.zd-search-panel__hit:hover {
+  background-color: var(--zd-sp-hover);
 }
 
-.zd-search-panel__hit[data-selected="true"] {
-  background: color-mix(in srgb, var(--zd-sp-accent) 12%, var(--zd-sp-surface));
+.zd-search-panel button.zd-search-panel__hit[data-selected="true"] {
+  background-color: color-mix(in srgb, var(--zd-sp-accent) 10%, var(--zd-sp-surface));
 }
 
 .zd-search-panel__hit-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
+  width: 100%;
+}
+
+.zd-search-panel__hit-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--zd-sp-text-faint);
+  flex-shrink: 0;
+}
+
+.zd-search-panel__hit-icon[data-kind="task"],
+.zd-search-panel__hit-icon[data-kind="heading"] {
+  color: var(--zd-sp-accent);
+}
+
+.theme-dark .zd-search-panel__hit-icon[data-kind="task"],
+.theme-dark .zd-search-panel__hit-icon[data-kind="heading"] {
+  color: #7ab697;
 }
 
 .zd-search-panel__kind {
   padding: 1px 6px;
-  border-radius: var(--zd-radius-full, 9999px);
+  border-radius: 9999px;
   background: var(--zd-sp-surface-alt);
   color: var(--zd-sp-text-muted);
-  font-size: 10px;
-  font-weight: var(--zd-font-semibold, 600);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
   flex-shrink: 0;
 }
 
 .zd-search-panel__kind[data-kind="task"] {
-  background: color-mix(in srgb, var(--zd-sp-accent) 14%, transparent);
+  background: color-mix(in srgb, var(--zd-sp-accent) 13%, transparent);
   color: var(--zd-sp-accent);
+}
+
+.theme-dark .zd-search-panel__kind[data-kind="task"] {
+  color: #8cc2a6;
 }
 
 .zd-search-panel__hit-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: var(--zd-text-sm, 13px);
-  font-weight: var(--zd-font-semibold, 600);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--zd-sp-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -221,7 +303,8 @@
 }
 
 .zd-search-panel__hit-path {
-  font-size: 11px;
+  width: 100%;
+  font-size: 11.5px;
   color: var(--zd-sp-text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -229,10 +312,15 @@
 }
 
 .zd-search-panel__hit-snippet {
-  font-size: 12px;
-  line-height: 1.5;
+  width: 100%;
+  font-size: 12.5px;
+  line-height: 1.55;
   color: var(--zd-sp-text-muted);
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .zd-search-panel__mark {
@@ -246,27 +334,30 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
-  background: color-mix(in srgb, var(--zd-sp-surface-alt) 50%, var(--zd-sp-surface));
+  padding: 16px;
+  background: var(--zd-sp-surface-alt);
 }
 
 .zd-search-panel__preview-meta {
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--zd-sp-text-faint);
   overflow-wrap: anywhere;
 }
 
 .zd-search-panel__preview-title {
   margin: 0;
-  font-size: var(--zd-text-lg, 16px);
-  font-weight: var(--zd-font-semibold, 600);
+  font-family: var(--zd-sp-serif);
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.35;
+  color: var(--zd-sp-text);
 }
 
 .zd-search-panel__preview-snippet {
   margin: 0;
-  font-size: var(--zd-text-sm, 13px);
-  line-height: 1.65;
+  font-size: 13px;
+  line-height: 1.7;
   color: var(--zd-sp-text-muted);
   overflow-wrap: anywhere;
 }
@@ -275,57 +366,89 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: auto;
-  padding-top: 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--zd-sp-border);
 }
 
-.zd-search-panel__primary-btn,
-.zd-search-panel__secondary-btn {
+.zd-search-panel button.zd-search-panel__primary-btn,
+.zd-search-panel button.zd-search-panel__secondary-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 1 1 120px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: var(--zd-radius-md, 8px);
-  font-family: inherit;
-  font-size: var(--zd-text-sm, 12px);
-  font-weight: var(--zd-font-medium, 500);
+  height: 32px;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
 }
 
-.zd-search-panel__primary-btn {
+.zd-search-panel button.zd-search-panel__primary-btn {
   border: 1px solid transparent;
-  background: var(--zd-sp-accent);
+  background-color: var(--zd-shanyin-fill);
+  background-image: none;
   color: var(--zd-sp-btn-text);
 }
 
-.zd-search-panel__secondary-btn {
+.zd-search-panel button.zd-search-panel__primary-btn:hover {
+  background-color: var(--zd-sp-accent-hover);
+  filter: none;
+}
+
+.zd-search-panel button.zd-search-panel__secondary-btn {
   border: 1px solid var(--zd-sp-border-strong);
-  background: var(--zd-sp-surface);
+  background-color: var(--zd-sp-surface);
+  background-image: none;
   color: var(--zd-sp-text);
 }
 
-.zd-search-panel__primary-btn:hover {
-  filter: brightness(0.94);
-}
-
-.zd-search-panel__secondary-btn:hover {
-  background: var(--zd-sp-hover);
+.zd-search-panel button.zd-search-panel__secondary-btn:hover {
+  background-color: var(--zd-sp-hover);
 }
 
 .zd-search-panel__empty {
-  padding: 24px 16px;
+  padding: 28px 16px;
   border: 1px dashed var(--zd-sp-border-strong);
-  border-radius: var(--zd-radius-md, 8px);
+  border-radius: 10px;
   color: var(--zd-sp-text-faint);
-  font-size: var(--zd-text-sm, 13px);
+  font-size: 13px;
   text-align: center;
 }
 
-@container (max-width: 660px) {
-  .zd-search-panel {
-    padding: var(--zd-space-3, 12px);
+/* ── 搜索工作区顶栏输入框（去除 Obsidian 默认紫色焦点环） ── */
+.zendian-homepage .zd-workspace[data-page="search"] input.zd-query {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--zd-border-hairline-strong, var(--rule));
+  border-radius: 10px;
+  background: var(--zd-shanyin-paper, var(--paper));
+  color: var(--zd-shanyin-ink, var(--ink));
+  box-shadow: none;
+  font-size: 14px;
+}
+
+.zendian-homepage .zd-workspace[data-page="search"] input.zd-query:focus,
+.zendian-homepage .zd-workspace[data-page="search"] input.zd-query:focus-visible {
+  border-color: var(--zd-shanyin-pine);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--zd-shanyin-pine) 14%, transparent);
+  outline: none;
+}
+
+.theme-dark .zendian-homepage .zd-workspace[data-page="search"] input.zd-query:focus,
+.theme-dark .zendian-homepage .zd-workspace[data-page="search"] input.zd-query:focus-visible {
+  border-color: #6ba389;
+  box-shadow: 0 0 0 2px rgba(107, 163, 137, 0.2);
+}
+
+@container (max-width: 680px) {
+  section.zd-search-panel {
+    padding: 12px;
   }
 
   .zd-search-panel__workspace {
@@ -334,7 +457,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .zd-search-panel__hit {
+  .zd-search-panel button.zd-search-panel__hit {
     transition: none;
   }
 }

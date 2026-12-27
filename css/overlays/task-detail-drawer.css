@@ -3,7 +3,7 @@
    ============================================================ */
 
 .zd-task-drawer {
-  --zd-td-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
+  --zd-td-accent: var(--zd-shanyin-pine);
   --zd-td-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
   --zd-td-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
   --zd-td-border: var(--zd-ui-divider, var(--zd-border-default, var(--background-modifier-border, #e5e7eb)));
@@ -12,7 +12,7 @@
   --zd-td-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
   --zd-td-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #5f6f66)));
   --zd-td-danger: var(--zd-error, #b91c1c);
-  --zd-td-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+  --zd-td-btn-text: white;
 
   color-scheme: light;
   container-type: inline-size;
@@ -25,8 +25,21 @@
   border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
   background: var(--zd-td-surface);
   color: var(--zd-td-text);
-  box-shadow: var(--zd-ui-shadow-dialog, var(--zd-shadow-md));
+  box-shadow: none;
   overflow: visible;
+}
+
+/* 扁平化抽屉：压过 unified-ui.css 的 (0,2,0) 多层阴影 */
+.theme-light aside.zd-task-drawer,
+.theme-dark aside.zd-task-drawer {
+  box-shadow: none;
+}
+
+/* 屏蔽 Obsidian 默认 button:not(.clickable-icon) 背景/阴影/固定高度污染 */
+.zd-task-drawer button {
+  box-shadow: none;
+  background-image: none;
+  text-shadow: none;
 }
 
 .zd-task-drawer *,
@@ -37,7 +50,7 @@
 
 .theme-dark .zd-task-drawer {
   color-scheme: dark;
-  --zd-td-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+  --zd-td-accent: var(--zd-shanyin-pine);
   --zd-td-text-faint: var(--zd-ui-text-faint, var(--text-faint, #9aa59e));
   --zd-td-danger: #fca5a5;
 }
@@ -49,37 +62,43 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--zd-td-border);
   border-radius: 14px 14px 0 0;
   background: var(--zd-shanyin-paper, var(--zd-td-surface));
 }
 
-.zd-task-drawer__title {
+.zd-task-drawer .zd-task-drawer__title {
   margin: 0;
-  font-size: var(--zd-text-md, 15px);
+  font-family: var(--book, "Songti SC", "STSong", "Noto Serif SC", Georgia, serif);
+  font-size: 16px;
   font-weight: var(--zd-font-semibold, 600);
+  letter-spacing: 0.01em;
 }
 
-.zd-task-drawer__close-btn {
+.zd-task-drawer button.zd-task-drawer__close-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
   border: none;
   border-radius: var(--zd-radius-full, 9999px);
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-td-text-muted);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
 
-.zd-task-drawer__close-btn:hover {
-  background: var(--zd-td-surface-alt);
+.zd-task-drawer button.zd-task-drawer__close-btn:hover {
+  background-color: var(--zd-td-surface-alt);
   color: var(--zd-td-text);
+  box-shadow: none;
 }
 
 .zd-task-drawer__alert {
@@ -103,8 +122,8 @@
 .zd-task-drawer__body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 12px 14px;
 }
 
 .zd-task-drawer__field {
@@ -123,7 +142,7 @@
 .zd-task-drawer__row-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .zd-task-drawer__date-wrap {
@@ -134,32 +153,45 @@
 }
 
 .zd-task-drawer__date-wrap .zd-task-drawer__input {
-  padding-right: 28px;
+  padding: 6px 24px 6px 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.zd-task-drawer__date-clear {
+.zd-task-drawer__date-wrap .zd-task-drawer__input::-webkit-calendar-picker-indicator {
+  margin-left: -2px;
+  padding: 0;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.zd-task-drawer button.zd-task-drawer__date-clear {
   position: absolute;
-  right: 4px;
+  right: 3px;
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
   padding: 0;
   border: none;
   border-radius: var(--zd-radius-full, 9999px);
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-td-text-muted);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
 }
 
-.zd-task-drawer__date-clear:hover {
-  background: var(--zd-td-surface-alt);
+.zd-task-drawer button.zd-task-drawer__date-clear:hover {
+  background-color: var(--zd-td-surface-alt);
   color: var(--zd-td-text);
+  box-shadow: none;
 }
 
 .zd-task-drawer__date-clear[hidden],
@@ -172,11 +204,13 @@
 .zd-task-drawer__textarea {
   width: 100%;
   min-width: 0;
-  min-height: 36px;
-  padding: 7px 12px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: 1px solid var(--zd-td-border-strong);
   border-radius: var(--zd-ui-radius-control, var(--zd-radius-md, 8px));
   background: var(--zd-td-surface-alt);
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-td-text);
   font-family: inherit;
   font-size: 13px;
@@ -203,7 +237,7 @@
 }
 
 .zd-task-drawer__textarea {
-  min-height: 76px;
+  min-height: 58px;
   resize: vertical;
   line-height: 1.5;
 }
@@ -230,11 +264,15 @@
   background: var(--zd-td-surface-alt);
 }
 
-.zd-task-drawer__seg-btn {
+.zd-task-drawer button.zd-task-drawer__seg-btn {
+  height: 30px;
   min-height: 30px;
+  padding: 0 6px;
   border: none;
   border-radius: 6px;
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-td-text-muted);
   font-family: inherit;
   font-size: 12px;
@@ -243,44 +281,50 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.zd-task-drawer__seg-btn:hover:not([data-active="true"]) {
+.zd-task-drawer button.zd-task-drawer__seg-btn:hover:not([data-active="true"]) {
   color: var(--zd-td-text);
-  background: color-mix(in srgb, var(--zd-td-text) 5%, transparent);
+  background-color: color-mix(in srgb, var(--zd-td-text) 6%, transparent);
+  box-shadow: none;
 }
 
-.zd-task-drawer__seg-btn[data-active="true"] {
-  background: var(--zd-td-accent);
-  color: var(--zd-td-btn-text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+.zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"] {
+  background-color: var(--zd-shanyin-fill);
+  color: #fdfcf9;
+  box-shadow: none;
 }
 
-.zd-task-drawer__seg-btn[data-active="true"][data-priority="urgent"] {
-  background: #c24141;
+.theme-dark .zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"] {
+  background-color: var(--zd-shanyin-fill);
+  color: #f4f7f5;
+}
+
+.zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"][data-priority="urgent"] {
+  background-color: #c24141;
   color: #ffffff;
 }
 
-.zd-task-drawer__seg-btn[data-active="true"][data-priority="high"] {
-  background: #b45309;
+.zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"][data-priority="high"] {
+  background-color: #b45309;
   color: #ffffff;
 }
 
-.zd-task-drawer__seg-btn[data-active="true"][data-priority="low"] {
-  background: #5b6862;
+.zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"][data-priority="low"] {
+  background-color: #5b6862;
   color: #ffffff;
 }
 
-.theme-dark .zd-task-drawer__seg-btn[data-active="true"][data-priority="urgent"] {
-  background: #b84b4b;
+.theme-dark .zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"][data-priority="urgent"] {
+  background-color: #a94444;
   color: #fff5f5;
 }
 
-.theme-dark .zd-task-drawer__seg-btn[data-active="true"][data-priority="high"] {
-  background: #b7791f;
+.theme-dark .zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"][data-priority="high"] {
+  background-color: #a86f24;
   color: #fffbeb;
 }
 
-.theme-dark .zd-task-drawer__seg-btn[data-active="true"][data-priority="low"] {
-  background: #4d5953;
+.theme-dark .zd-task-drawer button.zd-task-drawer__seg-btn[data-active="true"][data-priority="low"] {
+  background-color: #4d5953;
   color: #f1f5f3;
 }
 
@@ -294,46 +338,57 @@
   background: var(--zd-td-surface-alt);
 }
 
-.zd-task-drawer__link-open {
+.zd-task-drawer button.zd-task-drawer__link-open {
   flex: 1 1 auto;
   min-width: 0;
+  height: auto;
+  min-height: 0;
   padding: 0;
   border: none;
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-td-text);
   font-family: inherit;
   font-size: 12px;
   text-align: left;
+  justify-content: flex-start;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.zd-task-drawer__link-open:hover:not(:disabled) {
+.zd-task-drawer button.zd-task-drawer__link-open:hover:not(:disabled) {
+  background-color: transparent;
   color: var(--zd-td-accent);
   text-decoration: underline;
+  box-shadow: none;
 }
 
-.zd-task-drawer__link-rm {
+.zd-task-drawer button.zd-task-drawer__link-rm {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
   border: none;
   border-radius: var(--zd-radius-full, 9999px);
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-td-text-muted);
   font-size: 15px;
   flex-shrink: 0;
   cursor: pointer;
 }
 
-.zd-task-drawer__link-rm:hover {
-  background: color-mix(in srgb, var(--zd-td-text) 8%, transparent);
+.zd-task-drawer button.zd-task-drawer__link-rm:hover {
+  background-color: color-mix(in srgb, var(--zd-td-text) 8%, transparent);
   color: var(--zd-td-text);
+  box-shadow: none;
 }
 
 .zd-task-drawer__subtasks {
@@ -395,7 +450,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  padding: 11px 14px max(11px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--zd-td-border);
   border-radius: 0 0 14px 14px;
   background: var(--zd-shanyin-paper, var(--zd-td-surface));
@@ -408,15 +463,18 @@
   margin-left: auto;
 }
 
-.zd-task-drawer__primary-btn,
-.zd-task-drawer__secondary-btn,
-.zd-task-drawer__danger-btn {
+.zd-task-drawer button.zd-task-drawer__primary-btn,
+.zd-task-drawer button.zd-task-drawer__secondary-btn,
+.zd-task-drawer button.zd-task-drawer__danger-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 32px;
+  min-height: 32px;
   padding: 0 14px;
   border-radius: var(--zd-radius-md, 8px);
+  background-image: none;
+  box-shadow: none;
   font-family: inherit;
   font-size: 12px;
   font-weight: var(--zd-font-medium, 500);
@@ -424,28 +482,48 @@
   white-space: nowrap;
 }
 
-.zd-task-drawer__primary-btn {
+.zd-task-drawer button.zd-task-drawer__primary-btn {
   border: 1px solid transparent;
-  background: var(--zd-td-accent);
-  color: var(--zd-td-btn-text);
+  background-color: var(--zd-shanyin-fill);
+  color: #fdfcf9;
 }
 
-.zd-task-drawer__primary-btn:disabled {
+.theme-dark .zd-task-drawer button.zd-task-drawer__primary-btn {
+  background-color: var(--zd-shanyin-fill);
+  color: #f4f7f5;
+}
+
+.zd-task-drawer button.zd-task-drawer__primary-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: none;
+}
+
+.zd-task-drawer button.zd-task-drawer__primary-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
-.zd-task-drawer__secondary-btn {
+.zd-task-drawer button.zd-task-drawer__secondary-btn {
   border: 1px solid var(--zd-td-border-strong);
-  background: var(--zd-td-surface);
+  background-color: var(--zd-td-surface);
   color: var(--zd-td-text);
 }
 
-.zd-task-drawer__danger-btn {
+.zd-task-drawer button.zd-task-drawer__secondary-btn:hover:not(:disabled) {
+  background-color: var(--zd-td-surface-alt);
+  box-shadow: none;
+}
+
+.zd-task-drawer button.zd-task-drawer__danger-btn {
   border: none;
-  background: transparent;
+  background-color: transparent;
   color: var(--zd-td-danger);
   padding: 0 8px;
+}
+
+.zd-task-drawer button.zd-task-drawer__danger-btn:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--zd-td-danger) 12%, transparent);
+  box-shadow: none;
 }
 
 .zd-task-drawer :is(button, input, select, textarea):focus-visible {
@@ -506,7 +584,7 @@
   font-size: 14px;
 }
 
-@container (max-width: 400px) {
+@container (max-width: 268px) {
   .zd-task-drawer__row-2 {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -523,40 +601,43 @@
     min-height: 40px;
   }
 
-  .zd-task-drawer__seg-btn {
+  .zd-task-drawer button.zd-task-drawer__seg-btn {
+    height: 38px;
     min-height: 38px;
     font-size: 13px;
   }
 
-  .zd-task-drawer__close-btn,
-  .zd-task-drawer__link-rm,
-  .zd-task-drawer__date-clear {
+  .zd-task-drawer button.zd-task-drawer__close-btn,
+  .zd-task-drawer button.zd-task-drawer__link-rm,
+  .zd-task-drawer button.zd-task-drawer__date-clear {
     width: 34px;
     height: 34px;
+    min-height: 34px;
   }
 
   .zd-task-drawer__date-wrap .zd-task-drawer__input {
     padding-right: 40px;
   }
 
-  .zd-task-drawer > .zd-task-drawer__footer :is(.zd-task-drawer__primary-btn, .zd-task-drawer__secondary-btn, .zd-task-drawer__danger-btn) {
+  .zd-task-drawer > .zd-task-drawer__footer button:is(.zd-task-drawer__primary-btn, .zd-task-drawer__secondary-btn, .zd-task-drawer__danger-btn) {
     min-height: 38px;
     height: 38px;
   }
 }
 
 @media (pointer: coarse) {
-  .zd-task-drawer__seg-btn,
-  .zd-task-drawer__primary-btn,
-  .zd-task-drawer__secondary-btn,
-  .zd-task-drawer__danger-btn {
+  .zd-task-drawer button.zd-task-drawer__seg-btn,
+  .zd-task-drawer button.zd-task-drawer__primary-btn,
+  .zd-task-drawer button.zd-task-drawer__secondary-btn,
+  .zd-task-drawer button.zd-task-drawer__danger-btn {
     min-height: 36px;
   }
 
-  .zd-task-drawer__link-rm,
-  .zd-task-drawer__date-clear {
+  .zd-task-drawer button.zd-task-drawer__link-rm,
+  .zd-task-drawer button.zd-task-drawer__date-clear {
     width: 32px;
     height: 32px;
+    min-height: 32px;
   }
 }
 
@@ -568,3 +649,29 @@
     transition: none;
   }
 }
+
+/* 按表单自身宽度排版，兼容侧栏、弹窗和任务页。 */
+.zd-task-drawer__identity {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.zd-task-drawer__project-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--zd-td-text);
+  line-height: 24px;
+}
+.zd-task-drawer .zd-task-drawer__row-2 { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 465px) {
+  .zd-task-drawer .zd-task-drawer__row-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(126px, .8fr);
+  }
+  .zd-task-drawer__identity { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .zd-task-drawer__project-name { line-height: 34px; }
+  .zd-task-drawer .zd-task-drawer__body { padding: 14px 18px; gap: 12px; }
+}
+.zd-task-drawer .zd-task-drawer__hint:empty { display: none; }

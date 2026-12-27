@@ -9,6 +9,7 @@ import { ReadingPositionService } from "./services/ReadingPositionService";
  */
 
 import { Notice, Platform, Plugin, TFile } from "obsidian";
+import { projectIdentityTags, supplementProjectTags } from "./homepage/services/project-tag-service";
 import { installPanelPlacementTracking } from "./ui/panel-placement";
 import { EventBus, Events } from "./core/event-bus";
 import { SettingsManager } from "./core/settings-manager";
@@ -18,6 +19,7 @@ import { ModuleManager } from "./core/module-manager";
 import { ActivityLogService } from "./services/ActivityLogService";
 import { ProjectMetadataService } from "./services/ProjectMetadataService";
 import { parseGitIgnoreList } from "./homepage/services/project-git-service";
+import { createZENdianAPI, type ZENdianAPIV1 } from "./services/zendian-api";
 import { TaskSyncService } from "./services/TaskSyncService";
 import { FocusClockController } from "./focus-clock/FocusClockController";
 
@@ -82,6 +84,7 @@ export default class ZENdianPlugin extends Plugin {
   public activityLogService!: ActivityLogService;
   public projectMetadataService!: ProjectMetadataService;
   public taskSyncService!: TaskSyncService;
+  public api?: ZENdianAPIV1;
   private focusClock?: FocusClockController;
   private unloading = false;
   private lastProjectReconcileNoticeAt = 0;
@@ -106,6 +109,15 @@ export default class ZENdianPlugin extends Plugin {
     this.activityLogService = new ActivityLogService(this.app, this.events);
     this.projectMetadataService = new ProjectMetadataService(this.app);
     this.taskSyncService = new TaskSyncService(this.app, this.activityLogService);
+    this.api = createZENdianAPI({
+      app: this.app,
+      getAiSettings: () => this.settingsManager.getSettings().aiBridge,
+      getCurrentProjectPath: () => {
+        const active = this.app.workspace.getActiveViewOfType(ProjectConsoleView);
+        return active?.file?.parent?.path ?? null;
+      },
+      taskSyncService: this.taskSyncService,
+    });
     await this.activityLogService.load();
     // Start the shared project services during plugin startup, not only when
     // a project console happens to be opened.  Offline edits made while
@@ -235,7 +247,7 @@ export default class ZENdianPlugin extends Plugin {
     // 注册项目控制台 View（.home 文件）
     this.registerView(
       VIEW_TYPE_PROJECT_CONSOLE,
-      (leaf) => new ProjectConsoleView(leaf, this.taskSyncService, this.settingsManager, this.events, this.activityLogService)
+      (leaf) => new ProjectConsoleView(leaf, this.taskSyncService, this.settingsManager, this.events, this.activityLogService, reading)
     );
     this.registerExtensions(["home"], VIEW_TYPE_PROJECT_CONSOLE);
 
@@ -335,6 +347,17 @@ export default class ZENdianPlugin extends Plugin {
         this.app.vault.on("create", (file) => {
           if (file instanceof TFile && file.extension === "md") {
             this.activityLogService.logActivity("note_created", file.path, metaFor(file.path));
+            const path = file.path;
+            if (projectRefs.some(p => path.startsWith(p.folderPath + "/"))) {
+              void (async () => {
+                const { ProjectRegistry } = await import("./homepage/services/ProjectRegistry");
+                const { projects, errors } = await new ProjectRegistry(this.app).discover();
+                const project = projects.find(p => p.state === "ready" && path.startsWith(p.folderPath + "/"));
+                if (!project || project.data.archived || errors.some(p => p.startsWith(project.folderPath + "/"))) return;
+                const valid = () => !this.unloading && file.path === path;
+                await supplementProjectTags(this.app, file, projectIdentityTags(project.data.type, project.data.name), valid);
+              })().catch(error => console.warn("[ZENdian] 新笔记标签未补齐", error));
+            }
           } else if (file instanceof TFile && file.extension === "home") {
             void refreshProjectRefs();
           }
@@ -362,6 +385,7 @@ export default class ZENdianPlugin extends Plugin {
 
   onunload() {
     this.unloading = true;
+    this.api = undefined;
     this.focusClock?.unload();
     for (const type of [VIEW_TYPE_PROJECT_CREATE, VIEW_TYPE_HOMEPAGE_TASK_CREATE, VIEW_TYPE_PROJECT_TASK_CREATE, VIEW_TYPE_ZENDIAN_FORM_POPOUT]) {
       this.app.workspace.detachLeavesOfType(type);

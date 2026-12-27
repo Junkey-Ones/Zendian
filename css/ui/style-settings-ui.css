@@ -2080,86 +2080,398 @@
 }
 
 /* ============================================================
-   山隐 5.0 设置中心（对应稿 18–24）
+   山隐 5.0 设置中心（对应稿 18–21 & 01-home）
    Scoped under .zendian-settings-wrapper.zd-settings-layout so
-   it deterministically overrides legacy rules and unified-ui.css
-   without touching files outside settings ownership.
+   it deterministically overrides legacy rules, Obsidian theme
+   defaults, Border theme, and unified-ui.css.
    ============================================================ */
 
 .zendian-settings-wrapper.zd-settings-layout {
-    --zd-st-bg: var(--zd-bg-primary, var(--background-primary));
-    --zd-st-rail: var(--zd-bg-secondary, var(--background-primary-alt));
-    --zd-st-paper: color-mix(in srgb, var(--zd-bg-primary, var(--background-primary)) 82%, #ffffff 18%);
-    --zd-st-line: var(--zd-ui-border, var(--background-modifier-border));
-    --zd-st-ink: var(--zd-text-primary, var(--text-normal));
-    --zd-st-muted: var(--zd-text-secondary, var(--text-muted));
-    --zd-st-faint: var(--zd-text-tertiary, var(--text-faint));
-    --zd-st-accent: var(--zd-primary, var(--interactive-accent));
-    --zd-st-mist: color-mix(in srgb, var(--zd-st-accent) 11%, transparent);
-    --zd-st-mist-strong: color-mix(in srgb, var(--zd-st-accent) 17%, transparent);
-    --zd-st-radius: var(--zd-ui-radius-card, 12px);
-    --zd-st-radius-sm: var(--zd-ui-radius-control, 8px);
+    /* 共用山隐主题配色 */
+    --zd-st-bg: var(--zd-shanyin-page);
+    --zd-st-rail: var(--zd-shanyin-wash);
+    --zd-st-paper: var(--zd-shanyin-paper);
+    --zd-st-ink: var(--zd-shanyin-ink);
+    --zd-st-muted: var(--zd-shanyin-muted);
+    --zd-st-faint: var(--zd-shanyin-muted);
+    --zd-st-jade: var(--zd-shanyin-pine);
+    --zd-st-jade-text: var(--zd-shanyin-pine);
+    --zd-st-jade-fg: #fdfcf9;
+    --zd-st-rule: color-mix(in srgb, var(--zd-st-ink) 14%, transparent);
+    --zd-st-rule-soft: color-mix(in srgb, var(--zd-st-ink) 9%, transparent);
+    --zd-st-wash: color-mix(in srgb, var(--zd-st-jade) 9%, transparent);
+    --zd-st-wash-strong: color-mix(in srgb, var(--zd-st-jade) 15%, transparent);
+    --zd-st-book: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+    --zd-st-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2358615a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    --zd-st-radius: 12px;
+    --zd-st-radius-sm: 8px;
+
+    /* 将设置面板原生控件映射到同一配色 */
+    --zd-primary: var(--zd-st-jade);
+    --zd-text-primary: var(--zd-st-ink);
+    --zd-text-secondary: var(--zd-st-muted);
+    --zd-text-tertiary: var(--zd-st-faint);
+    --zd-text-inverse: var(--zd-st-jade-fg);
+    --zd-ui-page: var(--zd-st-bg);
+    --zd-ui-control: var(--zd-st-paper);
+    --zd-ui-text: var(--zd-st-ink);
+    --zd-ui-divider: var(--zd-st-rule);
+    --zd-settings-card: var(--zd-st-paper);
+    --zd-settings-line: var(--zd-st-rule);
+    --zd-settings-shadow: none;
+    --zd-settings-shadow-hover: none;
+    --interactive-accent: var(--zd-st-jade);
+    --interactive-accent-hover: color-mix(in srgb, var(--zd-st-jade) 88%, var(--zd-st-ink));
+    --interactive-normal: var(--zd-st-paper);
+    --interactive-hover: var(--zd-st-wash);
+    --text-accent: var(--zd-st-jade-text);
+    --text-on-accent: var(--zd-st-jade-fg);
+    --text-normal: var(--zd-st-ink);
+    --text-muted: var(--zd-st-muted);
+    --text-faint: var(--zd-st-faint);
+    --background-primary: var(--zd-st-bg);
+    --background-primary-alt: var(--zd-st-rail);
+    --background-secondary: var(--zd-st-paper);
+    --background-modifier-border: var(--zd-st-rule);
+    --background-modifier-border-hover: color-mix(in srgb, var(--zd-st-ink) 24%, transparent);
+    --background-modifier-hover: var(--zd-st-wash);
+    --background-modifier-form-field: var(--zd-st-bg);
+    --toggle-thumb-color: var(--zd-st-jade-fg);
+    --input-shadow: none;
+    --input-shadow-hover: none;
+    --button-shadow: none;
 
     container-type: inline-size;
     container-name: zd-settings;
     width: 100%;
-    max-width: 1180px;
-    min-height: 540px;
-    margin: 0 auto;
+    max-width: 100%;
+    min-height: 480px;
+    margin: 0;
     padding: 0;
     color: var(--zd-st-ink);
     background: transparent;
 }
 
-body.theme-dark .zendian-settings-wrapper.zd-settings-layout {
-    --zd-st-paper: color-mix(in srgb, var(--background-secondary) 86%, var(--background-primary) 14%);
-    --zd-st-mist: color-mix(in srgb, var(--zd-st-accent) 18%, transparent);
-    --zd-st-mist-strong: color-mix(in srgb, var(--zd-st-accent) 26%, transparent);
+body.theme-dark .zendian-settings-wrapper.zd-settings-layout,
+.theme-dark .zendian-settings-wrapper.zd-settings-layout {
+    /* 深色模式使用浅强调色与深色前景 */
+    --zd-st-jade-fg: #121212;
+    --zd-st-rule: color-mix(in srgb, var(--zd-st-ink) 14%, transparent);
+    --zd-st-rule-soft: color-mix(in srgb, var(--zd-st-ink) 9%, transparent);
+    --zd-st-wash: color-mix(in srgb, var(--zd-st-jade) 13%, transparent);
+    --zd-st-wash-strong: color-mix(in srgb, var(--zd-st-jade) 20%, transparent);
+    --zd-st-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23bcbdb6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }
 
-/* ── Outer Shell: Left Rail + Right Main ── */
+/* ── Global Flat Reset for Obsidian Modal Theme Pollution ── */
+.zendian-settings-wrapper.zd-settings-layout :is(button, .clickable-icon, .extra-setting-button) {
+    box-shadow: none;
+    background-image: none;
+    text-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout :is(button, input, select, textarea):focus:not(:focus-visible) {
+    outline: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout :is(button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--zd-st-jade);
+    outline-offset: 2px;
+}
+
+/* Obsidian native toggles — flat, symmetrical 3px inset on both ON/OFF states.
+   Obsidian 1.16 uses standalone CSS `translate`, so explicitly reset it to avoid double-shifting. */
+.zendian-settings-wrapper.zd-settings-layout .checkbox-container {
+    --toggle-width: 40px;
+    --toggle-thumb-width: 16px;
+    --toggle-thumb-height: 16px;
+    --toggle-border-width: 3px;
+    width: 40px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background-color: color-mix(in srgb, var(--zd-st-ink) 18%, transparent);
+    background-image: none;
+    box-shadow: inset 0 0 0 1px var(--zd-st-rule);
+    transition: background-color 140ms ease, box-shadow 140ms ease;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .checkbox-container::after {
+    top: 3px;
+    bottom: auto;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--zd-st-paper);
+    background-image: none;
+    box-shadow: none;
+    translate: none;
+    transform: translateX(0);
+    transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .checkbox-container.is-enabled {
+    background-color: var(--zd-st-jade);
+    background-image: none;
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .checkbox-container.is-enabled::after {
+    background-color: var(--zd-st-jade-fg);
+    translate: none;
+    transform: translateX(18px);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .setting-item-control {
+    gap: 10px;
+}
+
+/* Hide redundant theme-injected slider badge next to our editable numeric input */
+.zendian-settings-wrapper.zd-settings-layout .setting-item-control .slider-value {
+    display: none;
+}
+
+/* Quiet reset button when value equals default; highlight when modified */
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-row-reset.is-default {
+    opacity: 0.28;
+    cursor: default;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-row-reset.is-default:hover {
+    opacity: 0.52;
+    background: transparent;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-row-reset.is-modified {
+    opacity: 1;
+    color: var(--zd-st-jade-text);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-row-reset.is-modified:hover {
+    background: var(--zd-st-wash);
+}
+
+/* Obsidian native text/number/search/textarea inputs — flat hairline */
+.zendian-settings-wrapper.zd-settings-layout :is(input[type="text"], input[type="number"], input[type="search"], textarea) {
+    height: 30px;
+    min-height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius-sm);
+    background-color: var(--zd-st-bg);
+    background-image: none;
+    color: var(--zd-st-ink);
+    font-size: 12.5px;
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout :is(input[type="text"], input[type="number"], input[type="search"], textarea)::placeholder {
+    color: var(--zd-st-faint);
+}
+
+.zendian-settings-wrapper.zd-settings-layout :is(input[type="text"], input[type="number"], input[type="search"], textarea):hover {
+    border-color: color-mix(in srgb, var(--zd-st-ink) 26%, transparent);
+}
+
+.zendian-settings-wrapper.zd-settings-layout :is(input[type="text"], input[type="number"], input[type="search"], textarea):focus {
+    border-color: var(--zd-st-jade);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--zd-st-jade) 18%, transparent);
+    outline: none;
+}
+
+/* Obsidian native selects — single clean chevron, no double-arrow bevel */
+.zendian-settings-wrapper.zd-settings-layout select.dropdown,
+.zendian-settings-wrapper.zd-settings-layout select {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 28px 0 10px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius-sm);
+    background-color: var(--zd-st-bg);
+    background-image: var(--zd-st-chevron);
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 14px 14px;
+    color: var(--zd-st-ink);
+    font-size: 12.5px;
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.zendian-settings-wrapper.zd-settings-layout select.dropdown:hover,
+.zendian-settings-wrapper.zd-settings-layout select:hover {
+    border-color: color-mix(in srgb, var(--zd-st-ink) 26%, transparent);
+}
+
+/* Sliders — flat jade thumb & track */
+.zendian-settings-wrapper.zd-settings-layout input[type="range"].slider {
+    width: clamp(92px, 18cqi, 148px);
+    min-width: 84px;
+    height: 4px;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--zd-st-ink) 16%, transparent);
+    box-shadow: none;
+    accent-color: var(--zd-st-jade);
+}
+
+.zendian-settings-wrapper.zd-settings-layout input[type="range"].slider::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--zd-st-jade);
+    border-radius: 9999px;
+    background: var(--zd-st-paper);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout input.zendian-slider-value {
+    width: 56px !important;
+    min-width: 56px;
+    padding: 0 6px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Extra icon reset buttons inside Setting rows */
+.zendian-settings-wrapper.zd-settings-layout .setting-item-control .extra-setting-button,
+.zendian-settings-wrapper.zd-settings-layout .setting-item-control .clickable-icon {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--zd-st-faint);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .setting-item-control .extra-setting-button:hover,
+.zendian-settings-wrapper.zd-settings-layout .setting-item-control .clickable-icon:hover {
+    background: var(--zd-st-wash);
+    color: var(--zd-st-ink);
+}
+
+/* Card-level reset & standard Obsidian buttons */
+.zendian-settings-wrapper.zd-settings-layout button.zendian-card-reset,
+.zendian-settings-wrapper.zd-settings-layout button.zendian-git-check-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    min-height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 7px;
+    background: transparent;
+    color: var(--zd-st-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    box-shadow: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.zendian-settings-wrapper.zd-settings-layout button.zendian-card-reset:hover,
+.zendian-settings-wrapper.zd-settings-layout button.zendian-git-check-btn:hover {
+    border-color: color-mix(in srgb, var(--zd-st-jade) 36%, var(--zd-st-rule));
+    background: var(--zd-st-wash);
+    color: var(--zd-st-ink);
+}
+
+.zendian-settings-wrapper.zd-settings-layout button.mod-cta {
+    border-color: transparent;
+    background: var(--zd-st-jade);
+    color: var(--zd-st-jade-fg);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout button.mod-cta:hover {
+    filter: brightness(1.06);
+}
+
+/* Unlock full widescreen inside Obsidian setting tab (scoped strictly to ZENdian) */
+.modal.mod-settings .vertical-tab-content:not(.setting-page):has(.zendian-settings-wrapper.zd-settings-layout) {
+    padding-inline: clamp(16px, 2.5vw, 32px);
+}
+
+/* ── Outer Shell: Horizontal Top Header + Full-Width Main Content ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-shell {
-    display: grid;
-    grid-template-columns: 208px minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: 0;
-    min-height: 560px;
-    border: 1px solid var(--zd-st-line);
-    border-radius: 14px;
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    min-height: 540px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 12px;
     background: var(--zd-st-bg);
     overflow: hidden;
 }
 
-/* ── Left Sidebar Rail ── */
+/* ── Top Header Bar (Brand + Search + Reset | Single-Row Horizontal Tabs) ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-rail {
     display: flex;
     flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 10px 14px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--zd-st-rule);
+    background: var(--zd-st-rail);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-rail-top {
+    display: flex;
+    align-items: center;
     gap: 10px;
     min-width: 0;
-    padding: 16px 12px 12px;
-    border-right: 1px solid var(--zd-st-line);
-    background: var(--zd-st-rail);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-brand {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 2px 6px 6px;
+    gap: 7px;
+    flex: 0 0 auto;
+    padding: 0;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-brand-mark {
-    width: 16px;
-    height: 16px;
+    display: inline-flex;
+    width: 26px;
+    height: 26px;
     flex: 0 0 auto;
-    border-radius: 9999px;
-    border: 2.2px solid var(--zd-st-accent);
-    box-shadow: inset 0 0 0 2px var(--zd-st-rail);
-    background: color-mix(in srgb, var(--zd-st-accent) 16%, transparent);
+    color: var(--zd-st-jade-text);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-brand-mark svg {
+    width: 100%;
+    height: 100%;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-row-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--zd-st-jade-text);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-row-icon svg {
+    width: 18px;
+    height: 18px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-brand-name {
-    font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
-    font-size: 16px;
+    font-family: var(--zd-st-book);
+    font-size: 15.5px;
     font-weight: 700;
     letter-spacing: -0.01em;
     color: var(--zd-st-ink);
@@ -2178,11 +2490,14 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout {
     position: relative;
     display: flex;
     align-items: center;
+    flex: 1 1 180px;
+    max-width: 280px;
+    margin-left: auto;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-search-icon {
     position: absolute;
-    left: 10px;
+    left: 9px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2191,38 +2506,35 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout {
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-search-icon svg {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout input.zd-settings-search {
     width: 100%;
-    height: 34px;
-    padding: 0 10px 0 32px;
-    border: 1px solid var(--zd-st-line);
+    height: 30px;
+    min-height: 30px;
+    padding: 0 9px 0 28px;
+    border: 1px solid var(--zd-st-rule);
     border-radius: var(--zd-st-radius-sm);
     background: var(--zd-st-paper);
     color: var(--zd-st-ink);
-    font-size: 12.5px;
+    font-size: 12px;
     box-shadow: none;
 }
 
-.zendian-settings-wrapper.zd-settings-layout input.zd-settings-search:focus {
-    border-color: var(--zd-st-accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--zd-st-accent) 18%, transparent);
-    outline: none;
-}
-
-/* Navigation List */
+/* Single-Row Horizontal Navigation Tabs */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav {
     position: static;
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    flex: 1 1 auto;
-    margin: 2px 0 0;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
     padding: 0;
-    overflow: visible;
+    overflow-x: auto;
+    scrollbar-width: none;
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -2231,54 +2543,60 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout {
     -webkit-backdrop-filter: none;
 }
 
-.zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-item {
-    display: flex;
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-nav::-webkit-scrollbar {
+    display: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout button.zd-settings-nav-item {
+    display: inline-flex;
     align-items: center;
-    justify-content: flex-start;
-    gap: 9px;
+    justify-content: center;
+    gap: 6px;
     flex: 0 0 auto;
-    width: 100%;
+    width: auto;
     min-width: 0;
-    min-height: 35px;
-    padding: 7px 10px;
+    min-height: 30px;
+    height: 30px;
+    padding: 0 11px;
     border: 0;
     border-radius: var(--zd-st-radius-sm);
     background: transparent;
     color: var(--zd-st-muted);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
-    text-align: left;
+    text-align: center;
+    white-space: nowrap;
     box-shadow: none;
     cursor: pointer;
     transition: background-color 140ms ease, color 140ms ease;
 }
 
-.zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-item:hover {
-    background: var(--zd-bg-hover, var(--background-modifier-hover));
+.zendian-settings-wrapper.zd-settings-layout button.zd-settings-nav-item:hover {
+    background: var(--zd-st-wash);
     color: var(--zd-st-ink);
 }
 
-.zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-item.active,
-.zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-item.is-active {
-    background: var(--zd-st-mist);
-    color: var(--zd-st-accent);
+.zendian-settings-wrapper.zd-settings-layout button.zd-settings-nav-item.active,
+.zendian-settings-wrapper.zd-settings-layout button.zd-settings-nav-item.is-active {
+    background: var(--zd-st-wash-strong);
+    color: var(--zd-st-jade-text);
     font-weight: 600;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zd-st-accent) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zd-st-jade) 24%, transparent);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
     flex: 0 0 auto;
-    opacity: 0.9;
+    opacity: 0.92;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-icon svg {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
     stroke-width: 1.75;
 }
 
@@ -2290,14 +2608,17 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout {
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-rail-footer {
-    margin-top: auto;
-    padding-top: 8px;
-    border-top: 1px solid color-mix(in srgb, var(--zd-st-line) 75%, transparent);
+    flex: 0 0 auto;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-reset-all {
-    width: 100%;
-    height: 30px;
+    width: auto;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 10px;
     padding: 0 10px;
     border: 1px solid transparent;
     border-radius: var(--zd-st-radius-sm);
@@ -2305,24 +2626,26 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout {
     color: var(--zd-st-faint);
     font-size: 11.5px;
     box-shadow: none;
+    white-space: nowrap;
     cursor: pointer;
     text-align: center;
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-reset-all:hover {
-    border-color: var(--zd-st-line);
-    background: var(--zd-bg-hover, var(--background-modifier-hover));
+    border-color: var(--zd-st-rule);
+    background: var(--zd-st-wash);
     color: var(--zd-st-ink);
 }
 
-/* ── Main Content Surface with subtle ink-wash mountain header ── */
+/* ── Main Content Surface + var(--zd-landscape) ink-wash header (ref workspace.css) ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-main {
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
     min-width: 0;
-    padding: 24px 26px 34px;
+    padding: 18px 20px 28px;
     background: var(--zd-st-bg);
     overflow-x: clip;
 }
@@ -2330,21 +2653,24 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout {
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::before {
     content: "";
     position: absolute;
-    top: 0;
-    right: 0;
-    width: min(500px, 76%);
-    height: 132px;
     pointer-events: none;
-    opacity: 0.68;
-    background-repeat: no-repeat;
-    background-position: right top;
-    background-size: cover;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 180' preserveAspectRatio='xMaxYMin slice'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%234c7f68' stop-opacity='0.14'/%3E%3Cstop offset='100%25' stop-color='%234c7f68' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%232e5f49' stop-opacity='0.22'/%3E%3Cstop offset='100%25' stop-color='%232e5f49' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='g3' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%236c9882' stop-opacity='0.12'/%3E%3Cstop offset='100%25' stop-color='%236c9882' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 155 Q95 95 190 120 T390 78 T600 42 L600 180 L0 180 Z' fill='url(%23g3)'/%3E%3Cpath d='M85 170 Q205 92 315 112 T510 56 L600 72 L600 180 L85 180 Z' fill='url(%23g1)'/%3E%3Cpath d='M195 180 Q320 112 435 128 T600 78 L600 180 Z' fill='url(%23g2)'/%3E%3Cpath d='M482 32 q4 -4 8 0 q4 -4 8 0' fill='none' stroke='%232e5f49' stroke-opacity='0.32' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M512 42 q3 -3 6 0 q3 -3 6 0' fill='none' stroke='%232e5f49' stroke-opacity='0.24' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
+    z-index: 0;
+    inset: 0 0 auto auto;
+    width: 76%;
+    height: 126px;
+    background: var(--zd-landscape) center 49% / 100% 145% no-repeat;
+    mix-blend-mode: multiply;
+    -webkit-mask-image: linear-gradient(to right, transparent, black 52%), linear-gradient(transparent, black 16%, black 73%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent, black 52%), linear-gradient(transparent, black 16%, black 73%, transparent);
+    mask-composite: intersect;
 }
 
-body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::before {
-    opacity: 0.56;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 180' preserveAspectRatio='xMaxYMin slice'%3E%3Cdefs%3E%3ClinearGradient id='d1' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%235d947a' stop-opacity='0.14'/%3E%3Cstop offset='100%25' stop-color='%235d947a' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='d2' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%230d110f' stop-opacity='0.52'/%3E%3Cstop offset='100%25' stop-color='%230d110f' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='492' cy='38' r='10' fill='%23eef1e4' fill-opacity='0.28'/%3E%3Cpath d='M0 158 Q110 96 220 122 T430 82 T600 48 L600 180 L0 180 Z' fill='url(%23d1)'/%3E%3Cpath d='M165 180 Q305 104 440 122 T600 72 L600 180 Z' fill='url(%23d2)'/%3E%3C/svg%3E");
+body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::before,
+.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::before {
+    filter: invert(1) hue-rotate(180deg) saturate(0.7);
+    mix-blend-mode: screen;
+    opacity: 0.65;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-main > * {
@@ -2352,37 +2678,42 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     z-index: 1;
 }
 
-/* ── Page Header ── */
+/* ── Page Header (h2 with role=heading aria-level=1 — immune to Obsidian h1 hiding) ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-page-header {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 12px;
-    padding-bottom: 4px;
+    gap: 8px 12px;
+    padding: 2px 0 4px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-page-copy {
     min-width: 0;
-    flex: 1 1 260px;
+    flex: 1 1 220px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-page-title {
+    display: block;
+    visibility: visible;
     margin: 0;
+    padding: 0;
+    border: 0;
     color: var(--zd-st-ink);
-    font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
-    font-size: 24px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-family: var(--zd-st-book);
+    font-size: clamp(20px, 3cqi, 24px);
+    font-weight: 700;
+    letter-spacing: 0.01em;
     line-height: 1.25;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-page-sub {
-    margin: 5px 0 0;
+    margin: 4px 0 0;
     max-width: 600px;
     color: var(--zd-st-muted);
-    font-size: 12.5px;
-    line-height: 1.55;
+    font-size: 12px;
+    line-height: 1.5;
+    text-wrap: pretty;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-page-actions {
@@ -2392,14 +2723,14 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     gap: 8px;
 }
 
-/* ── Section Cards ── */
+/* ── Flat Section Cards ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-card,
 .zendian-settings-wrapper.zd-settings-layout .zendian-section-card {
     margin: 0;
-    border: 1px solid var(--zd-st-line);
+    border: 1px solid var(--zd-st-rule);
     border-radius: var(--zd-st-radius);
-    background: var(--zd-st-paper);
-    box-shadow: var(--zd-shadow-xs, 0 1px 2px rgba(24, 34, 29, 0.04));
+    background: color-mix(in srgb, var(--zd-st-paper) 94%, transparent);
+    box-shadow: none;
     overflow: hidden;
 }
 
@@ -2412,124 +2743,150 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    min-height: 44px;
-    padding: 11px 16px;
-    border-bottom: 1px solid color-mix(in srgb, var(--zd-st-line) 85%, transparent);
+    gap: 10px;
+    min-height: 38px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--zd-st-rule-soft);
     background: transparent;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zendian-section-heading h3 {
     margin: 0;
+    padding: 0;
+    border: 0;
     color: var(--zd-st-ink);
-    font-size: 13.5px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-family: var(--zd-st-book);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zendian-section-context {
     display: block;
-    margin-top: 2px;
+    margin-top: 1px;
     color: var(--zd-st-faint);
-    font-size: 11.5px;
+    font-family: var(--font-interface);
+    font-size: 11px;
+    font-weight: 400;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-card-body,
 .zendian-settings-wrapper.zd-settings-layout .zendian-section-content {
-    padding: 4px 16px 10px;
+    padding: 0 14px 4px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zendian-section-card .setting-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    min-height: 50px;
-    padding: 10px 0;
-    border-top: 1px solid color-mix(in srgb, var(--zd-st-line) 68%, transparent);
+    gap: 12px;
+    min-height: 44px;
+    padding: 8px 0;
+    border: 0;
+    border-top: 1px solid var(--zd-st-rule-soft);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zendian-section-card .setting-item:first-child {
     border-top: 0;
 }
 
+.zendian-settings-wrapper.zd-settings-layout .setting-item-info {
+    flex: 1 1 160px;
+    min-width: 0;
+    padding-right: 4px;
+}
+
 .zendian-settings-wrapper.zd-settings-layout .setting-item-name {
     color: var(--zd-st-ink);
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 12.5px;
+    font-weight: 550;
+    line-height: 1.35;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .setting-item-description {
     color: var(--zd-st-muted);
     font-size: 11.5px;
-    line-height: 1.5;
+    line-height: 1.45;
     padding-top: 2px;
+    text-wrap: pretty;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .setting-item-control {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+    padding-top: 0;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zendian-advanced {
-    margin: 6px 0 2px;
+    margin: 4px 0 4px;
     padding-top: 2px;
-    border-top: 1px solid color-mix(in srgb, var(--zd-st-line) 75%, transparent);
+    border-top: 1px solid var(--zd-st-rule-soft);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zendian-advanced > summary {
-    padding: 8px 0;
+    padding: 7px 0;
     color: var(--zd-st-muted);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zendian-advanced[open] > summary {
-    color: var(--zd-st-accent);
+    color: var(--zd-st-jade-text);
 }
 
 /* ── Quick Entry Cards (Mockup 18) ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 10px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-entry-card {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
     height: auto;
-    padding: 14px 16px;
-    border: 1px solid var(--zd-st-line);
+    padding: 11px 13px;
+    border: 1px solid var(--zd-st-rule);
     border-radius: var(--zd-st-radius);
     background: var(--zd-st-paper);
     color: var(--zd-st-ink);
-    box-shadow: var(--zd-shadow-xs, 0 1px 2px rgba(24, 34, 29, 0.04));
+    box-shadow: none;
     text-align: left;
     white-space: normal;
     cursor: pointer;
-    transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+    transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-entry-card:hover {
-    border-color: color-mix(in srgb, var(--zd-st-accent) 42%, var(--zd-st-line));
-    background: color-mix(in srgb, var(--zd-st-accent) 4%, var(--zd-st-paper));
-    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--zd-st-jade) 38%, var(--zd-st-rule));
+    background: var(--zd-st-wash);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
     flex: 0 0 auto;
-    border-radius: 9px;
-    background: var(--zd-st-mist);
-    color: var(--zd-st-accent);
+    border-radius: 8px;
+    background: var(--zd-st-wash);
+    color: var(--zd-st-jade-text);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-icon svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-copy {
@@ -2538,17 +2895,17 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-title {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--zd-st-ink);
     line-height: 1.3;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-desc {
-    margin-top: 3px;
+    margin-top: 2px;
     font-size: 11.5px;
     color: var(--zd-st-muted);
-    line-height: 1.45;
+    line-height: 1.4;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-arrow {
@@ -2560,8 +2917,8 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-arrow svg {
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
 }
 
 /* ── Buttons & Badges ── */
@@ -2570,30 +2927,32 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 12px;
-    border: 1px solid var(--zd-st-line);
+    gap: 5px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 11px;
+    border: 1px solid var(--zd-st-rule);
     border-radius: var(--zd-st-radius-sm);
     background: var(--zd-st-paper);
     color: var(--zd-st-ink);
     font-size: 12px;
     font-weight: 500;
     box-shadow: none;
+    white-space: nowrap;
     cursor: pointer;
     transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-ghost-btn:hover:not(:disabled),
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-btn:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--zd-st-accent) 45%, var(--zd-st-line));
-    background: var(--zd-st-mist);
+    border-color: color-mix(in srgb, var(--zd-st-jade) 42%, var(--zd-st-rule));
+    background: var(--zd-st-wash);
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-btn.is-primary {
     border-color: transparent;
-    background: var(--zd-st-accent);
-    color: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+    background: var(--zd-st-jade);
+    color: var(--zd-st-jade-fg);
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-btn:disabled {
@@ -2608,8 +2967,8 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-btn-icon svg {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge {
@@ -2618,6 +2977,7 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     gap: 5px;
     height: 22px;
     padding: 0 8px;
+    border: 1px solid transparent;
     border-radius: 9999px;
     font-size: 11px;
     font-weight: 600;
@@ -2625,54 +2985,63 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-ok {
-    background: color-mix(in srgb, var(--zd-success, #10b981) 14%, transparent);
-    color: color-mix(in srgb, var(--zd-success, #10b981) 82%, var(--zd-st-ink) 18%);
+    border-color: color-mix(in srgb, var(--zd-st-jade) 28%, transparent);
+    background: var(--zd-st-wash);
+    color: var(--zd-st-jade-text);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-pending {
-    background: color-mix(in srgb, var(--zd-warning, #f59e0b) 15%, transparent);
-    color: color-mix(in srgb, var(--zd-warning, #f59e0b) 72%, var(--zd-st-ink) 28%);
+    border-color: color-mix(in srgb, #d99b52 36%, transparent);
+    background: color-mix(in srgb, #d99b52 15%, transparent);
+    color: #8c5a18;
+}
+
+body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-pending,
+.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-pending {
+    color: #f0c387;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-off {
-    background: var(--zd-bg-tertiary, var(--background-modifier-hover));
+    border-color: var(--zd-st-rule);
+    background: color-mix(in srgb, var(--zd-st-ink) 7%, transparent);
     color: var(--zd-st-muted);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-danger {
-    background: color-mix(in srgb, var(--zd-error, #ef4444) 14%, transparent);
-    color: color-mix(in srgb, var(--zd-error, #ef4444) 84%, var(--zd-st-ink) 16%);
+    border-color: color-mix(in srgb, #d9534f 34%, transparent);
+    background: color-mix(in srgb, #d9534f 14%, transparent);
+    color: #a62c29;
+}
+
+body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-danger,
+.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.is-danger {
+    color: #f2a29e;
 }
 
 /* ── Appearance Sub-tabs (Mockup 19) ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-subtabs {
     display: flex;
-    flex-wrap: nowrap;
-    gap: 4px;
-    padding: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    border: 1px solid var(--zd-st-line);
-    border-radius: 10px;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 9px;
     background: var(--zd-st-paper);
-}
-
-.zendian-settings-wrapper.zd-settings-layout .zd-settings-subtabs::-webkit-scrollbar {
-    display: none;
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-subtab {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex: 0 0 auto;
-    height: 32px;
-    padding: 0 12px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 11px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 6px;
     background: transparent;
     color: var(--zd-st-muted);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     box-shadow: none;
     white-space: nowrap;
@@ -2681,13 +3050,13 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-subtab:hover {
-    background: var(--zd-bg-hover, var(--background-modifier-hover));
+    background: var(--zd-st-wash);
     color: var(--zd-st-ink);
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-settings-subtab.is-active {
-    background: var(--zd-st-accent);
-    color: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+    background: var(--zd-st-jade);
+    color: var(--zd-st-jade-fg);
     font-weight: 600;
 }
 
@@ -2698,30 +3067,30 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-subtab-icon svg {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
 }
 
-/* ── Two-Column Split (Appearance / Export / AI) ── */
+/* ── Two-Column Split (Appearance / Export / AI) — spacious widescreen side-by-side ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-split {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(290px, 0.95fr);
-    gap: 14px;
+    grid-template-columns: minmax(0, 1.05fr) minmax(300px, 0.95fr);
+    gap: 16px;
     align-items: start;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-split-controls {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-note-card {
-    padding: 11px 14px;
-    border: 1px solid color-mix(in srgb, var(--zd-st-accent) 22%, var(--zd-st-line));
+    padding: 10px 13px;
+    border: 1px solid color-mix(in srgb, var(--zd-st-jade) 24%, var(--zd-st-rule));
     border-radius: var(--zd-st-radius-sm);
-    background: color-mix(in srgb, var(--zd-st-accent) 6%, var(--zd-st-paper));
+    background: var(--zd-st-wash);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-note-title {
@@ -2731,31 +3100,31 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-note-desc {
-    margin-top: 3px;
+    margin-top: 2px;
     font-size: 11.5px;
-    line-height: 1.5;
+    line-height: 1.48;
     color: var(--zd-st-muted);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-inline-note {
-    margin: 10px 0 4px;
-    padding: 8px 11px;
+    margin: 8px 0 2px;
+    padding: 7px 10px;
     border-radius: var(--zd-st-radius-sm);
-    background: color-mix(in srgb, var(--zd-st-accent) 6%, var(--zd-st-bg));
+    background: var(--zd-st-wash);
     color: var(--zd-st-muted);
     font-size: 11.5px;
-    line-height: 1.5;
+    line-height: 1.45;
 }
 
 /* ── Live Preview Panel ── */
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview {
     position: sticky;
-    top: 12px;
+    top: 8px;
     min-width: 0;
-    border: 1px solid var(--zd-st-line);
+    border: 1px solid var(--zd-st-rule);
     border-radius: var(--zd-st-radius);
     background: var(--zd-st-paper);
-    box-shadow: var(--zd-shadow-xs, 0 1px 2px rgba(24, 34, 29, 0.04));
+    box-shadow: none;
     overflow: hidden;
 }
 
@@ -2763,9 +3132,9 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 11px 14px;
-    border-bottom: 1px solid color-mix(in srgb, var(--zd-st-line) 82%, transparent);
+    gap: 8px;
+    padding: 9px 13px;
+    border-bottom: 1px solid var(--zd-st-rule-soft);
     list-style: none;
     cursor: pointer;
     user-select: none;
@@ -2782,41 +3151,93 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview-title {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    font-size: 13px;
-    font-weight: 600;
+    gap: 6px;
+    font-family: var(--zd-st-book);
+    font-size: 14px;
+    font-weight: 650;
     color: var(--zd-st-ink);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview-eye {
     display: inline-flex;
     align-items: center;
-    color: var(--zd-st-accent);
+    color: var(--zd-st-jade-text);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview-eye svg {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview-hint {
-    font-size: 11px;
-    color: var(--zd-st-faint);
+    display: flex;
+    color: var(--zd-st-muted);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-preview-hint svg {
+    width: 16px;
+    height: 16px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-preview[open] .zd-settings-preview-hint {
+    transform: rotate(180deg);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview-body {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 14px;
+    gap: 10px;
+    padding: 12px;
 }
 
-/* Preview Canvas (grid lives on outer canvas, explicitly cleared inside embed!) */
+/* Real Obsidian MarkdownRenderer preview host — inherits live theme + ZENdian module rules */
+.zendian-settings-wrapper.zd-settings-layout .zd-pv-real-view {
+    position: static;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    overflow: visible;
+    background: transparent;
+    color: var(--text-normal);
+    font-size: 13.5px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-pv-real-doc {
+    min-height: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    line-height: var(--zd-pv-lh, var(--line-height-normal));
+    letter-spacing: var(--zd-pv-ls, 0px);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-pv-real-doc .inline-title {
+    margin: 0 0 10px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-pv-md-host > :first-child {
+    margin-top: 0;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-pv-md-host > :last-child {
+    margin-bottom: 0;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-settings-preview-body.is-justify-on .zd-pv-md-host p {
+    text-align: justify;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zd-pv-md-host p {
+    margin-block: var(--p-spacing, 0.65em);
+}
+
+/* Preview Canvas (grid lives on outer canvas, explicitly cleared inside embed) */
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-canvas {
-    padding: 14px;
-    border: 1px solid color-mix(in srgb, var(--zd-st-line) 82%, transparent);
-    border-radius: 10px;
-    background-color: var(--zd-st-bg);
+    padding: 14px 16px;
+    border: 1px solid var(--zd-st-rule-soft);
+    border-radius: 9px;
+    background-color: var(--background-primary);
     background-image: none;
 }
 
@@ -2830,17 +3251,18 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-doc {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    font-size: 12.5px;
+    gap: 8px;
+    font-size: 12px;
     line-height: var(--zd-pv-lh, 1.7);
     letter-spacing: var(--zd-pv-ls, 0.2px);
     color: var(--zd-st-ink);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-inline-title {
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--zd-st-line);
-    font-size: var(--zd-pv-inline-size, 1.2em);
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--zd-st-rule);
+    font-family: var(--zd-st-book);
+    font-size: var(--zd-pv-inline-size, 1.18em);
     font-weight: var(--zd-pv-inline-weight, 650);
     line-height: 1.3;
     color: var(--zd-st-ink);
@@ -2853,7 +3275,8 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-h1 {
     margin: 0;
-    font-size: var(--zd-pv-h1-size, 1.45em);
+    font-family: var(--zd-st-book);
+    font-size: var(--zd-pv-h1-size, 1.4em);
     font-weight: var(--zd-pv-h1-weight, 700);
     text-align: var(--zd-pv-h1-align, center);
     line-height: 1.3;
@@ -2862,9 +3285,10 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-h2 {
     margin: 2px 0 0;
-    padding-left: 9px;
-    border-left: 3px solid var(--zd-st-accent);
-    font-size: var(--zd-pv-h2-size, 1.18em);
+    padding-left: 8px;
+    border-left: 3px solid var(--zd-st-jade);
+    font-family: var(--zd-st-book);
+    font-size: var(--zd-pv-h2-size, 1.15em);
     font-weight: var(--zd-pv-h2-weight, 650);
     text-align: var(--zd-pv-h2-align, left);
     line-height: 1.35;
@@ -2874,11 +3298,11 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .is-h2-capsule .zd-pv-h2 {
     display: inline-block;
     align-self: flex-start;
-    padding: 3px 10px;
+    padding: 3px 9px;
     border-left: 0;
-    border-radius: 7px;
-    background: var(--zd-st-mist);
-    color: var(--zd-st-accent);
+    border-radius: 6px;
+    background: var(--zd-st-wash);
+    color: var(--zd-st-jade-text);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-p {
@@ -2888,11 +3312,10 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     color: var(--zd-st-ink);
 }
 
-/* Nested Embed Preview — MUST clear grid background! */
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-embed {
-    padding: 9px 11px;
-    border: 1px solid var(--zd-st-line);
-    border-radius: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 7px;
     background-color: var(--zd-st-paper);
     background-image: none !important;
 }
@@ -2902,13 +3325,13 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 4px;
+    margin-bottom: 3px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-embed-label {
     font-size: 11px;
     font-weight: 600;
-    color: var(--zd-st-accent);
+    color: var(--zd-st-jade-text);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-embed-meta {
@@ -2918,28 +3341,28 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-embed-text {
     margin: 0;
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--zd-st-muted);
-    line-height: 1.55;
+    line-height: 1.5;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-callout {
-    padding: 9px 11px;
-    border: 1px solid color-mix(in srgb, var(--zd-st-accent) calc(var(--zd-pv-callout-border-op, 0.4) * 100%), transparent);
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--zd-st-jade) calc(var(--zd-pv-callout-border-op, 0.4) * 100%), transparent);
     border-left-width: 3px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--zd-st-accent) 7%, var(--zd-st-paper));
+    border-radius: 7px;
+    background: var(--zd-st-wash);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-callout-title {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
-    color: var(--zd-st-accent);
-    margin-bottom: 3px;
+    color: var(--zd-st-jade-text);
+    margin-bottom: 2px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-callout-body {
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--zd-st-muted);
     line-height: 1.5;
 }
@@ -2951,31 +3374,29 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11.5px;
+    font-size: 11px;
     line-height: var(--zd-pv-table-lh, 1.35);
-    border: 1px solid var(--zd-st-line);
-    border-radius: 6px;
-    overflow: hidden;
+    border: 1px solid var(--zd-st-rule);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-table th,
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-table td {
-    padding: var(--zd-pv-table-pad, 5px 8px);
-    border: 1px solid color-mix(in srgb, var(--zd-st-line) 78%, transparent);
+    padding: var(--zd-pv-table-pad, 5px 7px);
+    border: 1px solid var(--zd-st-rule-soft);
     text-align: left;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-table th {
-    background: var(--zd-pv-th-bg, var(--zd-st-mist));
+    background: var(--zd-pv-th-bg, var(--zd-st-wash));
     font-weight: 600;
     color: var(--zd-st-ink);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-code {
     margin: 0;
-    padding: 9px var(--zd-pv-code-px, 12px);
-    border: 1px solid var(--zd-st-line);
-    border-radius: 8px;
+    padding: 8px var(--zd-pv-code-px, 10px);
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 7px;
     background: var(--zd-pv-code-bg, var(--zd-st-rail));
     color: var(--zd-pv-code-fg, var(--zd-st-ink));
     font-family: var(--zd-font-mono, ui-monospace, monospace);
@@ -2987,28 +3408,28 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-checklist {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    font-size: 12px;
+    gap: 4px;
+    font-size: 11.5px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-check-item {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-checkbox {
     display: inline-block;
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
     flex: 0 0 auto;
     border: 1.5px solid var(--zd-st-muted);
-    border-radius: var(--zd-pv-checkbox-radius, 5px);
+    border-radius: var(--zd-pv-checkbox-radius, 4px);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-checkbox.is-checked {
-    border-color: var(--zd-st-accent);
-    background: var(--zd-st-accent);
+    border-color: var(--zd-st-jade);
+    background: var(--zd-st-jade);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .is-colorful-check .zd-pv-checkbox.is-checked {
@@ -3017,14 +3438,14 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-link {
-    color: var(--zd-st-accent);
+    color: var(--zd-st-jade-text);
     text-decoration: var(--zd-pv-link-dec, underline);
     text-underline-offset: var(--zd-pv-link-offset, 3px);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-metrics {
-    padding: 7px 10px;
-    border-radius: 7px;
+    padding: 6px 9px;
+    border-radius: 6px;
     background: var(--zd-st-rail);
     color: var(--zd-st-muted);
     font-size: 11px;
@@ -3040,16 +3461,16 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-paper {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     width: 100%;
-    max-width: 310px;
+    max-width: 260px;
     aspect-ratio: 210 / 297;
-    padding: 18px 20px 14px;
-    border: 1px solid var(--zd-st-line);
+    padding: 16px 16px 12px;
+    border: 1px solid var(--zd-st-rule);
     border-radius: 4px;
     background: var(--zd-st-paper);
-    box-shadow: var(--zd-shadow-md, 0 4px 12px rgba(24, 34, 29, 0.08));
-    font-size: 11.5px;
+    box-shadow: none;
+    font-size: 11px;
     line-height: var(--zd-pv-lh, 1.7);
     letter-spacing: var(--zd-pv-ls, 0.2px);
 }
@@ -3057,18 +3478,18 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-paper-running {
     font-size: 10px;
     color: var(--zd-st-faint);
-    padding-bottom: 5px;
-    border-bottom: 1px solid color-mix(in srgb, var(--zd-st-line) 75%, transparent);
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--zd-st-rule-soft);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-pv-paper-formula {
-    padding: 8px 10px;
-    border-radius: 6px;
+    padding: 7px 9px;
+    border-radius: 5px;
     background: var(--zd-st-rail);
     text-align: center;
     font-family: Georgia, "Times New Roman", serif;
     font-style: italic;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--zd-st-ink);
 }
 
@@ -3087,8 +3508,8 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-info-row {
-    padding: 10px 0;
-    border-top: 1px solid color-mix(in srgb, var(--zd-st-line) 70%, transparent);
+    padding: 9px 0;
+    border-top: 1px solid var(--zd-st-rule-soft);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-info-row:first-child {
@@ -3099,46 +3520,47 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-info-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
     color: var(--zd-st-ink);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-info-desc {
-    margin: 4px 0 0;
-    font-size: 12px;
-    line-height: 1.55;
+    margin: 3px 0 0;
+    font-size: 11.5px;
+    line-height: 1.48;
     color: var(--zd-st-muted);
+    text-wrap: pretty;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-kv-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    padding: 8px 0;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 7px;
+    padding: 8px 0 4px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-kv {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 8px 10px;
-    border: 1px solid color-mix(in srgb, var(--zd-st-line) 78%, transparent);
+    padding: 7px 9px;
+    border: 1px solid var(--zd-st-rule-soft);
     border-radius: var(--zd-st-radius-sm);
     background: var(--zd-st-bg);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-kv-label {
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--zd-st-faint);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-kv-value {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--zd-st-ink);
     font-variant-numeric: tabular-nums;
@@ -3147,8 +3569,8 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-inline-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 0 4px;
+    gap: 7px;
+    padding: 8px 0 6px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-ai-status-row {
@@ -3169,9 +3591,9 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 10px 0;
-    border-top: 1px solid color-mix(in srgb, var(--zd-st-line) 70%, transparent);
+    gap: 8px;
+    padding: 8px 0;
+    border-top: 1px solid var(--zd-st-rule-soft);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-perm-row:first-child {
@@ -3179,48 +3601,285 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-settings-perm-label {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--zd-st-ink);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-ai-sample-box {
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--zd-st-accent) 20%, var(--zd-st-line));
+    padding: 9px 11px;
+    border: 1px solid color-mix(in srgb, var(--zd-st-jade) 22%, var(--zd-st-rule));
     border-radius: var(--zd-st-radius-sm);
-    background: color-mix(in srgb, var(--zd-st-accent) 6%, var(--zd-st-bg));
+    background: var(--zd-st-wash);
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-ai-sample-label {
     font-size: 10.5px;
     font-weight: 600;
-    color: var(--zd-st-accent);
-    margin-bottom: 3px;
+    color: var(--zd-st-jade-text);
+    margin-bottom: 2px;
 }
 
 .zendian-settings-wrapper.zd-settings-layout .zd-ai-sample-text {
-    font-size: 12.5px;
-    line-height: 1.5;
+    font-size: 12px;
+    line-height: 1.48;
     color: var(--zd-st-ink);
 }
 
 .zendian-settings-wrapper.zd-settings-layout button.zd-ai-exec-btn {
     width: 100%;
-    height: 36px;
+    height: 34px;
 }
 
-/* ── Container-Query Responsive Adaptation (1000 / 760 / 550 / 390 / 320) ── */
-@container zd-settings (max-width: 920px) {
-    .zendian-settings-wrapper.zd-settings-layout .zd-settings-split {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview {
-        position: static;
-    }
+/* ── Git Check & Heading Tabs & Project Widgets Flat Alignment ── */
+.zendian-settings-wrapper.zd-settings-layout .zendian-git-check {
+    margin: 8px 0 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius-sm);
+    background: var(--zd-st-bg);
+    box-shadow: none;
 }
 
-@container zd-settings (max-width: 760px) {
+.zendian-settings-wrapper.zd-settings-layout .zendian-git-check.is-ok {
+    border-color: color-mix(in srgb, var(--zd-st-jade) 32%, transparent);
+    background: var(--zd-st-wash);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-git-check.is-ok .zendian-git-check-dot {
+    background: var(--zd-st-jade);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-git-check.is-ok .zendian-git-check-title {
+    color: var(--zd-st-jade-text);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-heading-group,
+.zendian-settings-wrapper.zd-settings-layout .zendian-heading-tabs,
+.zendian-settings-wrapper.zd-settings-layout .zendian-project-category-row,
+.zendian-settings-wrapper.zd-settings-layout .zendian-project-subfolder-row,
+.zendian-settings-wrapper.zd-settings-layout .zendian-project-subfolder-tabs,
+.zendian-settings-wrapper.zd-settings-layout .zendian-project-deliverable-folder {
+    border-color: var(--zd-st-rule);
+    background: var(--zd-st-bg);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-heading-tab-btn.active,
+.zendian-settings-wrapper.zd-settings-layout .zendian-project-subfolder-tab.is-active,
+.zendian-settings-wrapper.zd-settings-layout .zendian-project-category-add {
+    border-color: transparent;
+    background: var(--zd-st-jade);
+    color: var(--zd-st-jade-fg);
+    box-shadow: none;
+}
+
+/* ── About Page (Full Width, Visible Songti Title, Flat 山隐 Cards) ── */
+.zendian-settings-wrapper.zd-settings-layout .zendian-about {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0 0 12px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-hero {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 2px 14px;
+    text-align: left;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-glow {
+    display: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-icon {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    flex: 0 0 auto;
+    color: var(--zd-st-jade-text);
+    animation: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-icon svg {
+    width: 40px;
+    height: 40px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-title {
+    display: block;
+    visibility: visible;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: var(--zd-st-ink);
+    font-family: var(--zd-st-book);
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    line-height: 1.15;
+    text-align: left;
+    animation: none;
+    -webkit-text-fill-color: var(--zd-st-ink);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-version {
+    margin: 0;
+    padding: 2px 9px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 9999px;
+    background: var(--zd-st-wash);
+    color: var(--zd-st-jade-text);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-author {
+    display: inline;
+    margin: 0;
+    color: var(--zd-st-faint);
+    font-size: 12px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-card {
+    margin: 0 0 14px;
+    padding: 13px 16px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius);
+    background: var(--zd-st-paper);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-card p {
+    margin: 0;
+    color: var(--zd-st-muted);
+    font-size: 12.5px;
+    line-height: 1.65;
+    text-align: left;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-features {
+    margin-bottom: 14px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-features h3,
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-support-heading h3 {
+    margin: 0 0 10px;
+    color: var(--zd-st-ink);
+    font-family: var(--zd-st-book);
+    font-size: 16px;
+    font-weight: 650;
+    text-align: left;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-feature-card {
+    padding: 12px 13px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius);
+    background: var(--zd-st-paper);
+    box-shadow: none;
+    transform: none;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-feature-card:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: color-mix(in srgb, var(--zd-st-jade) 38%, var(--zd-st-rule));
+    background: var(--zd-st-wash);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-feat-icon {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 7px;
+    border-radius: 7px;
+    background: var(--zd-st-wash);
+    color: var(--zd-st-jade-text);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-feature-card:hover .zendian-about-feat-icon {
+    background: var(--zd-st-jade);
+    color: var(--zd-st-jade-fg);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-feat-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--zd-st-ink);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-feat-desc {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--zd-st-muted);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-support {
+    margin: 0 0 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius);
+    background: var(--zd-st-paper);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-support-heading {
+    margin-bottom: 10px;
+    text-align: left;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-support-heading p {
+    margin: 0;
+    color: var(--zd-st-muted);
+    font-size: 12px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-donation-button {
+    min-height: 50px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius-sm);
+    background: var(--zd-st-bg);
+    box-shadow: none;
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-donation-button:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: var(--donation-accent);
+    background: var(--zd-st-wash);
+}
+
+.zendian-settings-wrapper.zd-settings-layout .zendian-about-footer {
+    color: var(--zd-st-faint);
+    font-size: 11px;
+    padding: 4px 0 0;
+}
+
+/* ── Container-Query Responsive Adaptation (keep left rail inside 700px Obsidian modal) ── */
+@container zd-settings (max-width: 599px) {
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-shell {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -3230,77 +3889,125 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
         gap: 8px;
         padding: 10px 12px;
         border-right: 0;
-        border-bottom: 1px solid var(--zd-st-line);
+        border-bottom: 1px solid var(--zd-st-rule);
+    }
+
+    /* Compact single-row top bar: Brand | Search | Reset All */
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-rail-top {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 10px;
     }
 
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-brand {
-        padding: 0 2px;
-    }
-
-    .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav {
-        flex-direction: row;
-        flex-wrap: nowrap;
-        gap: 4px;
-        overflow-x: auto;
-        overflow-y: hidden;
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-    }
-
-    .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav::-webkit-scrollbar {
-        display: none;
-    }
-
-    .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-item {
-        width: auto;
+        order: 0;
+        padding: 0;
         flex: 0 0 auto;
-        min-height: 34px;
-        padding: 6px 11px;
-        font-size: 12.5px;
-        white-space: nowrap;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-brand-ver {
+        margin-left: 2px;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-search-box {
+        order: 0;
+        flex: 1 1 150px;
+        max-width: 260px;
+        margin-left: auto;
     }
 
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-rail-footer {
-        display: flex;
-        justify-content: flex-end;
+        order: 0;
         margin-top: 0;
-        padding-top: 4px;
+        padding-top: 0;
         border-top: 0;
+        flex: 0 0 auto;
     }
 
     .zendian-settings-wrapper.zd-settings-layout button.zd-settings-reset-all {
         width: auto;
-        height: 26px;
-        padding: 0 8px;
+        height: 28px;
+        padding: 0 9px;
+        border-color: var(--zd-st-rule);
+        background: var(--zd-st-paper);
+        color: var(--zd-st-muted);
         font-size: 11px;
     }
 
+    /* Wrap nav pills so ALL 8 tabs are visible inside Obsidian modal without clipping */
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 0;
+        overflow: visible;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout button.zd-settings-nav-item {
+        width: auto;
+        flex: 0 0 auto;
+        height: 29px;
+        min-height: 29px;
+        padding: 0 9px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-main {
-        padding: 16px 16px 26px;
+        padding: 14px 14px 22px;
+    }
+}
+
+@container zd-settings (max-width: 819px) {
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-split {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-preview {
+        grid-row: 1;
+        position: static;
     }
 }
 
 @container zd-settings (max-width: 550px) {
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-entry-grid,
-    .zendian-settings-wrapper.zd-settings-layout .zd-settings-kv-grid {
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-kv-grid,
+    .zendian-settings-wrapper.zd-settings-layout .zendian-about-grid,
+    .zendian-settings-wrapper.zd-settings-layout .zendian-about-support-actions {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-search-box {
+        flex: 1 1 100%;
+        max-width: none;
+        order: 3;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-rail-footer {
+        margin-left: auto;
     }
 
     .zendian-settings-wrapper.zd-settings-layout .zendian-section-card .setting-item {
         flex-direction: column;
         align-items: stretch;
-        gap: 8px;
+        gap: 7px;
     }
 
-    .zendian-settings-wrapper.zd-settings-layout .zendian-section-card .setting-item-control {
+    .zendian-settings-wrapper.zd-settings-layout .setting-item-info {
+        flex: none;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .setting-item-control {
         justify-content: flex-end;
+        flex-wrap: wrap;
         width: 100%;
     }
 }
 
 @container zd-settings (max-width: 390px) {
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-main {
-        padding: 12px 10px 22px;
+        padding: 12px 10px 18px;
     }
 
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-page-title {
@@ -3309,17 +4016,72 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-main::
 
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-card-head,
     .zendian-settings-wrapper.zd-settings-layout .zd-settings-card-body {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 11px;
+        padding-right: 11px;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav::-webkit-scrollbar {
+        display: none;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .zendian-settings-wrapper.zd-settings-layout .zd-settings-nav-item,
-    .zendian-settings-wrapper.zd-settings-layout button.zd-settings-entry-card,
-    .zendian-settings-wrapper.zd-settings-layout button.zd-settings-subtab,
-    .zendian-settings-wrapper.zd-settings-layout button.zd-settings-btn,
-    .zendian-settings-wrapper.zd-settings-layout button.zd-settings-ghost-btn {
+    .zendian-settings-wrapper.zd-settings-layout :is(
+        .zd-settings-nav-item,
+        button.zd-settings-entry-card,
+        button.zd-settings-subtab,
+        button.zd-settings-btn,
+        button.zd-settings-ghost-btn,
+        .checkbox-container,
+        .checkbox-container::after
+    ) {
         transition: none;
+    }
+}
+
+.zendian-settings-wrapper.zd-settings-layout button.zd-settings-search-link {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 8px 0 0 auto;
+    padding: 5px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+    color: var(--zd-st-jade);
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--font-ui-small);
+}
+.zendian-settings-wrapper.zd-settings-layout button.zd-settings-search-link:is(:hover, :focus-visible) {
+    background: var(--zd-st-wash);
+}
+
+@container zd-settings (max-width: 550px) {
+    .zendian-settings-wrapper.zd-settings-layout .zendian-section-card .setting-item:has(.zd-settings-row-icon) {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr);
+        align-items: center;
+        column-gap: 10px;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .setting-item:has(.zd-settings-row-icon) .setting-item-control {
+        grid-column: 2;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .zendian-section-card .setting-item:has(.zd-settings-row-icon):has(.checkbox-container) {
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+    }
+
+    .zendian-settings-wrapper.zd-settings-layout .setting-item:has(.zd-settings-row-icon) .setting-item-control:has(.checkbox-container) {
+        grid-column: 3;
     }
 }

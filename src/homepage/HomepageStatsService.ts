@@ -7,6 +7,35 @@
 import { App, TFile } from "obsidian";
 import type { HeatmapDay, MonthlyStats, RecentNoteItem, TodayActivity } from "./types";
 
+/** 上月同期以该月最后一天为上限，避免月底溢出。 */
+export function previousMonthCutoff(now: Date): Date {
+  const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+  end.setDate(Math.min(now.getDate(), end.getDate()));
+  return end;
+}
+
+/** 按文件日期汇总，以篇数差表示与上月同期的变化。 */
+export function summarizeRhythm(days: HeatmapDay[], now = new Date()) {
+  const monthKey = (offset: number) => {
+    const month = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    return `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const current = monthKey(0);
+  const previous = monthKey(-1);
+  const cutoff = previousMonthCutoff(now).getDate();
+  const today = `${current}-${String(now.getDate()).padStart(2, "0")}`;
+  let activeDays = 0;
+  let currentMonthTotal = 0;
+  let previousMonthTotal = 0;
+  for (const { date, count } of days) {
+    if (date > today || count <= 0) continue;
+    activeDays++;
+    if (date.startsWith(current)) currentMonthTotal += count;
+    if (date.startsWith(previous) && Number(date.slice(-2)) <= cutoff) previousMonthTotal += count;
+  }
+  return { activeDays, currentMonthTotal, delta: currentMonthTotal - previousMonthTotal };
+}
+
 export class HomepageStatsService {
   constructor(private app: App) {}
 
@@ -14,7 +43,7 @@ export class HomepageStatsService {
    * 获取按周对齐的热力图数据。
    * 返回值始终从周一开始，保证渲染层的 7 行网格与真实星期一致。
    */
-  getHeatmapData(days = 245): HeatmapDay[] {
+  getHeatmapData(days = 245, field: "mtime" | "ctime" = "mtime"): HeatmapDay[] {
     const totalDays = Math.max(7, Math.ceil(days / 7) * 7);
     const end = new Date();
     end.setHours(23, 59, 59, 999);
@@ -34,12 +63,12 @@ export class HomepageStatsService {
       counts.set(this.formatDate(d), 0);
     }
 
-    // 统计文件修改时间
+    // 按创建或最后修改时间归入对应日期
     const files = this.app.vault.getMarkdownFiles();
     for (const file of files) {
-      const mtime = file.stat.mtime;
-      if (mtime >= startMs && mtime <= endMs) {
-        const key = this.formatDate(new Date(mtime));
+      const timestamp = file.stat[field];
+      if (timestamp >= startMs && timestamp <= endMs) {
+        const key = this.formatDate(new Date(timestamp));
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
     }

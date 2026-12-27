@@ -7,7 +7,14 @@ import type { IFeatureModule, ModuleContext } from "../types/module.types";
 import type { PluginSettings } from "../types/settings.types";
 import { setCSSVar, removeCSSVar } from "../utils/dom";
 
+function decoration(value: string): string {
+  if (value === "dotted") return "underline dotted";
+  return value === "none" ? "none" : "underline";
+}
+
 const CSS_VARS = [
+  "--zd-link-offset",
+  "--zd-external-offset",
   "--link-decoration",
   "--link-decoration-hover",
   "--link-decoration-thickness",
@@ -34,10 +41,16 @@ export class LinkModule implements IFeatureModule {
   }
 
   private apply(s: PluginSettings["link"]): void {
-    setCSSVar(document.body, "--link-decoration", s.decoration);
-    setCSSVar(document.body, "--link-decoration-hover", s.decorationHover);
-    setCSSVar(document.body, "--link-decoration-thickness", s.decorationThickness);
-    setCSSVar(document.body, "--link-external-decoration", s.externalDecoration);
-    setCSSVar(document.body, "--link-external-decoration-hover", s.externalDecorationHover);
+    applyLinkStyle(document.body, s);
   }
+}
+
+export function applyLinkStyle(el: HTMLElement, s: PluginSettings["link"]): void {
+  setCSSVar(el, "--zd-link-offset", s.decoration === "underline-offset" ? ".2em" : "auto");
+  setCSSVar(el, "--zd-external-offset", s.externalDecoration === "underline-offset" ? ".2em" : "auto");
+  setCSSVar(el, "--link-decoration", decoration(s.decoration));
+  setCSSVar(el, "--link-decoration-hover", decoration(s.decorationHover));
+  setCSSVar(el, "--link-decoration-thickness", s.decorationThickness);
+  setCSSVar(el, "--link-external-decoration", decoration(s.externalDecoration));
+  setCSSVar(el, "--link-external-decoration-hover", decoration(s.externalDecorationHover));
 }

@@ -129,6 +129,7 @@ export function projectTaskList(options: ProjectTaskListOptions): {
       priority,
       overdue,
       point: range?.point ?? false,
+      startOnly: Boolean(task.startDate && !task.due),
       label: [task.text, dateLabel ?? "未排期", overdue ? "已逾期" : ""].filter(Boolean).join("，"),
       onToggle: (completed) => options.onToggleTask(task, completed),
       onOpen: () => options.onOpenTask(task),
@@ -177,6 +178,13 @@ export function projectMonthCalendar(options: ProjectMonthCalendarOptions): Mont
     .filter((entry): entry is { task: Task; range: NonNullable<ReturnType<typeof getTaskScheduleRange>> } => entry.range !== null);
   const unscheduledCount = unique.length - scheduled.length;
 
+  const projectToneMap = new Map<string, number>();
+  for (const task of unique) {
+    const key = task.projectPath || "default";
+    if (!projectToneMap.has(key)) projectToneMap.set(key, projectToneMap.size % 5);
+  }
+  const toneOfProject = (projectPath: string) => projectToneMap.get(projectPath || "default") ?? 0;
+
   const firstOfMonth = new Date(options.year, options.month, 1, 12);
   // 周一起始：周日(0)->6，周一(1)->0
   const leadingDays = (firstOfMonth.getDay() + 6) % 7;
@@ -194,7 +202,9 @@ export function projectMonthCalendar(options: ProjectMonthCalendarOptions): Mont
     const bars = dayHits.slice(0, MAX_CELL_BARS).map(({ task, range }) => ({
       id: taskIdentityKey(task),
       title: task.text,
+      tone: toneOfProject(task.projectPath),
       point: range.point,
+      startOnly: Boolean(task.startDate && !task.due),
       continuesStart: range.from < key,
       continuesEnd: range.to > key,
       label: [task.text, formatTaskScheduleLabel(task)].filter(Boolean).join("，"),
@@ -222,6 +232,7 @@ export function projectMonthCalendar(options: ProjectMonthCalendarOptions): Mont
     project: task.projectPath.split("/").pop() || task.projectPath,
     dateLabel: formatTaskScheduleLabel(task),
     priority: toDrawerPriority(task.priority),
+    tone: toneOfProject(task.projectPath),
     point: range.point,
     completed: task.completed,
     label: [task.text, formatTaskScheduleLabel(task)].filter(Boolean).join("，"),

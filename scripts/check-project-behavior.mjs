@@ -497,6 +497,15 @@ assert(await taskService.updateTask('测试',task.id,{text:'编辑后',priority:
 const edited=JSON.parse(content).tasks[0];assert.equal(edited.id,task.id);assert.equal(edited.completedAt,completedAt);assert.equal(edited.completed,true);assert.deepEqual(edited.tags,['A','B']);
 assert.equal(JSON.parse(content).activity.at(-1).kind,'task-updated');
 assert.equal(await taskService.updateTask('测试',task.id,{text:'',dueTime:'10:00'}),false);
+assert(await taskService.updateTask('测试',task.id,{text:'编辑后',priority:'high'}));
+assert.deepEqual(JSON.parse(content).tasks[0].tags,['A','B']);
+const activeContent = content;
+content = JSON.stringify({...JSON.parse(content), archived:true});
+const frozenContent = content;
+assert.equal(await taskService.updateTask('测试',task.id,{text:'禁止修改'}),false);
+assert.equal(await taskService.addTask('测试','禁止添加'),false);
+assert.equal(content,frozenContent);
+content = activeContent;
 console.log('✓ 任务编辑保持身份、完成状态和历史，拒绝无效输入');
 
 const {ActivityLogService}=load('src/services/ActivityLogService.ts');

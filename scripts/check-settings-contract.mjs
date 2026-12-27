@@ -56,3 +56,23 @@ if (failures.length) {
 }
 
 console.log("✓ 设置契约检查通过");
+
+// 执行面板共用的搜索与恢复逻辑，不触碰实际设置。
+const { transform } = await import("esbuild");
+const { strict: assert } = await import("node:assert");
+const { code } = await transform(read("src/ui/settings-operations.ts"), { loader: "ts", format: "esm" });
+const { buildResetPatch, matchesSetting } = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+const current = { homepage: { weather: false, count: 9, keep: "原值" }, other: {} };
+const defaults = { homepage: { weather: true, count: 5, keep: "默认" } };
+const fields = ["weather", "count"].map((key) => ({
+  type: key === "weather" ? "toggle" : "number",
+  get: (s) => s.homepage[key],
+  set: (s, value) => ({ homepage: { ...s.homepage, [key]: value } }),
+}));
+assert.deepEqual(buildResetPatch(current, defaults, [...fields, { type: "button" }]),
+  { homepage: { weather: true, count: 5, keep: "原值" } });
+assert.equal(current.homepage.weather, false);
+const weather = { titleZh: "天气位置", id: "homepage-weather-location" };
+assert(matchesSetting(weather, ["主页", "位置"], "项目 / 智能主页"));
+assert(!matchesSetting(weather, ["主页", "图谱"], "项目 / 智能主页"));
+console.log("✓ 分组搜索与批量恢复设置");

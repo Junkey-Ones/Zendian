@@ -8,6 +8,7 @@
 import { createSelectMenu } from "./SelectMenu";
 
 export interface ProjectFormDraft {
+  supplementTags?: boolean;
   name: string;
   category: string;
   parentPath?: string;
@@ -95,6 +96,7 @@ export function renderProjectFormPanel(
 
   const root = doc.createElement("aside");
   root.className = "zd-proj-form";
+  root.dataset.mode = model.mode;
   root.setAttribute("aria-label", heading);
 
   const header = doc.createElement("header");
@@ -157,6 +159,15 @@ export function renderProjectFormPanel(
 
     pathField.append(pathLbl, pathBox, pathTip);
     body.appendChild(pathField);
+    const label = doc.createElement("label");
+    label.className = "zd-proj-form__hint";
+    const check = doc.createElement("input");
+    check.type = "checkbox";
+    check.checked = Boolean(model.draft.supplementTags);
+    check.disabled = Boolean(model.saving);
+    check.addEventListener("change", () => model.onChange({ supplementTags: check.checked }));
+    label.append(check, " 保存时为项目内 Markdown 补齐类别和项目名标签，保留原有标签");
+    body.appendChild(label);
   }
 
   // 项目名称

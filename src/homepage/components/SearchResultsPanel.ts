@@ -75,6 +75,34 @@ function createSearchIcon(doc: Document): SVGSVGElement {
   return svg;
 }
 
+function createKindIcon(doc: Document, kind: SearchHitKind): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const addPath = (d: string) => {
+    const p = doc.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+  };
+  if (kind === "task") {
+    addPath("M9 11l2.2 2.2L15.5 9");
+    addPath("M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z");
+  } else if (kind === "heading") {
+    addPath("M4 12h16M4 6h16M4 18h10");
+  } else {
+    addPath("M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z");
+    addPath("M14 2v6h6");
+  }
+  return svg;
+}
+
 function appendHighlightedText(
   doc: Document,
   target: HTMLElement,
@@ -222,6 +250,12 @@ export function renderSearchResultsPanel(
     const top = doc.createElement("div");
     top.className = "zd-search-panel__hit-top";
 
+    const kindIcon = doc.createElement("span");
+    kindIcon.className = "zd-search-panel__hit-icon";
+    kindIcon.dataset.kind = hit.kind;
+    kindIcon.setAttribute("aria-hidden", "true");
+    kindIcon.appendChild(createKindIcon(doc, hit.kind));
+
     const kindBadge = doc.createElement("span");
     kindBadge.className = "zd-search-panel__kind";
     kindBadge.dataset.kind = hit.kind;
@@ -231,6 +265,7 @@ export function renderSearchResultsPanel(
     title.className = "zd-search-panel__hit-title";
     appendHighlightedText(doc, title, hit.title.trim() || "未命名", hit.query ?? model.query);
 
+    top.appendChild(kindIcon);
     top.appendChild(kindBadge);
     top.appendChild(title);
 

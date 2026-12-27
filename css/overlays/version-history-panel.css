@@ -3,16 +3,16 @@
    ============================================================ */
 
 .zd-ver-panel {
-  --zd-vp-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
-  --zd-vp-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
-  --zd-vp-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
-  --zd-vp-hover: var(--zd-ui-control-hover, var(--zd-bg-hover, rgba(0, 0, 0, 0.04)));
-  --zd-vp-border: var(--zd-ui-divider, var(--zd-border-default, var(--background-modifier-border, #e5e7eb)));
-  --zd-vp-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
-  --zd-vp-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
-  --zd-vp-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
-  --zd-vp-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
-  --zd-vp-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+  --zd-vp-accent: var(--zd-shanyin-pine);
+  --zd-vp-surface: var(--zd-shanyin-paper, var(--background-primary));
+  --zd-vp-surface-alt: var(--zd-shanyin-wash, var(--background-secondary));
+  --zd-vp-hover: color-mix(in srgb, var(--zd-shanyin-pine) 8%, transparent);
+  --zd-vp-border: var(--zd-border-hairline, var(--background-modifier-border));
+  --zd-vp-border-strong: var(--zd-border-hairline-strong, var(--background-modifier-border-hover));
+  --zd-vp-text: var(--zd-shanyin-ink, var(--text-normal));
+  --zd-vp-text-muted: var(--zd-shanyin-muted, var(--text-muted));
+  --zd-vp-text-faint: color-mix(in srgb, var(--zd-shanyin-ink, var(--text-normal)) 58%, var(--zd-shanyin-page, var(--background-primary)));
+  --zd-vp-btn-text: white;
   --zd-vp-add-bg: rgba(16, 185, 129, 0.13);
   --zd-vp-rem-bg: rgba(239, 68, 68, 0.12);
 
@@ -35,7 +35,7 @@
 }
 
 .theme-dark .zd-ver-panel {
-  --zd-vp-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+  --zd-vp-accent: var(--zd-shanyin-pine);
   --zd-vp-add-bg: rgba(16, 185, 129, 0.18);
   --zd-vp-rem-bg: rgba(239, 68, 68, 0.18);
 }
@@ -47,6 +47,12 @@
   justify-content: space-between;
   gap: 8px 12px;
   margin-bottom: 12px;
+}
+
+.zd-ver-panel__header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .zd-ver-panel__title-wrap {
@@ -101,7 +107,7 @@
 
 .zd-ver-panel__primary-btn {
   border: 1px solid transparent;
-  background: var(--zd-vp-accent);
+  background: var(--zd-shanyin-fill);
   color: var(--zd-vp-btn-text);
 }
 
@@ -172,18 +178,27 @@
 
 .zd-ver-panel__workspace {
   display: grid;
-  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
+  height: clamp(380px, 54vh, 560px);
 }
 
 .zd-ver-panel__list-col,
 .zd-ver-panel__diff-col {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   border: 1px solid var(--zd-vp-border);
   border-radius: var(--zd-radius-md, 8px);
   background: var(--zd-vp-surface);
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.zd-ver-panel__diff-col {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
 }
 
 .zd-ver-panel__list {
@@ -207,6 +222,134 @@
   transition: background-color 140ms ease;
 }
 
+.zd-ver-panel__entry-group {
+  border-top: 1px solid color-mix(in srgb, var(--zd-vp-border) 72%, transparent);
+}
+.zd-ver-panel__entry-group:first-child {
+  border-top: 0;
+}
+.zd-ver-panel__entry-group .zd-ver-panel__entry {
+  border-top: 0;
+}
+.zc-root.zd-console-root .zd-ver-panel .zd-ver-panel__caret {
+  flex-shrink: 0;
+  width: 12px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--zd-vp-text-faint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 160ms ease;
+}
+.zc-root.zd-console-root .zd-ver-panel .zd-ver-panel__entry-group[data-expanded="true"] .zd-ver-panel__caret {
+  transform: rotate(90deg);
+}
+@keyframes zdVerFilesExpand {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.zc-root.zd-console-root .zd-ver-panel .zd-ver-panel__files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 6px 6px;
+  background: transparent;
+  animation: zdVerFilesExpand 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top center;
+}
+.zc-root.zd-console-root .zd-ver-panel .zd-ver-panel__files-empty {
+  padding: 6px 12px 6px 24px;
+  font-size: 11.5px;
+  color: var(--zd-vp-text-faint);
+}
+.zc-root.zd-console-root .zd-ver-panel button.zd-ver-panel__file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 10px 4px 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: var(--zd-vp-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.zc-root.zd-console-root .zd-ver-panel button.zd-ver-panel__file-row:hover {
+  background: var(--zd-vp-hover);
+  box-shadow: none;
+}
+.zc-root.zd-console-root .zd-ver-panel button.zd-ver-panel__file-row[data-selected="true"] {
+  background: color-mix(in srgb, var(--zd-vp-accent) 13%, transparent);
+  box-shadow: none;
+  color: var(--zd-vp-accent);
+  font-weight: 500;
+}
+.zd-ver-panel__file-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.zd-ver-panel__file-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zd-ver-panel__file-dir {
+  font-size: 10.5px;
+  color: var(--zd-vp-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+.zd-ver-panel__file-status {
+  flex-shrink: 0;
+  min-width: 16px;
+  text-align: center;
+  font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.zd-ver-panel__file-status[data-status="M"] {
+  color: #c27c1c;
+}
+.zd-ver-panel__file-status[data-status="U"] {
+  color: #2f855a;
+}
+.zd-ver-panel__file-status[data-status="D"] {
+  color: #c53030;
+}
+.theme-dark .zd-ver-panel__file-status[data-status="M"] {
+  color: #eab308;
+}
+.theme-dark .zd-ver-panel__file-status[data-status="U"] {
+  color: #4ade80;
+}
+.theme-dark .zd-ver-panel__file-status[data-status="D"] {
+  color: #f87171;
+}
+
 .zd-ver-panel__entry:first-child {
   border-top: none;
 }
@@ -227,6 +370,8 @@
 }
 
 .zd-ver-panel__entry-title {
+  flex: 1 1 auto;
+  text-align: left;
   min-width: 0;
   font-size: var(--zd-text-sm, 12px);
   font-weight: var(--zd-font-semibold, 600);

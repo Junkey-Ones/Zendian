@@ -153,7 +153,10 @@ export function renderTaskDetailDrawer(
   nameInput.addEventListener("input", () => model.onChange({ title: nameInput.value }));
   nameField.appendChild(nameLbl);
   nameField.appendChild(nameInput);
-  form.appendChild(nameField);
+  const identity = doc.createElement("div");
+  identity.className = "zd-task-drawer__identity";
+  identity.appendChild(nameField);
+  form.appendChild(identity);
 
   // 所属项目
   const projField = doc.createElement("div");
@@ -162,16 +165,23 @@ export function renderTaskDetailDrawer(
   projLbl.className = "zd-task-drawer__label";
   projLbl.id = `${uid}-proj`;
   projLbl.textContent = "所属项目";
-  const projSelect = createSelectMenu(doc, {
-    value: model.draft.projectKey,
-    placeholder: "请选择所属项目",
-    ariaLabel: "所属项目",
-    options: model.projects.map((p) => ({ value: p.key, label: p.name })),
-    onChange: (value) => model.onChange({ projectKey: value }),
-  });
   projField.appendChild(projLbl);
-  projField.appendChild(projSelect);
-  form.appendChild(projField);
+  if (model.mode === "edit") {
+    const project = doc.createElement("span");
+    project.className = "zd-task-drawer__project-name";
+    project.textContent = model.projects.find(item => item.key === model.draft.projectKey)?.name || model.draft.projectKey;
+    project.title = model.draft.projectKey;
+    projField.appendChild(project);
+  } else {
+    projField.appendChild(createSelectMenu(doc, {
+      value: model.draft.projectKey,
+      placeholder: "请选择所属项目",
+      ariaLabel: "所属项目",
+      options: model.projects.map((p) => ({ value: p.key, label: p.name })),
+      onChange: (value) => model.onChange({ projectKey: value }),
+    }));
+  }
+  identity.appendChild(projField);
 
   // 日期行（计划开始日 + 截止日）
   const dateRow = doc.createElement("div");
@@ -311,7 +321,7 @@ export function renderTaskDetailDrawer(
   });
   timeWrap.append(timeInput, timeClearBtn);
   timeField.append(timeLbl, timeWrap);
-  form.appendChild(timeField);
+  dateRow.appendChild(timeField);
 
   // 四档优先级
   const priField = doc.createElement("div");
@@ -449,7 +459,7 @@ export function renderTaskDetailDrawer(
         model.onAddSubtask?.(val);
       };
       addInput.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
+        if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && !event.metaKey && !event.ctrlKey) {
           event.preventDefault();
           submitSubtask();
         }
@@ -475,7 +485,7 @@ export function renderTaskDetailDrawer(
   notesLbl.textContent = "备注与事项";
   const notesArea = doc.createElement("textarea");
   notesArea.className = "zd-task-drawer__textarea";
-  notesArea.rows = 3;
+  notesArea.rows = 2;
   notesArea.value = model.draft.notes;
   notesArea.placeholder = "补充细节或执行提醒…";
   notesArea.addEventListener("input", () => model.onChange({ notes: notesArea.value }));
@@ -505,7 +515,7 @@ export function renderTaskDetailDrawer(
   const cancelBtn = doc.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.className = "zd-task-drawer__secondary-btn";
-  cancelBtn.textContent = model.dirty ? "返回" : "取消";
+  cancelBtn.textContent = "取消";
   cancelBtn.addEventListener("click", () => model.onCancel());
 
   const saveBtn = doc.createElement("button");
@@ -517,7 +527,24 @@ export function renderTaskDetailDrawer(
       ? "创建任务"
       : "保存修改";
   saveBtn.disabled = Boolean(model.saving);
-  saveBtn.addEventListener("click", () => model.onSave());
+  saveBtn.title = "保存（⌘ / Ctrl + Enter）";
+  saveBtn.setAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+  saveBtn.addEventListener("click", () => {
+    const pending = form.querySelector<HTMLInputElement>(".zd-task-drawer__subtask-add input");
+    if (pending?.value.trim()) {
+      pending.setCustomValidity("请先添加子任务，或清空输入框再保存");
+      pending.reportValidity();
+      pending.setCustomValidity("");
+      return;
+    }
+    model.onSave();
+  });
+  root.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    saveBtn.click();
+  });
 
   actions.appendChild(cancelBtn);
   actions.appendChild(saveBtn);

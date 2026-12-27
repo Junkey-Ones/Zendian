@@ -1,29 +1,42 @@
 /* ============================================================
-   ZENdian 5.0「山隐」— 项目目录树
+   ZENdian 5.0「山隐」— 项目结构化列表视图
+   对应稿件：12-projects (4720)
    ============================================================ */
 
-.zd-dir-tree {
-  --zd-dt-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
-  --zd-dt-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
-  --zd-dt-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
-  --zd-dt-hover: var(--zd-ui-control-hover, var(--zd-bg-hover, rgba(0, 0, 0, 0.04)));
-  --zd-dt-border: var(--zd-ui-divider, var(--zd-border-default, var(--background-modifier-border, #e5e7eb)));
-  --zd-dt-border-strong: var(--zd-ui-divider-strong, var(--zd-border-hover, var(--background-modifier-border-hover, #d1d5db)));
-  --zd-dt-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
-  --zd-dt-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
-  --zd-dt-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
-  --zd-dt-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+section.zd-dir-tree {
+  --zd-dt-accent: var(--zd-shanyin-pine);
+  --zd-dt-accent-hover: var(--zd-shanyin-hover);
+  --zd-dt-surface: var(--zd-shanyin-paper, var(--paper-card, #ffffff));
+  --zd-dt-surface-alt: var(--zd-shanyin-wash, var(--paper-soft, transparent));
+  --zd-dt-hover: color-mix(in srgb, var(--zd-shanyin-pine) 7%, transparent);
+  --zd-dt-border: var(--zd-border-hairline, var(--rule));
+  --zd-dt-border-strong: var(--zd-border-hairline-strong, color-mix(in srgb, var(--ink) 20%, transparent));
+  --zd-dt-text: var(--zd-shanyin-ink, var(--ink));
+  --zd-dt-text-muted: var(--zd-shanyin-muted, var(--muted));
+  --zd-dt-text-faint: color-mix(in srgb, var(--zd-shanyin-muted, var(--muted)) 80%, transparent);
+  --zd-dt-btn-text: white;
+  --zd-dt-serif: var(--book, "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif);
 
   container-type: inline-size;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: var(--zd-space-4, 16px);
-  border: 1px solid var(--zd-dt-border);
-  border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
-  background: var(--zd-dt-surface);
   color: var(--zd-dt-text);
-  box-shadow: var(--zd-ui-shadow-card, var(--zd-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.05)));
+}
+
+.theme-dark section.zd-dir-tree,
+body.theme-dark section.zd-dir-tree {
+  --zd-dt-accent: var(--zd-shanyin-pine);
+  --zd-dt-accent-hover: var(--zd-shanyin-hover);
+  --zd-dt-surface: var(--zd-shanyin-paper);
+  --zd-dt-surface-alt: var(--zd-shanyin-wash);
+  --zd-dt-hover: color-mix(in srgb, var(--zd-shanyin-pine) 10%, transparent);
+  --zd-dt-border: var(--zd-border-hairline);
+  --zd-dt-border-strong: var(--zd-border-hairline-strong);
+  --zd-dt-text: var(--zd-shanyin-ink);
+  --zd-dt-text-muted: var(--zd-shanyin-muted);
+  --zd-dt-text-faint: color-mix(in srgb, var(--zd-shanyin-muted) 82%, transparent);
+  --zd-dt-btn-text: white;
 }
 
 .zd-dir-tree *,
@@ -32,20 +45,26 @@
   box-sizing: border-box;
 }
 
-.theme-dark .zd-dir-tree {
-  --zd-dt-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+.zd-dir-tree button {
+  box-shadow: none;
+  background-image: none;
+  margin: 0;
+  min-height: 0;
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
-.zd-dir-tree [data-tone="0"] { --zd-dt-tone: #5b9a78; }
-.zd-dir-tree [data-tone="1"] { --zd-dt-tone: #6596bd; }
-.zd-dir-tree [data-tone="2"] { --zd-dt-tone: #d99b52; }
-.zd-dir-tree [data-tone="3"] { --zd-dt-tone: #968392; }
-.zd-dir-tree [data-tone="4"] { --zd-dt-tone: #5f9ea0; }
+.zd-dir-tree [data-tone="0"] { --zd-dt-tone: #4d8c6a; }
+.zd-dir-tree [data-tone="1"] { --zd-dt-tone: #d18d44; }
+.zd-dir-tree [data-tone="2"] { --zd-dt-tone: #5a8cb5; }
+.zd-dir-tree [data-tone="3"] { --zd-dt-tone: #8f7a9e; }
+.zd-dir-tree [data-tone="4"] { --zd-dt-tone: #559496; }
 
 .theme-dark .zd-dir-tree [data-tone="0"] { --zd-dt-tone: #6bb08b; }
-.theme-dark .zd-dir-tree [data-tone="1"] { --zd-dt-tone: #77aad2; }
-.theme-dark .zd-dir-tree [data-tone="2"] { --zd-dt-tone: #e3aa66; }
-.theme-dark .zd-dir-tree [data-tone="3"] { --zd-dt-tone: #ab98a7; }
+.theme-dark .zd-dir-tree [data-tone="1"] { --zd-dt-tone: #dfa660; }
+.theme-dark .zd-dir-tree [data-tone="2"] { --zd-dt-tone: #77aad2; }
+.theme-dark .zd-dir-tree [data-tone="3"] { --zd-dt-tone: #ab98b8; }
 .theme-dark .zd-dir-tree [data-tone="4"] { --zd-dt-tone: #70b2b4; }
 
 .zd-dir-tree__header {
@@ -61,47 +80,40 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
 }
 
 .zd-dir-tree__icon {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--zd-radius-md, 8px);
-  background: color-mix(in srgb, var(--zd-dt-accent) 12%, transparent);
   color: var(--zd-dt-accent);
-  flex-shrink: 0;
 }
 
 .zd-dir-tree__title {
   margin: 0;
-  font-size: var(--zd-text-base, 15px);
-  font-weight: var(--zd-font-semibold, 600);
+  font-family: var(--zd-dt-serif);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--zd-dt-text);
 }
 
-.zd-dir-tree__create-btn {
+.zd-dir-tree button.zd-dir-tree__create-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 30px;
   padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: var(--zd-radius-full, 9999px);
-  background: var(--zd-dt-accent);
+  border-radius: 8px;
+  background-color: var(--zd-shanyin-fill);
   color: var(--zd-dt-btn-text);
-  font-family: inherit;
-  font-size: var(--zd-text-xs, 12px);
-  font-weight: var(--zd-font-medium, 500);
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.zd-dir-tree__create-btn:hover {
-  filter: brightness(0.94);
-}
-
-.zd-dir-tree :is(button):focus-visible {
-  outline: var(--zd-ui-focus-ring, 2px solid var(--zd-dt-accent));
-  outline-offset: 2px;
+.zd-dir-tree button:focus-visible {
+  outline: 2px solid var(--zd-dt-accent);
+  outline-offset: -1px;
 }
 
 .zd-dir-tree__list {
@@ -112,46 +124,94 @@
 
 .zd-dir-tree__list--root {
   border: 1px solid var(--zd-dt-border);
-  border-radius: var(--zd-radius-md, 8px);
+  border-radius: 12px;
   overflow: hidden;
+  background: var(--zd-dt-surface);
+}
+
+/* 顶部四列表头：项目名称 / 状态 / 文件概览 / 操作 */
+.zd-dir-tree__col-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--zd-dt-border);
+  background: var(--zd-dt-surface-alt);
+  color: var(--zd-dt-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.zd-dir-tree__col-head > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.zd-dir-tree__col-status {
+  width: 84px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.zd-dir-tree__col-meta {
+  width: 96px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.zd-dir-tree__col-act {
+  width: 86px;
+  text-align: right;
+  flex-shrink: 0;
 }
 
 .zd-dir-tree__item {
   border-top: 1px solid color-mix(in srgb, var(--zd-dt-border) 72%, transparent);
 }
 
+.zd-dir-tree__list--root > .zd-dir-tree__col-head + .zd-dir-tree__item,
 .zd-dir-tree__list--root > .zd-dir-tree__item:first-child {
   border-top: none;
 }
 
+/* 分类分组横幅行 */
 .zd-dir-tree__item[data-kind="category"] > .zd-dir-tree__row {
+  min-height: 38px;
+  padding: 6px 16px;
   background: color-mix(in srgb, var(--zd-dt-tone, var(--zd-dt-accent)) 10%, var(--zd-dt-surface));
-  font-weight: var(--zd-font-semibold, 600);
+  font-weight: 600;
 }
 
 .theme-dark .zd-dir-tree__item[data-kind="category"] > .zd-dir-tree__row {
-  background: color-mix(in srgb, var(--zd-dt-tone, var(--zd-dt-accent)) 15%, var(--zd-dt-surface));
+  background: color-mix(in srgb, var(--zd-dt-tone, var(--zd-dt-accent)) 14%, var(--zd-dt-surface));
 }
 
-.zd-dir-tree__item[data-active="true"] > .zd-dir-tree__row {
-  background: color-mix(in srgb, var(--zd-dt-accent) 12%, var(--zd-dt-surface));
+/* 项目行 */
+.zd-dir-tree__item[data-kind="project"] > .zd-dir-tree__row {
+  min-height: 46px;
+  padding: 6px 16px 6px 26px;
+  background: var(--zd-dt-surface);
+}
+
+.zd-dir-tree__item[data-kind="project"][data-expanded="true"] > .zd-dir-tree__row {
+  background: color-mix(in srgb, var(--zd-dt-accent) 7%, var(--zd-dt-surface));
 }
 
 .zd-dir-tree__row {
-  --zd-dt-depth: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 36px;
-  padding: 4px 10px 4px calc(8px + var(--zd-dt-depth) * 16px);
-  transition: background-color 140ms ease;
+  padding: 4px 16px;
+  transition: background-color 120ms ease;
 }
 
 .zd-dir-tree__row:hover {
   background: var(--zd-dt-hover);
 }
 
-.zd-dir-tree__toggle,
+.zd-dir-tree button.zd-dir-tree__toggle,
 .zd-dir-tree__spacer {
   display: inline-flex;
   align-items: center;
@@ -161,166 +221,431 @@
   flex-shrink: 0;
 }
 
-.zd-dir-tree__toggle {
+.zd-dir-tree button.zd-dir-tree__toggle {
   padding: 0;
-  border: none;
-  border-radius: var(--zd-radius-sm, 4px);
+  border: 0;
+  border-radius: 5px;
   background: transparent;
   color: var(--zd-dt-text-muted);
   cursor: pointer;
   transform: rotate(-90deg);
-  transition: transform 140ms ease, background-color 140ms ease;
+  transition: transform 140ms ease, background-color 120ms ease, color 120ms ease;
 }
 
-.zd-dir-tree__item[data-expanded="true"] > .zd-dir-tree__row .zd-dir-tree__toggle {
+.zd-dir-tree__item[data-expanded="true"] > .zd-dir-tree__row button.zd-dir-tree__toggle {
   transform: rotate(0deg);
 }
 
-.zd-dir-tree__toggle:hover {
-  background: var(--zd-dt-hover);
+.zd-dir-tree button.zd-dir-tree__toggle:hover {
+  background-color: var(--zd-dt-hover);
   color: var(--zd-dt-text);
 }
 
-.zd-dir-tree__label-btn {
+.zd-dir-tree button.zd-dir-tree__label-btn {
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: flex-start;
+  gap: 9px;
   flex: 1 1 auto;
   min-width: 0;
   padding: 4px 2px;
-  border: none;
+  border: 0;
   background: transparent;
   color: inherit;
-  font-family: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .zd-dir-tree__node-icon {
   display: inline-flex;
-  color: var(--zd-dt-tone, var(--zd-dt-text-muted));
+  align-items: center;
+  color: var(--zd-dt-tone, var(--zd-dt-accent));
   flex-shrink: 0;
-}
-
-.zd-dir-tree__item[data-kind="file"] .zd-dir-tree__node-icon {
-  color: var(--zd-dt-text-faint);
 }
 
 .zd-dir-tree__text {
   display: flex;
   flex-direction: column;
+  gap: 1px;
   min-width: 0;
 }
 
 .zd-dir-tree__name {
-  font-size: var(--zd-text-sm, 13px);
+  font-size: 13.5px;
+  line-height: 1.4;
   color: var(--zd-dt-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.zd-dir-tree__item[data-kind="project"] .zd-dir-tree__name {
-  font-weight: var(--zd-font-semibold, 600);
+.zd-dir-tree__item[data-kind="category"] > .zd-dir-tree__row .zd-dir-tree__name {
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.zd-dir-tree__path {
-  font-size: 10px;
-  color: var(--zd-dt-text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.zd-dir-tree__item[data-kind="project"] > .zd-dir-tree__row .zd-dir-tree__name {
+  font-weight: 600;
 }
 
 .zd-dir-tree__tail {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.zd-dir-tree__status-cell {
+  width: 84px;
+  display: inline-flex;
+  justify-content: center;
   flex-shrink: 0;
 }
 
 .zd-dir-tree__badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
-  border-radius: var(--zd-radius-full, 9999px);
+  padding: 2px 9px;
+  border-radius: 9999px;
   border: 1px solid var(--zd-dt-border);
   background: var(--zd-dt-surface-alt);
   color: var(--zd-dt-text-muted);
-  font-size: 10px;
-  font-weight: var(--zd-font-medium, 500);
-  white-space: nowrap;
-}
-
-.zd-dir-tree__badge--warn {
-  border-color: color-mix(in srgb, var(--zd-warning, #f59e0b) 40%, var(--zd-dt-border));
-  background: color-mix(in srgb, var(--zd-warning, #f59e0b) 14%, transparent);
-  color: color-mix(in srgb, var(--zd-warning, #d97706) 85%, var(--zd-dt-text));
-}
-
-.zd-dir-tree__badge--error {
-  border-color: color-mix(in srgb, var(--zd-error, #ef4444) 40%, var(--zd-dt-border));
-  background: color-mix(in srgb, var(--zd-error, #ef4444) 14%, transparent);
-  color: var(--zd-error, #dc2626);
-}
-
-.zd-dir-tree__meta {
   font-size: 11px;
-  color: var(--zd-dt-text-faint);
-  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1.35;
   white-space: nowrap;
 }
 
-.zd-dir-tree__overview-btn {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--zd-dt-border);
-  border-radius: var(--zd-radius-full, 9999px);
-  background: var(--zd-dt-surface);
-  color: var(--zd-dt-text-muted);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: var(--zd-font-medium, 500);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.zd-dir-tree__overview-btn:hover {
-  border-color: color-mix(in srgb, var(--zd-dt-accent) 40%, var(--zd-dt-border-strong));
+.zd-dir-tree__badge--active {
+  border-color: color-mix(in srgb, var(--zd-dt-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--zd-dt-accent) 12%, transparent);
   color: var(--zd-dt-accent);
 }
 
-.zd-dir-tree__empty {
-  padding: 24px 16px;
-  border: 1px dashed var(--zd-dt-border-strong);
-  border-radius: var(--zd-radius-md, 8px);
+.zd-dir-tree__badge--warn {
+  border-color: color-mix(in srgb, #d97706 38%, var(--zd-dt-border));
+  background: rgba(217, 119, 6, 0.1);
+  color: #b45309;
+}
+
+.theme-dark .zd-dir-tree__badge--warn {
+  color: #f0b35a;
+}
+
+.zd-dir-tree__badge--error {
+  border-color: color-mix(in srgb, #dc2626 38%, var(--zd-dt-border));
+  background: rgba(220, 38, 38, 0.1);
+  color: #b91c1c;
+}
+
+.theme-dark .zd-dir-tree__badge--error {
+  color: #f08a8a;
+}
+
+.zd-dir-tree__meta {
+  width: 96px;
+  font-size: 12px;
+  color: var(--zd-dt-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.zd-dir-tree button.zd-dir-tree__overview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 86px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--zd-dt-border-strong);
+  border-radius: 7px;
+  background-color: var(--zd-dt-surface);
+  color: var(--zd-dt-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.zd-dir-tree button.zd-dir-tree__overview-btn:hover {
+  border-color: color-mix(in srgb, var(--zd-dt-accent) 45%, var(--zd-dt-border-strong));
+  background-color: color-mix(in srgb, var(--zd-dt-accent) 9%, var(--zd-dt-surface));
+  color: var(--zd-dt-accent);
+}
+
+/* ── 展开后的项目内嵌卡片（横向子文件夹标签 + 文件列表） ── */
+.zd-dir-tree__project-panel {
+  margin: 4px 16px 14px 48px;
+  padding: 14px 16px;
+  border: 1px solid var(--zd-dt-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--zd-dt-surface-alt) 52%, var(--zd-dt-surface));
+}
+
+.zd-dir-tree__folder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.zd-dir-tree button.zd-dir-tree__folder-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--zd-dt-border);
+  border-radius: 8px;
+  background: var(--zd-dt-surface);
+  color: var(--zd-dt-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.zd-dir-tree button.zd-dir-tree__folder-tab:hover {
+  border-color: color-mix(in srgb, var(--zd-dt-accent) 42%, var(--zd-dt-border));
+  color: var(--zd-dt-text);
+}
+
+.zd-dir-tree button.zd-dir-tree__folder-tab.is-active {
+  border-color: color-mix(in srgb, var(--zd-dt-accent) 48%, transparent);
+  background: color-mix(in srgb, var(--zd-dt-accent) 14%, var(--zd-dt-surface));
+  color: var(--zd-dt-accent);
+  font-weight: 600;
+}
+
+.zd-dir-tree__folder-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.85;
+}
+
+.zd-dir-tree__folder-tab-count {
+  font-size: 11px;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+.zd-dir-tree__file-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid color-mix(in srgb, var(--zd-dt-border) 70%, transparent);
+}
+
+.zd-dir-tree button.zd-dir-tree__file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--zd-dt-border) 55%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--zd-dt-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.zd-dir-tree button.zd-dir-tree__file-row:last-child {
+  border-bottom: none;
+}
+
+.zd-dir-tree button.zd-dir-tree__file-row:hover {
+  background: var(--zd-dt-hover);
+}
+
+.zd-dir-tree__file-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.zd-dir-tree__file-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--zd-dt-text-muted);
+  flex-shrink: 0;
+}
+
+.zd-dir-tree__file-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--zd-dt-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zd-dir-tree__file-folder {
+  font-size: 11.5px;
   color: var(--zd-dt-text-faint);
-  font-size: var(--zd-text-sm, 13px);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.zd-dir-tree__file-time {
+  width: 64px;
+  font-size: 11.5px;
+  color: var(--zd-dt-text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.zd-dir-tree__file-open {
+  display: inline-flex;
+  align-items: center;
+  color: var(--zd-dt-text-faint);
+  flex-shrink: 0;
+}
+
+.zd-dir-tree button.zd-dir-tree__file-row:hover .zd-dir-tree__file-open {
+  color: var(--zd-dt-accent);
+}
+
+.zd-dir-tree__panel-empty,
+.zd-dir-tree__empty {
+  padding: 20px 14px;
+  color: var(--zd-dt-text-faint);
+  font-size: 12.5px;
   text-align: center;
 }
 
-@container (max-width: 540px) {
-  .zd-dir-tree {
-    padding: var(--zd-space-3, 12px);
-  }
+.zd-dir-tree__empty {
+  border: 1px dashed var(--zd-dt-border-strong);
+  border-radius: 10px;
+}
 
-  .zd-dir-tree__row {
-    flex-wrap: wrap;
-    padding-left: calc(6px + var(--zd-dt-depth) * 12px);
-  }
-
-  .zd-dir-tree__meta {
+@container (max-width: 640px) {
+  .zd-dir-tree__col-head {
     display: none;
   }
 
-  .zd-dir-tree__tail {
-    margin-left: auto;
+  .zd-dir-tree__item[data-kind="project"] > .zd-dir-tree__row {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+
+  .zd-dir-tree__project-panel {
+    margin: 4px 10px 12px;
+    padding: 10px;
+  }
+
+  .zd-dir-tree__status-cell,
+  .zd-dir-tree__meta {
+    width: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .zd-dir-tree__row,
-  .zd-dir-tree__toggle {
+  .zd-dir-tree button.zd-dir-tree__toggle,
+  .zd-dir-tree button.zd-dir-tree__folder-tab,
+  .zd-dir-tree button.zd-dir-tree__file-row {
     transition: none;
   }
 }
+
+/* 首页项目目录：用缩进和细线表示层级，项目控制台保留独立布局。 */
+.zd-workspace .zd-dir-tree__col-head { padding: 6px 12px; gap: 8px; }
+.zd-workspace .zd-dir-tree__item[data-kind="category"] > .zd-dir-tree__row {
+  min-height: 29px;
+  padding: 1px 8px;
+  background: color-mix(in srgb, var(--zd-dt-tone, var(--zd-dt-accent)) 6%, var(--zd-dt-surface));
+}
+.zd-workspace .zd-dir-tree__item[data-kind="project"] > .zd-dir-tree__row {
+  min-height: 34px;
+  padding: 2px 12px 2px 22px;
+  flex-wrap: nowrap;
+}
+.zd-workspace .zd-dir-tree__row { gap: 4px; }
+.zd-workspace .zd-dir-tree button.zd-dir-tree__label-btn {
+  height: auto;
+  min-height: 26px;
+  padding: 1px 0;
+  gap: 6px;
+  flex: 1 1 0;
+}
+.zd-workspace .zd-dir-tree__item[data-kind="project"] > .zd-dir-tree__row .zd-dir-tree__name {
+  font-size: 13px;
+  font-weight: 500;
+}
+.zd-workspace .zd-dir-tree__tail { gap: 8px; }
+.zd-workspace :is(.zd-dir-tree__col-status, .zd-dir-tree__status-cell) { width: 72px; }
+.zd-workspace :is(.zd-dir-tree__col-meta, .zd-dir-tree__meta) { width: 80px; }
+.zd-workspace .zd-dir-tree__badge { padding: 1px 6px; }
+.zd-workspace .zd-dir-tree__col-act,
+.zd-workspace .zd-dir-tree button.zd-dir-tree__overview-btn { width: 68px; text-align: center; }
+.zd-workspace .zd-dir-tree button.zd-dir-tree__overview-btn {
+  height: 25px;
+  padding: 0 6px;
+  color: var(--zd-dt-accent);
+  border: 0;
+  background: transparent;
+}
+.zd-workspace .zd-dir-tree button.zd-dir-tree__overview-btn:hover { background: var(--zd-dt-hover); }
+.zd-workspace .zd-dir-tree__project-panel {
+  margin: 0 12px 4px 33px;
+  padding: 3px 0 0 10px;
+  border: 0;
+  border-left: 1px solid var(--zd-dt-border);
+  border-radius: 0;
+  background: transparent;
+}
+.zd-workspace .zd-dir-tree__folder-tabs { gap: 4px; margin-bottom: 3px; }
+.zd-workspace .zd-dir-tree button.zd-dir-tree__folder-tab {
+  max-width: 100%;
+  height: 25px;
+  padding: 0 7px;
+  gap: 4px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.zd-workspace .zd-dir-tree__panel-empty { padding: 5px 8px; font-size: 12px; }
+.zd-workspace .zd-dir-tree button.zd-dir-tree__file-row {
+  height: 27px;
+  padding: 2px 6px;
+  gap: 8px;
+}
+.zd-workspace .zd-dir-tree__file-folder { max-width: 26%; overflow: hidden; text-overflow: ellipsis; }
+.zd-workspace .zd-dir-tree__file-time { width: 44px; }
+@container (max-width: 560px) {
+  .zd-workspace .zd-dir-tree__item[data-kind="project"] > .zd-dir-tree__row { padding-inline: 12px 4px; }
+  .zd-workspace .zd-dir-tree__project-panel { margin-inline: 23px 4px; padding-left: 5px; }
+  .zd-workspace .zd-dir-tree__tail { gap: 3px; }
+  .zd-workspace .zd-dir-tree__meta { width: auto; }
+  .zd-workspace .zd-dir-tree__status-cell:has(.zd-dir-tree__badge--active) { display: none; }
+}
+@container (max-width: 380px) {
+  .zd-workspace :is(.zd-dir-tree__file-folder, .zd-dir-tree__meta) { display: none; }
+}
+@media (pointer: coarse) {
+  .zd-workspace .zd-dir-tree button:is(.zd-dir-tree__file-row, .zd-dir-tree__folder-tab, .zd-dir-tree__label-btn, .zd-dir-tree__overview-btn) {
+    min-height: 35px;
+  }
+}
+.zd-dir-tree__folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zd-dir-tree__folder-tab-icon svg { width: 14px; height: 14px; }
+.zd-dir-tree button.zd-dir-tree__more {
+  width: 100%;
+  min-height: 30px;
+  color: var(--zd-dt-accent);
+  font-size: 12px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+.zd-dir-tree button.zd-dir-tree__more:hover { background: var(--zd-dt-hover); }

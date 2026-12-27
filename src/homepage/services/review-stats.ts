@@ -2,7 +2,7 @@ import type { ActivityRangeStats } from "../../services/ActivityLogService";
 import type { Task } from "../../services/TaskSyncService";
 import { formatDate } from "../../utils/date";
 import type { DailyReviewPanelModel, ReviewActionKind, ReviewProjectGroup } from "../components/DailyReviewPanel";
-import type { StatsPanelModel, StatsProjectRow } from "../components/StatsPanel";
+import type { StatsPanelModel, StatsProjectRow, StatsTrendPoint } from "../components/StatsPanel";
 
 /** 将 ISO UTC 时间戳安全转换为本地 YYYY-MM-DD（避免东八区凌晨 00:00–07:59 跨日错算到前一天）。 */
 function toLocalDateKey(iso?: string): string | null {
@@ -68,6 +68,7 @@ export function buildDailyReviewModel(options: BuildDailyReviewOptions): DailyRe
   const { dateKey, range, projects, tasks } = options;
   const error = options.storageError || options.taskLoadError || undefined;
 
+  const taskNames = new Map(tasks.map(task => [JSON.stringify([task.projectPath, task.id]), task.text.trim()]));
   const groupMap = new Map<string, ReviewProjectGroup & { rows: NonNullable<ReviewProjectGroup["rows"][number]>[] }>();
   for (const entry of range.entries) {
     const project = resolveProject(entry.path, entry.projectId, projects);
@@ -82,7 +83,9 @@ export function buildDailyReviewModel(options: BuildDailyReviewOptions): DailyRe
           : entry.type === "task_completed"
             ? "complete"
             : "file";
-    const title = entry.path.split("/").pop()?.replace(/\.md$/i, "") || entry.path;
+    const taskName = project && entry.taskId && (entry.type === "task_completed" || entry.type === "task_reopened")
+      ? taskNames.get(JSON.stringify([project.folderPath, entry.taskId])) : undefined;
+    const title = taskName || entry.path.split("/").pop()?.replace(/\.md$/i, "") || entry.path;
     const labelSuffix = entry.automated ? "（自动变更）" : entry.type === "task_reopened" ? "（重新打开）" : "";
     group.rows.push({
       id: `${entry.date}:${entry.type}:${entry.path}:${entry.taskId ?? ""}:${entry.automated ? "a" : "m"}`,
@@ -156,6 +159,35 @@ export interface BuildStatsPanelOptions {
   onRetry?: () => void;
 }
 
+/** 以日历日期作索引，不按本地时钟跨夏令时累加。长区间最多绘制 31 列。 */
+export function buildStatsTrend(range: ActivityRangeStats): StatsTrendPoint[] {
+  const day = 86400000;
+  const start = Date.parse(range.startDate);
+  const days = (Date.parse(range.endDate) - start) / day + 1;
+  if (!Number.isInteger(days) || days < 1) return [];
+  const span = Math.ceil(days / 31);
+  const key = (i: number) => new Date(start + i * day).toISOString().slice(0, 10);
+  const bins = Array.from({ length: Math.ceil(days / span) }, (_, i) => ({
+    start: key(i * span), end: key(Math.min(days, (i + 1) * span) - 1),
+    task: 0, clock: 0, paths: new Set<string>(), incomplete: false,
+  }));
+  const binFor = (date: string) => bins[Math.floor((Date.parse(date) - start) / day / span)];
+  const detailed = new Set<string>();
+  for (const entry of range.entries) {
+    if (entry.automated || !["note_created", "note_edited"].includes(entry.type)) continue;
+    detailed.add(entry.date);
+    binFor(entry.date)?.paths.add(entry.path);
+  }
+  for (const daily of range.daily ?? []) {
+    const bin = binFor(daily.date);
+    if (!bin) continue;
+    bin.task += daily.taskCompleted;
+    bin.clock += daily.focusSeconds ?? 0;
+    if ((daily.noteEdited || daily.noteCreated) && !detailed.has(daily.date)) bin.incomplete = true;
+  }
+  return bins.map(({ paths, ...bin }) => ({ ...bin, note: paths.size }));
+}
+
 export function buildStatsPanelModel(options: BuildStatsPanelOptions): StatsPanelModel {
   const { range, projects, tasks, expandedProjectKeys } = options;
   const projectBuckets = new Map<string, { project: ProjectRef; files: Map<string, string>; completed: number }>();
@@ -170,7 +202,7 @@ export function buildStatsPanelModel(options: BuildStatsPanelOptions): StatsPane
     return bucket;
   };
 
-  for (const entry of range.entries) {
+  for (const entry of [...range.entries].sort((a, b) => b.lastAt - a.lastAt)) {
     if (entry.automated || (entry.type !== "note_created" && entry.type !== "note_edited")) continue;
     const project = resolveProject(entry.path, entry.projectId, projects);
     if (!project) continue;
@@ -210,6 +242,7 @@ export function buildStatsPanelModel(options: BuildStatsPanelOptions): StatsPane
         name: bucket.project.name,
         completedTasks: bucket.completed,
         updatedNotes: fileEntries.length,
+        focusSeconds: projectSeconds,
         focusLabel: formatFocusDuration(projectSeconds),
         latestTitle: fileEntries[0]?.title,
         expanded: expandedProjectKeys.has(key),
@@ -228,6 +261,7 @@ export function buildStatsPanelModel(options: BuildStatsPanelOptions): StatsPane
   return {
     rangeLabel: options.rangeLabel,
     ranges: options.ranges,
+    trend: buildStatsTrend(range),
     completedTasks: range.taskCompleted,
     updatedNotes: range.uniqueFiles,
     focusLabel: formatFocusDuration(range.focusSeconds),

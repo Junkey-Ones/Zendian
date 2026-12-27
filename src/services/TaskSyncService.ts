@@ -120,6 +120,7 @@ export class TaskSyncService {
     let nowCompleted = false;
     let resolvedProjectId: string | undefined;
     const saved = await mutateProjectHome(this.app, projectPath, (data) => {
+      if (data.archived) return false;
       if (expectedProjectId !== undefined && (data.projectId ?? null) !== expectedProjectId) return false;
       const index = this.resolveTaskIndex(data.tasks, lineNumber, expectedRaw);
       if (index < 0) return false;
@@ -172,6 +173,7 @@ export class TaskSyncService {
       updatedAt: now.toISOString(),
     };
     return mutateProjectHome(this.app, projectPath, (data) => {
+      if (data.archived) return false;
       if (options?.expectedProjectId !== undefined && (data.projectId ?? null) !== options.expectedProjectId) return false;
       data.tasks.push(task);
       (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: "task-created", taskId: task.id!, text: task.text, timestamp: now.toISOString() });
@@ -244,6 +246,7 @@ export class TaskSyncService {
     };
 
     const saved = await mutateProjectHome(this.app, projectPath, (data) => {
+      if (data.archived) return false;
       if (input.expectedProjectId !== undefined && (data.projectId ?? null) !== input.expectedProjectId) return false;
       data.tasks.push(task);
       (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: "task-created", taskId: id, text: task.text, timestamp: now.toISOString() });
@@ -272,6 +275,7 @@ export class TaskSyncService {
   ): Promise<Task | null> {
     let deleted: Task | null = null;
     const saved = await mutateProjectHome(this.app, projectPath, (data) => {
+      if (data.archived) return false;
       if (expectedProjectId !== undefined && (data.projectId ?? null) !== expectedProjectId) return false;
       const index = this.resolveTaskIndex(data.tasks, lineNumber, expectedRaw);
       if (index < 0) return false;
@@ -307,6 +311,7 @@ export class TaskSyncService {
     const linked = updates.linkedFile?.trim();
     if (linked && (linked.startsWith("/") || /[\\:]/.test(linked) || linked.split("/").some(part => !part || part === ".." || part === "."))) return false;
     return mutateProjectHome(this.app, projectPath, data => {
+      if (data.archived) return false;
       if (expected?.projectId !== undefined && (data.projectId ?? null) !== expected.projectId) return false;
       const task = data.tasks.find(task => task.id === id);
       if (!task) return false;
@@ -336,7 +341,7 @@ export class TaskSyncService {
       task.due = updates.due || undefined;
       task.dueTime = updates.dueTime || undefined;
       task.priority = updates.priority ? TO_STORAGE_PRIORITY[updates.priority] : "P2";
-      task.tags = [...new Set(updates.tags?.map(tag => tag.trim()).filter(Boolean) || [])];
+      if (updates.tags !== undefined) task.tags = [...new Set(updates.tags.map(tag => tag.trim()).filter(Boolean))];
       if ("notes" in updates) {
         const cleanNotes = updates.notes?.trim() ?? "";
         task.notes = cleanNotes || undefined;
@@ -359,6 +364,7 @@ export class TaskSyncService {
     const projectPath = await this.resolveCurrentProjectPath(task);
     if (!projectPath) return false;
     return mutateProjectHome(this.app, projectPath, data => {
+      if (data.archived) return false;
       if (task.projectId !== undefined && (data.projectId ?? null) !== task.projectId) return false;
       if (data.tasks.some(existing => existing.id === task.id)) return false;
       const restored: ProjectConsoleTask = task.storageSnapshot

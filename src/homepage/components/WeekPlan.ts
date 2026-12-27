@@ -14,12 +14,16 @@ export interface WeekPlanModel {
     today: boolean;
   }[];
   groups: readonly {
+    key: string;
     name: string;
     rows: readonly {
       title: string;
       start: number;
       end: number;
       point: boolean;
+      startDate?: string;
+      due?: string;
+      dueTime?: string;
       label: string;
       onOpen: () => void;
     }[];
@@ -141,7 +145,6 @@ interface ParsedRowMeta {
   continuesStart: boolean;
   continuesEnd: boolean;
   startOnly: boolean;
-  dueOnly: boolean;
   overdue: boolean;
   rangeText: string;
   srText: string;
@@ -157,11 +160,7 @@ function parseRowMeta(
   const winEnd = days[days.length - 1]?.key ?? "";
   const todayKey = days.find((d) => d.today)?.key ?? "";
 
-  const startMatch = row.label.match(/(\d{4}-\d{2}-\d{2})\s*开始/);
-  const dueMatch = row.label.match(/(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?\s*截止/);
-  const parsedStart = startMatch?.[1] ?? "";
-  const parsedDue = dueMatch?.[1] ?? "";
-  const parsedDueTime = dueMatch?.[2] ?? "";
+  const { startDate: parsedStart = "", due: parsedDue = "", dueTime: parsedDueTime = "" } = row;
 
   const effectiveFrom = parsedStart || parsedDue;
   const effectiveTo = parsedDue || parsedStart;
@@ -176,7 +175,7 @@ function parseRowMeta(
   if (parsedStart && parsedDue) {
     const s = formatShortDateKey(parsedStart, parsedStart);
     const e = formatShortDateKey(parsedDue, parsedDue);
-    rangeText = s === e ? `${s}${parsedDueTime ? ` ${parsedDueTime}` : ""}` : `${s} - ${e}`;
+    rangeText = (s === e ? s : `${s} – ${e}`) + (parsedDueTime ? ` ${parsedDueTime}` : "");
   } else if (parsedDue) {
     rangeText = `${formatShortDateKey(parsedDue, parsedDue)}${parsedDueTime ? ` ${parsedDueTime}` : ""} 截止`;
   } else if (parsedStart) {
@@ -211,7 +210,6 @@ function parseRowMeta(
     continuesStart,
     continuesEnd,
     startOnly,
-    dueOnly,
     overdue,
     rangeText,
     srText: srParts.join("，"),
@@ -229,13 +227,11 @@ export function renderWeekPlan(
   const dayCount = model.days.length;
   const maxIndex = dayCount > 0 ? Math.min(MAX_DAY_INDEX, dayCount - 1) : MAX_DAY_INDEX;
   const allVisibleGroups = model.groups.filter((group) => group.rows.length > 0);
-  const groupNames = Array.from(
-    new Set(allVisibleGroups.map((g) => g.name.trim() || "未分组")),
-  );
+  const groupKeys = allVisibleGroups.map(group => group.key);
   const collapsedSet = getCollapsedSet(container);
 
   let activeFilter = selectedFilterByHost.get(container) ?? FILTER_ALL;
-  if (activeFilter !== FILTER_ALL && !groupNames.includes(activeFilter)) {
+  if (activeFilter !== FILTER_ALL && !groupKeys.includes(activeFilter)) {
     activeFilter = FILTER_ALL;
     selectedFilterByHost.set(container, FILTER_ALL);
   }
@@ -275,7 +271,7 @@ export function renderWeekPlan(
   const controls = doc.createElement("div");
   controls.className = "zd-week-plan__controls";
 
-  if (groupNames.length >= 2) {
+  if (groupKeys.length >= 2) {
     const filterWrap = doc.createElement("div");
     filterWrap.className = "zd-week-plan__filter";
     const filterMenu = createSelectMenu(doc, {
@@ -283,7 +279,7 @@ export function renderWeekPlan(
       ariaLabel: "按项目筛选七日计划",
       options: [
         { value: FILTER_ALL, label: "全部项目" },
-        ...groupNames.map((name) => ({ value: name, label: name })),
+        ...allVisibleGroups.map(group => ({ value: group.key, label: group.name })),
       ],
       onChange: (value) => {
         selectedFilterByHost.set(container, value);
@@ -346,7 +342,13 @@ export function renderWeekPlan(
 
     const axisLabel = doc.createElement("div");
     axisLabel.className = "zd-week-plan__axis-label";
-    axisLabel.textContent = "任务（按项目）";
+    for (const [kind, text] of [["start", "开始"], ["due", "截止"]]) {
+      const key = doc.createElement("span");
+      key.className = "zd-week-plan__key";
+      key.dataset.kind = kind;
+      key.textContent = text;
+      axisLabel.appendChild(key);
+    }
     timelineHead.appendChild(axisLabel);
 
     const daysHead = doc.createElement("div");
@@ -366,17 +368,12 @@ export function renderWeekPlan(
 
       const weekText = doc.createElement("span");
       weekText.className = "zd-week-plan__day-weekday";
-      weekText.textContent = day.weekday;
+      weekText.textContent = day.today ? "今天" : day.weekday;
+      if (day.today) dayCell.setAttribute("aria-current", "date");
+      dayCell.title = day.key + " " + day.weekday;
 
       dayCell.appendChild(dateText);
       dayCell.appendChild(weekText);
-
-      if (day.today) {
-        const todayTag = doc.createElement("span");
-        todayTag.className = "zd-week-plan__day-today-tag";
-        todayTag.textContent = "今天";
-        dayCell.appendChild(todayTag);
-      }
 
       daysHead.appendChild(dayCell);
     }
@@ -388,7 +385,7 @@ export function renderWeekPlan(
   // ── 主体：分组列表或空态 ──
   const visibleGroups = activeFilter === FILTER_ALL
     ? allVisibleGroups
-    : allVisibleGroups.filter((g) => (g.name.trim() || "未分组") === activeFilter);
+    : allVisibleGroups.filter(group => group.key === activeFilter);
 
   if (visibleGroups.length === 0) {
     const empty = doc.createElement("div");
@@ -423,8 +420,8 @@ export function renderWeekPlan(
 
   visibleGroups.forEach((group, groupIndex) => {
     const displayName = group.name.trim() || "未分组";
-    const toneIndex = groupNames.indexOf(displayName);
-    const isCollapsed = collapsedSet.has(displayName);
+    const toneIndex = groupKeys.indexOf(group.key);
+    const isCollapsed = collapsedSet.has(group.key);
 
     const groupEl = doc.createElement("section");
     groupEl.className = "zd-week-plan__group";
@@ -448,7 +445,7 @@ export function renderWeekPlan(
 
     const groupCount = doc.createElement("span");
     groupCount.className = "zd-week-plan__group-count";
-    groupCount.textContent = `${group.rows.length}`;
+    groupCount.textContent = `${group.rows.length} 项`;
     groupCount.setAttribute("aria-label", `${group.rows.length} 项任务`);
 
     groupHeader.appendChild(chevron);
@@ -463,10 +460,10 @@ export function renderWeekPlan(
       const nextCollapsed = !rowsWrap.hidden;
       rowsWrap.hidden = nextCollapsed;
       if (nextCollapsed) {
-        collapsedSet.add(displayName);
+        collapsedSet.add(group.key);
         groupEl.dataset.collapsed = "true";
       } else {
-        collapsedSet.delete(displayName);
+        collapsedSet.delete(group.key);
         delete groupEl.dataset.collapsed;
       }
       groupHeader.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
@@ -536,7 +533,7 @@ export function renderWeekPlan(
 
       if (row.point) {
         const point = doc.createElement("span");
-        point.className = "zd-week-plan__point";
+        point.className = meta.startOnly ? "zd-week-plan__start-only" : "zd-week-plan__point";
         point.style.gridColumn = `${start + 1} / ${start + 2}`;
         if (meta.overdue) point.dataset.overdue = "true";
         track.appendChild(point);
@@ -546,7 +543,6 @@ export function renderWeekPlan(
         bar.style.gridColumn = `${start + 1} / ${end + 2}`;
         if (meta.continuesStart) bar.dataset.continuesStart = "true";
         if (meta.continuesEnd) bar.dataset.continuesEnd = "true";
-        if (meta.startOnly) bar.dataset.startOnly = "true";
         if (meta.overdue) bar.dataset.overdue = "true";
         track.appendChild(bar);
       }

@@ -3,7 +3,7 @@
    ============================================================ */
 
 .zd-month-cal {
-  --zd-mc-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 78%, #355e4b 22%);
+  --zd-mc-accent: var(--zd-shanyin-pine);
   --zd-mc-surface: var(--zd-ui-surface-raised, var(--zd-bg-primary, var(--background-primary, #ffffff)));
   --zd-mc-surface-alt: var(--zd-ui-control, var(--zd-bg-secondary, var(--background-secondary, #f7f9f8)));
   --zd-mc-hover: var(--zd-ui-control-hover, var(--zd-bg-hover, rgba(0, 0, 0, 0.04)));
@@ -23,10 +23,25 @@
 
 .zd-month-cal__layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) clamp(268px, 28cqi, 312px);
   gap: var(--zd-space-3, 12px);
   width: 100%;
   min-width: 0;
+}
+
+.zd-month-cal[data-external-side="true"] .zd-month-cal__layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.zd-month-cal--side-only {
+  container-type: normal;
+}
+
+/* 屏蔽 Obsidian 默认 button:not(.clickable-icon) 背景/阴影/固定高度/居中污染 */
+.zd-month-cal button {
+  box-shadow: none;
+  background-image: none;
+  text-shadow: none;
 }
 
 .zd-month-cal *,
@@ -36,7 +51,7 @@
 }
 
 .theme-dark .zd-month-cal {
-  --zd-mc-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 80%, #6ba389 20%);
+  --zd-mc-accent: var(--zd-shanyin-pine);
   --zd-mc-text-faint: var(--zd-ui-text-faint, var(--text-faint, #9aa59e));
   --zd-mc-today-bg: color-mix(in srgb, var(--zd-mc-accent) 15%, transparent);
 }
@@ -61,7 +76,15 @@
   border: 1px solid var(--zd-mc-border);
   border-radius: var(--zd-ui-radius-card, var(--zd-radius-lg, 12px));
   background: var(--zd-mc-surface);
-  box-shadow: var(--zd-ui-shadow-card, var(--zd-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.05)));
+  box-shadow: none;
+}
+
+/* 扁平化卡片：压过 unified-ui.css 的 (0,2,0) 多层阴影 */
+.theme-light .zd-month-cal .zd-month-cal__main,
+.theme-light .zd-month-cal .zd-month-cal__side,
+.theme-dark .zd-month-cal .zd-month-cal__main,
+.theme-dark .zd-month-cal .zd-month-cal__side {
+  box-shadow: none;
 }
 
 .zd-month-cal__header,
@@ -95,11 +118,13 @@
   flex-shrink: 0;
 }
 
-.zd-month-cal__title,
-.zd-month-cal__side-title {
+.zd-month-cal .zd-month-cal__title,
+.zd-month-cal .zd-month-cal__side-title {
   margin: 0;
-  font-size: var(--zd-text-base, 14px);
+  font-family: var(--book, "Songti SC", "STSong", "Noto Serif SC", Georgia, serif);
+  font-size: 16px;
   font-weight: var(--zd-font-semibold, 600);
+  letter-spacing: 0.01em;
   color: var(--zd-mc-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -112,32 +137,38 @@
   gap: 8px;
 }
 
-.zd-month-cal__today-btn,
-.zd-month-cal__nav-btn {
+.zd-month-cal button.zd-month-cal__today-btn,
+.zd-month-cal button.zd-month-cal__nav-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 1px solid transparent;
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-mc-text);
   font-family: inherit;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.zd-month-cal__today-btn {
+.zd-month-cal button.zd-month-cal__today-btn {
   height: 28px;
-  padding: 0 10px;
+  min-height: 28px;
+  padding: 0 11px;
   border-color: var(--zd-mc-border);
-  border-radius: var(--zd-radius-full, 9999px);
-  background: var(--zd-mc-surface-alt);
-  font-size: var(--zd-text-xs, 11px);
+  border-radius: var(--zd-radius-md, 8px);
+  background-color: var(--zd-mc-surface-alt);
+  font-size: var(--zd-text-xs, 11.5px);
   font-weight: var(--zd-font-medium, 500);
+  white-space: nowrap;
 }
 
-.zd-month-cal__today-btn:hover {
+.zd-month-cal button.zd-month-cal__today-btn:hover {
   border-color: color-mix(in srgb, var(--zd-mc-accent) 36%, var(--zd-mc-border-strong));
+  background-color: color-mix(in srgb, var(--zd-mc-accent) 10%, var(--zd-mc-surface-alt));
   color: var(--zd-mc-accent);
+  box-shadow: none;
 }
 
 .zd-month-cal__pager {
@@ -145,26 +176,28 @@
   align-items: center;
   gap: 2px;
   height: 28px;
-  padding: 0 4px;
+  padding: 0 3px;
   border: 1px solid var(--zd-mc-border);
-  border-radius: var(--zd-radius-full, 9999px);
+  border-radius: var(--zd-radius-md, 8px);
   background: var(--zd-mc-surface-alt);
 }
 
-.zd-month-cal__nav-btn {
+.zd-month-cal button.zd-month-cal__nav-btn {
   width: 22px;
   height: 22px;
+  min-height: 22px;
   padding: 0;
-  border-radius: var(--zd-radius-full, 9999px);
+  border-radius: 6px;
   color: var(--zd-mc-text-muted);
 }
 
-.zd-month-cal__nav-btn:hover:not(:disabled) {
-  background: var(--zd-mc-hover);
+.zd-month-cal button.zd-month-cal__nav-btn:hover:not(:disabled) {
+  background-color: var(--zd-mc-hover);
   color: var(--zd-mc-text);
+  box-shadow: none;
 }
 
-.zd-month-cal__nav-btn:disabled {
+.zd-month-cal button.zd-month-cal__nav-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -204,10 +237,10 @@
 .zd-month-cal__cell {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  min-height: 80px;
-  padding: 4px;
+  min-height: 96px;
+  padding: 6px 5px 6px;
   border-right: 1px solid var(--zd-mc-border);
   border-bottom: 1px solid var(--zd-mc-border);
   background: var(--zd-mc-surface);
@@ -229,110 +262,94 @@
 }
 
 .zd-month-cal__cell[data-selected="true"] {
-  box-shadow: inset 0 0 0 1.5px var(--zd-mc-accent);
+  background: color-mix(in srgb, var(--zd-mc-accent) 7%, var(--zd-mc-surface));
 }
 
-.zd-month-cal__day-btn {
+.zd-month-cal__cell[data-selected="true"] button.zd-month-cal__day-btn {
+  box-shadow: inset 0 0 0 1px var(--zd-mc-accent);
+  color: var(--zd-mc-accent);
+}
+
+.zd-month-cal button.zd-month-cal__day-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   align-self: flex-start;
+  width: auto;
   min-width: 24px;
   height: 24px;
+  min-height: 24px;
   padding: 0 5px;
   border: none;
   border-radius: var(--zd-radius-full, 9999px);
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: inherit;
   font-family: inherit;
-  font-size: var(--zd-text-xs, 11px);
+  font-size: 12px;
   font-weight: var(--zd-font-semibold, 600);
   font-variant-numeric: tabular-nums;
+  line-height: 1;
   cursor: pointer;
 }
 
-.zd-month-cal__day-btn:hover {
-  background: var(--zd-mc-hover);
+.zd-month-cal button.zd-month-cal__day-btn:hover {
+  background-color: var(--zd-mc-hover);
+  box-shadow: none;
 }
 
-.zd-month-cal__cell[data-today="true"] .zd-month-cal__day-btn {
-  background: var(--zd-mc-accent);
-  color: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+.zd-month-cal__cell[data-today="true"] button.zd-month-cal__day-btn {
+  background-color: var(--zd-shanyin-fill);
+  color: white;
 }
 
 .zd-month-cal__bars {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
-.zd-month-cal__bar-chip,
-.zd-month-cal__point-chip {
+.zd-month-cal button.zd-month-cal__bar-chip,
+.zd-month-cal button.zd-month-cal__point-chip {
   position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 5px;
   width: 100%;
   min-width: 0;
-  padding: 2.5px 6px;
-  border: none;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--zd-mc-tone) 22%, var(--zd-mc-surface));
+  height: auto;
+  min-height: 22px;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
   color: var(--zd-mc-text);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: var(--zd-font-medium, 500);
   line-height: 1.3;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
-  transition: filter 120ms ease, transform 120ms ease;
+  transition: background-color 120ms ease;
 }
 
-.zd-month-cal__bar-chip:not([data-continues-start="true"]) {
-  box-shadow: inset 2.5px 0 0 var(--zd-mc-tone);
-}
-
-.zd-month-cal__bar-chip[data-continues-start="true"] {
-  width: calc(100% + 4px);
-  margin-left: -4px;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.zd-month-cal__bar-chip[data-continues-end="true"] {
-  width: calc(100% + 4px);
-  margin-right: -4px;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.zd-month-cal__bar-chip[data-continues-start="true"][data-continues-end="true"] {
-  width: calc(100% + 8px);
-  margin-left: -4px;
-  margin-right: -4px;
-}
-
-.zd-month-cal__point-chip {
+.zd-month-cal__diamond[data-start-only="true"] {
+  border: 2px solid var(--zd-mc-tone);
+  border-radius: 50%;
   background: transparent;
-  padding: 2px 3px;
-}
-
-.zd-month-cal__bar-chip:hover,
-.zd-month-cal__point-chip:hover {
-  filter: brightness(0.95);
-}
-
-.theme-dark .zd-month-cal__bar-chip:hover,
-.theme-dark .zd-month-cal__point-chip:hover {
-  filter: brightness(1.12);
+  transform: none;
 }
 
 .zd-month-cal__diamond {
-  width: 7px;
-  height: 7px;
-  border-radius: 1.5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
   background: var(--zd-mc-tone);
   transform: rotate(45deg);
   flex-shrink: 0;
@@ -345,21 +362,32 @@
   white-space: nowrap;
 }
 
-.zd-month-cal__overflow {
+.zd-month-cal button.zd-month-cal__overflow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 0;
   padding: 1px 4px;
   border: none;
   border-radius: 4px;
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-mc-text-faint);
   font-family: inherit;
   font-size: 10px;
+  font-weight: var(--zd-font-normal, 400);
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
 }
 
-.zd-month-cal__overflow:hover {
-  background: var(--zd-mc-hover);
+.zd-month-cal button.zd-month-cal__overflow:hover {
+  background-color: var(--zd-mc-hover);
   color: var(--zd-mc-text-muted);
+  box-shadow: none;
 }
 
 /* ── 右侧详情栏 ── */
@@ -373,67 +401,100 @@
 .zd-month-cal__item-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
-.zd-month-cal__item {
+.zd-month-cal button.zd-month-cal__item {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 3px;
   width: 100%;
-  padding: 9px 11px;
-  border: 1px solid var(--zd-mc-border);
-  border-radius: var(--zd-radius-md, 8px);
-  background: color-mix(in srgb, var(--zd-mc-tone) 6%, var(--zd-mc-surface));
+  height: auto;
+  min-height: 0;
+  padding: 8px 6px 8px 19px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-mc-text);
   font-family: inherit;
   text-align: left;
+  white-space: normal;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.zd-month-cal__item-title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--zd-text-sm, 12px);
-  font-weight: var(--zd-font-medium, 500);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.zd-month-cal__item-title::before {
+.zd-month-cal button.zd-month-cal__item::before {
   content: "";
+  position: absolute;
+  top: 14px;
+  left: 5px;
   width: 7px;
   height: 7px;
-  border-radius: var(--zd-radius-full, 9999px);
+  border-radius: 50%;
   background: var(--zd-mc-tone);
-  flex-shrink: 0;
 }
 
-.zd-month-cal__item:hover {
-  background: color-mix(in srgb, var(--zd-mc-tone) 12%, var(--zd-mc-surface));
+.zd-month-cal__item-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  font-size: var(--zd-text-sm, 12.5px);
+  font-weight: var(--zd-font-medium, 500);
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
-.zd-month-cal__item[data-completed="true"] .zd-month-cal__item-title {
+.zd-month-cal__item-project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--zd-mc-text-muted);
+  font-weight: var(--zd-font-normal, 400);
+}
+
+.zd-month-cal__item-name {
+  color: var(--zd-mc-text);
+}
+
+.zd-month-cal button.zd-month-cal__item:hover {
+  background-color: color-mix(in srgb, var(--zd-mc-tone) 13%, var(--zd-mc-surface));
+  box-shadow: none;
+}
+
+.zd-month-cal button.zd-month-cal__item[data-completed="true"] .zd-month-cal__item-name {
   text-decoration: line-through;
   color: var(--zd-mc-text-faint);
 }
 
 .zd-month-cal__item-meta {
   display: flex;
-  flex-wrap: wrap;
+  width: 100%;
+  justify-content: space-between;
   align-items: center;
   gap: 6px;
 }
 
 .zd-month-cal__item-date {
+  flex: none;
   font-size: var(--zd-text-xs, 11px);
   color: var(--zd-mc-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .zd-month-cal__priority {
+  flex: none;
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
@@ -477,26 +538,34 @@
   text-align: center;
 }
 
-.zd-month-cal__unscheduled {
+.zd-month-cal .zd-month-cal__unscheduled,
+.zd-month-cal button.zd-month-cal__unscheduled {
   margin-top: 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 8px 10px;
+  height: auto;
+  min-height: 34px;
+  padding: 7px 11px;
   border: 1px solid var(--zd-mc-border);
   border-radius: var(--zd-radius-md, 8px);
-  background: var(--zd-mc-surface-alt);
+  background-color: var(--zd-mc-surface-alt);
+  background-image: none;
+  box-shadow: none;
   color: var(--zd-mc-text-muted);
   font-family: inherit;
-  font-size: var(--zd-text-xs, 11px);
+  font-size: var(--zd-text-xs, 11.5px);
   font-weight: var(--zd-font-medium, 500);
+  text-align: left;
   cursor: pointer;
 }
 
-button.zd-month-cal__unscheduled:hover {
+.zd-month-cal button.zd-month-cal__unscheduled:hover {
   border-color: color-mix(in srgb, var(--zd-mc-accent) 36%, var(--zd-mc-border-strong));
+  background-color: color-mix(in srgb, var(--zd-mc-accent) 8%, var(--zd-mc-surface-alt));
   color: var(--zd-mc-accent);
+  box-shadow: none;
 }
 
 /* ── 窄容器：上下堆叠 ── */
@@ -514,16 +583,13 @@ button.zd-month-cal__unscheduled:hover {
     min-height: 60px;
     padding: 3px;
   }
-
-  .zd-month-cal__chip-text {
-    font-size: 9.5px;
-  }
 }
 
 /* ── 手机紧凑模式：色条/圆点指示 + 舒适触控目标 ── */
 @container (max-width: 520px) {
-  .zd-month-cal__today-btn {
+  .zd-month-cal button.zd-month-cal__today-btn {
     height: 34px;
+    min-height: 34px;
     padding: 0 12px;
   }
 
@@ -531,9 +597,10 @@ button.zd-month-cal__unscheduled:hover {
     height: 34px;
   }
 
-  .zd-month-cal__nav-btn {
+  .zd-month-cal button.zd-month-cal__nav-btn {
     width: 28px;
     height: 28px;
+    min-height: 28px;
   }
 
   .zd-month-cal__cell {
@@ -542,10 +609,11 @@ button.zd-month-cal__unscheduled:hover {
     padding: 4px 2px;
   }
 
-  .zd-month-cal__day-btn {
+  .zd-month-cal button.zd-month-cal__day-btn {
     align-self: center;
     min-width: 28px;
     height: 28px;
+    min-height: 28px;
     font-size: 12px;
   }
 
@@ -559,23 +627,25 @@ button.zd-month-cal__unscheduled:hover {
     padding: 0 2px;
   }
 
-  .zd-month-cal__bar-chip,
-  .zd-month-cal__point-chip {
+  .zd-month-cal button.zd-month-cal__bar-chip,
+  .zd-month-cal button.zd-month-cal__point-chip {
     width: auto;
     min-width: 10px;
     height: 6px;
+    min-height: 6px;
     padding: 0;
     margin: 0 !important;
     border-radius: 9999px;
-    background: var(--zd-mc-tone);
+    background-color: var(--zd-mc-tone);
     box-shadow: none !important;
   }
 
-  .zd-month-cal__point-chip {
+  .zd-month-cal button.zd-month-cal__point-chip {
     width: 6px;
     min-width: 6px;
     height: 6px;
-    background: transparent;
+    min-height: 6px;
+    background-color: transparent;
   }
 
   .zd-month-cal__diamond {
@@ -587,29 +657,26 @@ button.zd-month-cal__unscheduled:hover {
     display: none;
   }
 
-  .zd-month-cal__overflow {
+  .zd-month-cal button.zd-month-cal__overflow {
+    width: auto;
     padding: 0 2px;
     font-size: 9px;
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
-
-  .zd-month-cal__item {
-    padding: 11px 12px;
-  }
 }
 
 @media (pointer: coarse) {
-  .zd-month-cal__nav-btn {
+  .zd-month-cal button.zd-month-cal__nav-btn {
     min-width: 34px;
     min-height: 34px;
   }
 
-  .zd-month-cal__today-btn {
+  .zd-month-cal button.zd-month-cal__today-btn {
     min-height: 34px;
   }
 
-  .zd-month-cal__unscheduled {
+  .zd-month-cal button.zd-month-cal__unscheduled {
     min-height: 38px;
   }
 }
@@ -623,3 +690,48 @@ button.zd-month-cal__unscheduled:hover {
     transition: none;
   }
 }
+
+@container (width > 520px) {
+  .zd-month-cal .zd-month-cal__bars {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: 19px;
+    gap: 3px;
+  }
+  .zd-month-cal .zd-month-cal__cell { padding-inline: 5px; }
+  .zd-month-cal .zd-month-cal__bars button { height: 100%; min-height: 0; padding-block: 1px; }
+}
+@container (max-width: 520px) {
+  .zd-month-cal .zd-month-cal__bars button.zd-month-cal__bar-chip {
+    width: 10px;
+    border-radius: 999px;
+  }
+}
+
+@container (width > 520px) {
+  /* 每格两侧各 5px 留白和 1px 分隔线。每周首段覆盖整段任务。 */
+  .zd-month-cal button.zd-month-cal__bar-chip {
+    width: calc((100% + 11px) * var(--zd-mc-span, 1) - 11px);
+    background-color: color-mix(in srgb, var(--zd-mc-tone) 14%, var(--zd-mc-surface));
+    color: color-mix(in srgb, var(--zd-mc-tone) 32%, var(--zd-mc-text));
+  }
+
+  .zd-month-cal button.zd-month-cal__bar-chip[data-continues-start] {
+    visibility: hidden;
+  }
+
+  .zd-month-cal button.zd-month-cal__bar-chip::before {
+    content: "";
+    flex: 0 0 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--zd-mc-tone);
+  }
+
+  .zd-month-cal button.zd-month-cal__bar-chip:hover,
+  .zd-month-cal button.zd-month-cal__point-chip:hover {
+    background-color: color-mix(in srgb, var(--zd-mc-tone) 23%, var(--zd-mc-surface));
+    box-shadow: none;
+  }
+}
+.zd-task-workspace .zd-month-cal__side-title { font-size: 14px; }

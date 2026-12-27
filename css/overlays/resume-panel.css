@@ -3,7 +3,7 @@
    ============================================================ */
 
 .zd-resume-panel {
-  --zd-resume-accent: color-mix(in srgb, var(--zd-primary, #3d6b56) 76%, #355e4b 24%);
+  --zd-resume-accent: var(--zd-shanyin-pine);
   --zd-resume-accent-soft: color-mix(in srgb, var(--zd-resume-accent) 11%, transparent);
   --zd-resume-accent-border: color-mix(in srgb, var(--zd-resume-accent) 26%, var(--zd-ui-divider, var(--background-modifier-border, #e2e8e4)));
   --zd-resume-surface: color-mix(
@@ -19,7 +19,7 @@
   --zd-resume-text: var(--zd-ui-text, var(--zd-text-primary, var(--text-normal, #18221d)));
   --zd-resume-text-muted: var(--zd-ui-text-muted, var(--zd-text-secondary, var(--text-muted, #4f6158)));
   --zd-resume-text-faint: var(--zd-ui-text-faint, var(--zd-text-tertiary, var(--text-faint, #6b7d74)));
-  --zd-resume-btn-text: var(--zd-text-inverse, var(--text-on-accent, #ffffff));
+  --zd-resume-btn-text: white;
 
   box-sizing: border-box;
   display: flex;
@@ -59,7 +59,7 @@
 }
 
 .theme-dark .zd-resume-panel {
-  --zd-resume-accent: color-mix(in srgb, var(--zd-primary, #5d947a) 78%, #6ba389 22%);
+  --zd-resume-accent: var(--zd-shanyin-pine);
   --zd-resume-accent-soft: color-mix(in srgb, var(--zd-resume-accent) 16%, transparent);
 }
 
@@ -183,7 +183,7 @@
 
 .zd-resume-panel__btn--primary {
   border: 1px solid transparent;
-  background: var(--zd-resume-accent);
+  background: var(--zd-shanyin-fill);
   color: var(--zd-resume-btn-text);
 }
 

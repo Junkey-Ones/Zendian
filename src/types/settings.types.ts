@@ -347,6 +347,20 @@ export interface HomepageSettings {
   gitDefaultIgnore: string;
 }
 
+/** AI 接口（Claudian）受控协作设置 */
+export type AiBridgeScope = "current-project" | "all-projects" | "readonly";
+
+export interface AiBridgeSettings {
+  /** 授权范围：仅当前项目 / 全部项目 / 只读模式 */
+  scope: AiBridgeScope;
+  /** 允许读取项目资料摘要用于对话上下文 */
+  allowReadProject: boolean;
+  /** 允许经预览确认后创建与修改任务 */
+  allowManageTasks: boolean;
+  /** 允许经预览确认后维护 Markdown YAML 标签 */
+  allowMaintainTags: boolean;
+}
+
 // ============================================================
 // 顶层设置接口
 // ============================================================
@@ -382,6 +396,7 @@ export interface PluginSettings {
   iconSystem: IconSystemSettings;
   banner: BannerSettings;
   homepage: HomepageSettings;
+  aiBridge: AiBridgeSettings;
 }
 
 // ============================================================
@@ -672,5 +687,11 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     gitAutoStage: true,
     gitAutoStageDelaySeconds: 2,
     gitDefaultIgnore: ".DS_Store, Thumbs.db, desktop.ini, *.zip, *.tmp, *.swp, ~$*",
+  },
+  aiBridge: {
+    scope: "all-projects",
+    allowReadProject: true,
+    allowManageTasks: true,
+    allowMaintainTags: false,
   },
 };

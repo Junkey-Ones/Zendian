@@ -64,6 +64,7 @@ export class TaskDrawerController {
 
   render(): void {
     const { mode, task, projects, taskSyncService } = this.options;
+    const pending = this.host.querySelector<HTMLInputElement>(".zd-task-drawer__subtask-add input")?.value ?? "";
     renderTaskDetailDrawer(this.host, {
       mode,
       draft: this.draft,
@@ -87,6 +88,7 @@ export class TaskDrawerController {
         this.subtasks = [...this.subtasks, { text: title, completed: false }];
         this.dirty = true;
         this.render();
+        this.host.querySelector<HTMLInputElement>(".zd-task-drawer__subtask-add input")?.focus();
       },
       validationError: this.validationError || undefined,
       conflictNotice: this.conflictNotice || undefined,
@@ -222,5 +224,7 @@ export class TaskDrawerController {
         })();
       },
     });
+    const input = this.host.querySelector<HTMLInputElement>(".zd-task-drawer__subtask-add input");
+    if (input) input.value = pending;
   }
 }

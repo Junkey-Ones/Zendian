@@ -28,6 +28,7 @@ export interface MonthCalendarDay {
     title: string;
     tone?: number;
     point?: boolean;
+    startOnly?: boolean;
     continuesStart?: boolean;
     continuesEnd?: boolean;
     label: string;
@@ -50,6 +51,10 @@ export interface MonthCalendarModel {
   onPrevDay?: () => void;
   onNextDay?: () => void;
   onOpenUnscheduled?: () => void;
+  /** 可选：将选中日期详情栏渲染到外部容器，避免与外层侧栏形成三栏挤压 */
+  sideHost?: HTMLElement;
+  /** 当外层已有独立的未排期任务卡片时隐藏底部重复入口 */
+  hideUnscheduledFooter?: boolean;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -228,7 +233,23 @@ export function renderMonthCalendar(
   grid.className = "zd-month-cal__grid";
   grid.setAttribute("role", "grid");
 
-  for (const day of model.days) {
+  // 同周相邻两天保留同一任务的行号。换周或从溢出列表重新出现时重新标注标题。
+  let previous = new Map<string, number>();
+  for (const [index, day] of model.days.entries()) {
+    if (index % 7 === 0) previous.clear();
+    const lanes = new Map<string, number>();
+    for (const bar of day.bars) {
+      const lane = previous.get(bar.id);
+      if (lane !== undefined && bar.continuesStart) lanes.set(bar.id, lane);
+    }
+    const used = new Set(lanes.values());
+    for (const bar of day.bars) {
+      if (lanes.has(bar.id)) continue;
+      let lane = 1;
+      while (used.has(lane)) lane++;
+      used.add(lane);
+      lanes.set(bar.id, lane);
+    }
     const cell = doc.createElement("div");
     cell.className = "zd-month-cal__cell";
     cell.setAttribute("role", "gridcell");
@@ -269,10 +290,19 @@ export function renderMonthCalendar(
         barBtn.type = "button";
         barBtn.className = bar.point ? "zd-month-cal__point-chip" : "zd-month-cal__bar-chip";
         barBtn.dataset.tone = toneOf(bar.tone);
-        if (bar.continuesStart) barBtn.dataset.continuesStart = "true";
-        if (bar.continuesEnd) barBtn.dataset.continuesEnd = "true";
-        barBtn.setAttribute("aria-label", bar.label);
+        const joined = bar.continuesStart && previous.has(bar.id);
+        const extendsRight = bar.continuesEnd && index % 7 !== 6 &&
+          model.days[index + 1]?.bars.some(next => next.id === bar.id);
+        if (joined) barBtn.dataset.continuesStart = "true";
+        if (extendsRight) barBtn.dataset.continuesEnd = "true";
+        barBtn.style.gridRow = String(lanes.get(bar.id));
         barBtn.title = bar.label;
+        if (!joined && extendsRight) {
+          let span = 1;
+          while (index % 7 + span < 7 && model.days[index + span]?.bars.some(next => next.id === bar.id)) span++;
+          barBtn.style.setProperty("--zd-mc-span", String(span));
+        }
+        barBtn.setAttribute("aria-label", bar.label);
         barBtn.addEventListener("click", (event) => {
           event.stopPropagation();
           bar.onOpen();
@@ -281,13 +311,14 @@ export function renderMonthCalendar(
         if (bar.point) {
           const diamond = doc.createElement("span");
           diamond.className = "zd-month-cal__diamond";
+          if (bar.startOnly) diamond.dataset.startOnly = "true";
           diamond.setAttribute("aria-hidden", "true");
           barBtn.appendChild(diamond);
         }
 
         const text = doc.createElement("span");
         text.className = "zd-month-cal__chip-text";
-        text.textContent = bar.title.trim() || "未命名任务";
+        text.textContent = joined ? "" : bar.title.trim() || "未命名任务";
         barBtn.appendChild(text);
 
         barsWrap.appendChild(barBtn);
@@ -297,6 +328,7 @@ export function renderMonthCalendar(
         const moreBtn = doc.createElement("button");
         moreBtn.type = "button";
         moreBtn.className = "zd-month-cal__overflow";
+        moreBtn.style.gridRow = String(Math.max(...used) + 1);
         moreBtn.textContent = `另 ${day.overflowCount} 项`;
         moreBtn.setAttribute("aria-label", `查看 ${day.key} 其余 ${day.overflowCount} 项任务`);
         moreBtn.addEventListener("click", (event) => {
@@ -309,6 +341,7 @@ export function renderMonthCalendar(
       cell.appendChild(barsWrap);
     }
 
+    previous = lanes;
     grid.appendChild(cell);
   }
 
@@ -332,7 +365,7 @@ export function renderMonthCalendar(
 
   const sideTitle = doc.createElement("h4");
   sideTitle.className = "zd-month-cal__side-title";
-  sideTitle.textContent = model.selectedDateLabel;
+  sideTitle.textContent = model.selectedDateLabel.replace(/\s+/g, "") + " · " + model.selectedItems.length + "项";
 
   sideTitleWrap.appendChild(sideIcon);
   sideTitleWrap.appendChild(sideTitle);
@@ -385,34 +418,43 @@ export function renderMonthCalendar(
       btn.dataset.tone = toneOf(item.tone);
       if (item.completed) btn.dataset.completed = "true";
       btn.setAttribute("aria-label", item.label);
-      btn.title = item.label;
       btn.addEventListener("click", () => item.onOpen());
 
       const titleRow = doc.createElement("div");
       titleRow.className = "zd-month-cal__item-title";
       const projectPrefix = item.project?.trim();
-      titleRow.textContent = projectPrefix
-        ? `${projectPrefix} · ${item.title.trim() || "未命名任务"}`
-        : item.title.trim() || "未命名任务";
+      const taskTitleText = item.title.trim() || "未命名任务";
+      const nameSpan = doc.createElement("span");
+      nameSpan.className = "zd-month-cal__item-name";
+      nameSpan.textContent = taskTitleText;
+      titleRow.appendChild(nameSpan);
+      if (item.priority && item.priority !== "normal") {
+        const priSpan = doc.createElement("span");
+        priSpan.className = "zd-month-cal__priority";
+        priSpan.dataset.priority = item.priority;
+        priSpan.textContent = PRIORITY_TEXT[item.priority];
+        titleRow.appendChild(priSpan);
+      }
+
       btn.appendChild(titleRow);
 
-      if (item.dateLabel || (item.priority && item.priority !== "normal")) {
+      if (projectPrefix || item.dateLabel) {
         const metaRow = doc.createElement("div");
         metaRow.className = "zd-month-cal__item-meta";
+
+        if (projectPrefix) {
+          const project = doc.createElement("span");
+          project.className = "zd-month-cal__item-project";
+          project.textContent = projectPrefix;
+          project.title = projectPrefix;
+          metaRow.appendChild(project);
+        }
 
         if (item.dateLabel) {
           const dateSpan = doc.createElement("span");
           dateSpan.className = "zd-month-cal__item-date";
           dateSpan.textContent = item.dateLabel;
           metaRow.appendChild(dateSpan);
-        }
-
-        if (item.priority && item.priority !== "normal") {
-          const priSpan = doc.createElement("span");
-          priSpan.className = "zd-month-cal__priority";
-          priSpan.dataset.priority = item.priority;
-          priSpan.textContent = PRIORITY_TEXT[item.priority];
-          metaRow.appendChild(priSpan);
         }
 
         btn.appendChild(metaRow);
@@ -425,7 +467,7 @@ export function renderMonthCalendar(
   }
 
   // 未排期入口提示
-  if (model.unscheduledCount > 0) {
+  if (!model.hideUnscheduledFooter && model.unscheduledCount > 0) {
     if (model.onOpenUnscheduled) {
       const unBtn = doc.createElement("button");
       unBtn.type = "button";
@@ -442,7 +484,15 @@ export function renderMonthCalendar(
   }
 
   layout.appendChild(mainCard);
-  layout.appendChild(sideCard);
+  if (model.sideHost) {
+    root.dataset.externalSide = "true";
+    const sideWrap = doc.createElement("div");
+    sideWrap.className = "zd-month-cal zd-month-cal--side-only";
+    sideWrap.appendChild(sideCard);
+    model.sideHost.replaceChildren(sideWrap);
+  } else {
+    layout.appendChild(sideCard);
+  }
   root.appendChild(layout);
   container.replaceChildren(root);
 }

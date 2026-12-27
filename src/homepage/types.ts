@@ -135,6 +135,28 @@ export interface HeatmapDay {
 // ============================================================
 
 /** .home 文件数据结构 */
+export interface ResearchStageItem {
+  id: string;
+  label: string;
+  state: "todo" | "current" | "done";
+  hint?: string;
+  /** 可选：关联的本地 Git 检查点提交哈希 */
+  commitHash?: string;
+  shortHash?: string;
+}
+
+export type ResearchQuestionStatus = "open" | "verifying" | "verified" | "rejected";
+
+export interface ResearchQuestionItem {
+  id: string;
+  text: string;
+  status: ResearchQuestionStatus;
+  linkedNote?: string;
+  conclusion?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProjectConsoleData {
   businessEvents?: import("./services/project-events").ProjectBusinessEvent[];
   activity?: Array<{ id: string; kind: "task-created" | "task-updated" | "task-completed" | "task-reopened" | "task-deleted" | "task-restored"; taskId: string; text: string; timestamp: string }>;
@@ -155,6 +177,10 @@ export interface ProjectConsoleData {
   archivedFromPath?: string;
   /** 项目级额外 Git 忽略规则（与默认规则合并写入 .gitignore 的受管区块） */
   gitIgnore?: string[];
+  /** 科研项目：独立技术路线阶段（与截止里程碑解耦） */
+  researchStages?: ResearchStageItem[];
+  /** 科研项目：独立待验证问题（不与任务清单混用） */
+  researchQuestions?: ResearchQuestionItem[];
   metadata?: {
     priority?: "urgent" | "high" | "medium" | "low";
     tags?: string[];

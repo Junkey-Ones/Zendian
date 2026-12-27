@@ -17,7 +17,19 @@ export interface StatsFileEntry {
   onOpen: () => void;
 }
 
+export type StatsMetric = "task" | "note" | "clock";
+
+export interface StatsTrendPoint {
+  start: string;
+  end: string;
+  task: number;
+  note: number;
+  clock: number;
+  incomplete: boolean;
+}
+
 export interface StatsProjectRow {
+  focusSeconds?: number;
   key: string;
   name: string;
   tone?: number;
@@ -33,6 +45,9 @@ export interface StatsProjectRow {
 }
 
 export interface StatsPanelModel {
+  trend?: readonly StatsTrendPoint[];
+  metric?: StatsMetric;
+  onMetric?: (metric: StatsMetric) => void;
   rangeLabel: string;
   ranges: readonly StatsRangeOption[];
   completedTasks: number;
@@ -206,12 +221,16 @@ export function renderStatsPanel(
   const cards = doc.createElement("div");
   cards.className = "zd-stats-panel__cards";
   const defs: readonly { kind: "task" | "note" | "clock"; label: string; value: string; unit?: string }[] = [
-    { kind: "task", label: "完成任务", value: String(model.completedTasks), unit: "项" },
+    { kind: "task", label: "完成任务", value: String(model.completedTasks), unit: "次" },
     { kind: "note", label: "更新笔记", value: String(model.updatedNotes), unit: "篇" },
     { kind: "clock", label: "专注记录", value: model.focusLabel.trim() || "未记录" },
   ];
+  const buttons = new Map<StatsMetric, HTMLButtonElement>();
   for (const def of defs) {
-    const card = doc.createElement("div");
+    const card = doc.createElement("button");
+    card.type = "button";
+    card.title = "查看" + def.label + "趋势和项目排名";
+    buttons.set(def.kind, card);
     card.className = "zd-stats-panel__card";
 
     const icon = doc.createElement("span");
@@ -249,6 +268,11 @@ export function renderStatsPanel(
   }
   root.appendChild(cards);
 
+  const chart = doc.createElement("section");
+  chart.className = "zd-stats-trend";
+  root.appendChild(chart);
+  const entries: { row: StatsProjectRow; wrap: HTMLElement; cells: HTMLElement[] }[] = [];
+
   // ── 项目明细 ──
   const tableCard = doc.createElement("div");
   tableCard.className = "zd-stats-panel__table-card";
@@ -266,6 +290,16 @@ export function renderStatsPanel(
   } else {
     const list = doc.createElement("div");
     list.className = "zd-stats-panel__list";
+
+    const colHead = doc.createElement("div");
+    colHead.className = "zd-stats-panel__col-head";
+    colHead.setAttribute("aria-hidden", "true");
+    for (const label of ["项目", "完成任务", "更新笔记", "专注记录", "最近更新"]) {
+      const cell = doc.createElement("span");
+      cell.textContent = label;
+      colHead.appendChild(cell);
+    }
+    list.appendChild(colHead);
 
     model.rows.forEach((row, index) => {
       const wrap = doc.createElement("div");
@@ -308,14 +342,17 @@ export function renderStatsPanel(
 
       const tasksCell = doc.createElement("span");
       tasksCell.className = "zd-stats-panel__metric";
+      tasksCell.dataset.label = "完成";
       tasksCell.textContent = `${row.completedTasks} 项`;
 
       const notesCell = doc.createElement("span");
       notesCell.className = "zd-stats-panel__metric";
+      notesCell.dataset.label = "笔记";
       notesCell.textContent = `${row.updatedNotes} 篇`;
 
       const focusCell = doc.createElement("span");
       focusCell.className = "zd-stats-panel__metric";
+      focusCell.dataset.label = "专注";
       focusCell.textContent = row.focusLabel.trim() || "未记录";
 
       const latestCell = doc.createElement("span");
@@ -354,6 +391,7 @@ export function renderStatsPanel(
         wrap.appendChild(filesWrap);
       }
 
+      entries.push({ row, wrap, cells: [tasksCell, notesCell, focusCell] });
       list.appendChild(wrap);
     });
 
@@ -362,6 +400,31 @@ export function renderStatsPanel(
 
   root.appendChild(tableCard);
 
+  const selectMetric = (metric: StatsMetric) => {
+    const index = defs.findIndex(def => def.kind === metric);
+    const label = defs[index].label;
+    buttons.forEach((card, key) => card.setAttribute("aria-pressed", String(key === metric)));
+    renderTrend(chart, model.trend ?? [], metric, label);
+    const value = ({ row }: typeof entries[number]) => metric === "clock" ? row.focusSeconds ?? 0
+      : metric === "note" ? row.updatedNotes : row.completedTasks;
+    const sorted = [...entries].sort((a, b) => value(b) - value(a));
+    const max = sorted.length ? value(sorted[0]) : 0;
+    for (const entry of sorted) {
+      entry.wrap.parentElement?.appendChild(entry.wrap);
+      entry.cells.forEach((cell, i) => {
+        const active = i === index && value(entry) > 0;
+        cell.classList.toggle("is-ranked", active);
+        cell.style.setProperty("--relative", active ? value(entry) / max * 100 + "%" : "0%");
+      });
+    }
+    tableTitle.textContent = "项目明细" + (max ? " · 按" + label + "排序" : "");
+  };
+  buttons.forEach((button, key) => button.addEventListener("click", () => {
+    model.onMetric?.(key);
+    selectMetric(key);
+  }));
+  selectMetric(model.metric ?? "task");
+
   const noteText = model.footnote?.trim() || "更新笔记按文件身份去重，专注仅统计已记录的计时会话。";
   const footnote = doc.createElement("p");
   footnote.className = "zd-stats-panel__footnote";
@@ -369,4 +432,79 @@ export function renderStatsPanel(
   root.appendChild(footnote);
 
   container.replaceChildren(root);
+}
+
+function renderTrend(chart: HTMLElement, points: readonly StatsTrendPoint[], metric: StatsMetric, label: string): void {
+  chart.replaceChildren();
+  chart.hidden = !points.length;
+  if (!points.length) return;
+  const doc = chart.ownerDocument;
+  const header = doc.createElement("div");
+  header.className = "zd-stats-trend__head";
+  const title = doc.createElement("strong");
+  const step = points.length ? (Date.parse(points[0].end) - Date.parse(points[0].start)) / 86400000 + 1 : 1;
+  title.textContent = label + "趋势" + (step > 1 ? " · 每 " + step + " 天一组" : "");
+  const hint = doc.createElement("span");
+  hint.textContent = metric === "task" ? "趋势按次数统计，项目明细只计当前已完成的任务"
+    : metric === "note" ? "同一笔记跨日更新，周期总数只计一篇" : "仅统计已记录的专注时长";
+  header.append(title, hint);
+  chart.appendChild(header);
+  const peak = Math.max(...points.map(p => p[metric]));
+  const missing = metric === "note" && points.some(p => p.incomplete);
+  if (!peak && !missing) {
+    const empty = doc.createElement("div");
+    empty.className = "zd-stats-trend__empty";
+    empty.textContent = "该时段暂无" + label + (metric === "clock" ? "" : "记录");
+    chart.appendChild(empty);
+    return;
+  }
+  if (missing) hint.textContent = "虚线表示缺少笔记明细，统计仅包含已有记录";
+  const peakIndex = points.findIndex(p => p[metric] === peak);
+  const plot = doc.createElement("div");
+  plot.className = "zd-stats-trend__plot";
+  const format = (v: number) => metric === "clock" ? (v < 60 ? v + " 秒" : Math.round(v / 60) + " 分钟")
+    : v + (metric === "task" ? " 次" : " 篇");
+  const short = (date: string) => date.slice(5).replace("-", "/");
+  points.forEach((p, index) => {
+    const point = doc.createElement("div");
+    point.className = "zd-stats-trend__point";
+    const value = p[metric];
+    const partial = metric === "note" && p.incomplete;
+    const period = p.start === p.end ? p.start : p.start + " 至 " + p.end;
+    const detail = period + " · " + (partial ? (value ? format(value) + "，部分明细缺失" : "缺少明细") : format(value));
+    point.title = detail;
+    point.tabIndex = index === 0 ? 0 : -1;
+    point.addEventListener("keydown", event => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const target = event.key === "ArrowLeft" ? point.previousElementSibling : point.nextElementSibling;
+      if (target) {
+        point.tabIndex = -1;
+        (target as HTMLElement).tabIndex = 0;
+        (target as HTMLElement).focus();
+      }
+    });
+    point.setAttribute("role", "img");
+    point.setAttribute("aria-label", detail);
+    const bar = doc.createElement("span");
+    bar.className = "zd-stats-trend__bar";
+    bar.style.setProperty("--level", peak ? value / peak * 100 + "%" : "0%");
+    if (value) bar.dataset.filled = "true";
+    if (partial) bar.dataset.partial = "true";
+    const amount = doc.createElement("span");
+    amount.className = "zd-stats-trend__value";
+    if (value && (points.length <= 7 || index === peakIndex)) amount.textContent = format(value);
+    const date = doc.createElement("span");
+    date.className = "zd-stats-trend__date";
+    if (points.length <= 7 || index === 0 || index === points.length - 1 || index === Math.floor(points.length / 2)) {
+      date.textContent = short(index === points.length - 1 ? p.end : p.start);
+    }
+    const normal = hint.textContent;
+    for (const event of ["focus", "mouseenter"]) point.addEventListener(event, () => { hint.textContent = detail; });
+    for (const event of ["blur", "mouseleave"]) point.addEventListener(event, () => { hint.textContent = normal; });
+    bar.appendChild(amount);
+    point.append(bar, date);
+    plot.appendChild(point);
+  });
+  chart.appendChild(plot);
 }

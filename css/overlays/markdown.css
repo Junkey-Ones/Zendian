@@ -1,0 +1,238 @@
+/* 山隐笔记。限定 Markdown 窗格及设置预览，不改变插件面板中的表格或引用。 */
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) {
+  --zd-md-ink: var(--zd-shanyin-pine, var(--text-accent));
+  --zd-md-rule: color-mix(in srgb, var(--zd-md-ink) 21%, transparent);
+  --zd-md-wash: color-mix(in srgb, var(--zd-md-ink) 8%, var(--background-primary));
+  --zd-md-header: var(--table-header-background-light, var(--zd-md-wash));
+  --grid-background-pattern-color: color-mix(in srgb, var(--text-normal) 5%, transparent);
+}
+
+.theme-dark :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) {
+  --zd-md-header: var(--table-header-background-dark, var(--zd-md-wash));
+}
+
+/* 标题保持原来选择的对齐、字重和层级样式，阅读时不再随鼠标移动。 */
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view :is(h1,h2,h3,h4,h5,h6):hover {
+  transform: none;
+}
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view h1:hover::after {
+  width: 40px;
+}
+body.h1-align-left:not(.heading-indicator-off) .workspace-leaf-content[data-type="markdown"]
+:is(.markdown-preview-view h1, .is-live-preview .HyperMD-header-1) {
+  padding-inline-start: .68em;
+  padding-block-end: 0;
+}
+body.h1-align-left:not(.heading-indicator-off) .workspace-leaf-content[data-type="markdown"]
+:is(.markdown-preview-view h1, .is-live-preview .HyperMD-header-1)::after {
+  inset: 12% auto auto 0;
+  transform: none;
+  width: .16em;
+  height: 76%;
+  background: var(--zd-md-ink);
+}
+
+/* 编辑器已有外层滚动区，内部要容纳表格增行、增列把手。 */
+.workspace-leaf-content[data-type="markdown"] .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget .table-wrapper {
+  overflow: visible;
+}
+body:is(.table-width-default,.table-width-customized) .workspace-leaf-content[data-type="markdown"]
+:is(.markdown-source-view.is-live-preview .cm-table-widget .table-wrapper,
+    .markdown-source-view.is-live-preview .cm-table-widget .table-editor,
+    .markdown-preview-view .el-table table) {
+  width: 100% !important;
+  min-width: 0;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body)
+:is(.markdown-preview-view table, .cm-table-widget .table-editor) {
+  --table-border-inner: var(--zd-md-rule);
+  --table-th-border: var(--zd-md-rule);
+  --table-row-hover-bg: color-mix(in srgb, var(--zd-md-ink) 6%, transparent);
+  --table-bg: var(--background-primary);
+  border-color: var(--zd-md-rule) !important;
+  backdrop-filter: none;
+  font-variant-numeric: tabular-nums;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body)
+:is(.markdown-preview-view table, .cm-table-widget .table-editor) thead th {
+  background: var(--zd-md-header) !important;
+  color: var(--zd-md-ink) !important;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-leaf-content[data-type="markdown"] :is(.markdown-preview-view table, .cm-table-widget .table-editor) tbody td:hover {
+  text-shadow: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  background-color: var(--table-row-hover-bg);
+}
+
+/* 保留警告等语义色，普通笔记按主题着色。 */
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout] {
+  border-radius: 8px !important;
+  transform: none;
+  box-shadow: none;
+  transition: none !important;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout]::after {
+  content: none;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout] .callout-title {
+  display: flex !important;
+  background: transparent !important;
+  box-shadow: none;
+  border: 0 !important;
+  border-radius: 0 !important;
+  margin-bottom: 0 !important;
+  line-height: 1.5;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout .callout-icon svg {
+  fill: none !important;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout .callout-content p:first-child {
+  margin-block-start: .25em;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout .callout-content p:last-child {
+  margin-block-end: 0;
+}
+body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout="note"] {
+  background: var(--zd-md-wash) !important;
+  color: var(--text-normal) !important;
+  border: var(--callout-border-width) solid color-mix(in srgb, var(--zd-md-ink) calc(100% * var(--callout-border-opacity)), transparent) !important;
+}
+body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout="note"] .callout-title {
+  color: var(--zd-md-ink) !important;
+}
+
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view blockquote {
+  border: 0;
+  border-inline-start: 3px solid var(--zd-md-ink);
+  border-radius: 0 5px 5px 0;
+  background: var(--blockquote-background-light);
+  transform: none;
+  box-shadow: none;
+}
+.theme-dark .workspace-leaf-content[data-type="markdown"] .markdown-preview-view blockquote {
+  background: var(--blockquote-background-dark);
+}
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view blockquote::before {
+  content: none;
+}
+
+/* 保留语言高亮和原生复制按钮，长行只在代码块内部滚动。 */
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view pre:not(.language-mermaid):has(code) {
+  padding: .8em 0 !important;
+  margin: var(--code-block-margin);
+  background-color: var(--code-background) !important;
+  border: 1px solid var(--zd-md-rule) !important;
+  border-radius: 7px !important;
+  box-shadow: none;
+}
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view pre:has(code)::before {
+  content: none;
+}
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view pre:has(.copy-code-button) code {
+  padding-inline-end: max(3em, var(--code-block-padding-x));
+}
+
+/* 只装饰链接文本，不在原文两侧插入额外的括号。 */
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.internal-link, .is-live-preview .cm-hmd-internal-link .cm-underline) {
+  --zd-line: var(--link-decoration);
+  --zd-hover-line: var(--link-decoration-hover);
+  text-underline-offset: var(--zd-link-offset);
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.external-link, .is-live-preview .cm-link .cm-underline) {
+  --zd-line: var(--link-external-decoration);
+  --zd-hover-line: var(--link-external-decoration-hover);
+  text-underline-offset: var(--zd-external-offset);
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.internal-link, a.external-link, .is-live-preview :is(.cm-link,.cm-hmd-internal-link) .cm-underline) {
+  text-decoration: var(--zd-line);
+  text-decoration-color: color-mix(in srgb, currentColor 48%, transparent);
+  text-decoration-thickness: var(--link-decoration-thickness);
+  overflow-wrap: anywhere;
+}
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.internal-link, a.external-link, .is-live-preview :is(.cm-link,.cm-hmd-internal-link) .cm-underline):hover {
+  text-decoration: var(--zd-hover-line);
+  text-decoration-thickness: var(--link-decoration-thickness);
+}
+.workspace-leaf-content[data-type="markdown"] .math-block {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
+}
+.workspace-leaf-content[data-type="markdown"] .math-block mjx-container[display="true"] {
+  margin-block: .65em !important;
+}
+body:not(.seamless-embeds) .workspace-leaf-content[data-type="markdown"] .internal-embed.markdown-embed.is-loaded {
+  border: 1px solid var(--zd-md-rule);
+  border-inline-start: 3px solid var(--zd-md-ink);
+  border-radius: var(--embed-border-radius, 8px);
+  background: color-mix(in srgb, var(--background-primary) 94%, var(--zd-md-ink));
+  padding: .65em .85em;
+}
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view ul>li:not(.task-list-item):hover::after {
+  transform: translateY(-50%);
+  box-shadow: none;
+}
+.workspace-leaf-content[data-type="markdown"] .is-live-preview .list-number {
+  font-family: inherit !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--zd-md-ink) !important;
+}
+
+/* 标题在悬停、换行和切换模式时保留相同的起点。 */
+.workspace-leaf-content[data-type="markdown"] :is(.markdown-preview-view h3, .markdown-source-view.is-live-preview .HyperMD-header-3) {
+  padding-left: 16px;
+}
+.workspace-leaf-content[data-type="markdown"] :is(.markdown-preview-view h3, .markdown-source-view.is-live-preview .HyperMD-header-3)::before {
+  top: .2em;
+  margin-top: 0;
+  width: 4px;
+  height: 1em;
+  transform: none;
+  box-shadow: none;
+}
+.workspace-leaf-content[data-type="markdown"] :is(.markdown-preview-view :is(h3,h4,h5,h6), .is-live-preview .HyperMD-header):hover {
+  text-shadow: none;
+  transform: none;
+}
+body.heading-indicator-off .workspace-leaf-content[data-type="markdown"]
+:is(.markdown-preview-view :is(h1,h2,h3,h4,h5,h6), .is-live-preview .HyperMD-header)::before,
+body.heading-indicator-off .workspace-leaf-content[data-type="markdown"]
+:is(.markdown-preview-view :is(h1,h2,h3,h4,h5,h6), .is-live-preview .HyperMD-header)::after {
+  content: none !important;
+}
+body.heading-indicator-off .workspace-leaf-content[data-type="markdown"]
+:is(.markdown-preview-view h3, .is-live-preview :is(.HyperMD-header-3,.HyperMD-header-4,.HyperMD-header-5,.HyperMD-header-6)),
+body.heading-indicator-off.h2-style-twin .workspace-leaf-content[data-type="markdown"]
+:is(.markdown-preview-view h2, .is-live-preview .HyperMD-header-2) {
+  padding-left: 0;
+}
+
+/* 列宽跟随笔记窗格。保留编辑器折叠手柄的空间，嵌入笔记不重复缩进。 */
+@container (max-width: 540px) {
+  .workspace-leaf-content[data-type="markdown"] :is(
+    .markdown-reading-view .markdown-preview-view,
+    .markdown-source-view.is-live-preview .cm-scroller
+  ):not(.internal-embed *, .markdown-embed *) {
+    padding-inline: clamp(16px, 4.4cqi, 22px);
+  }
+
+  .workspace-leaf-content[data-type="markdown"] .math-block mjx-container[display="true"] {
+    padding-block: .3em;
+    margin-block: .45em !important;
+  }
+
+  .workspace-leaf-content[data-type="markdown"] :is(.markdown-preview-view, .is-live-preview)
+  :is(.callout-title-inner, .markdown-embed-title, .inline-title, h1, h2, h3, h4, h5, h6) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@container (max-width: 400px) {
+  .workspace-leaf-content[data-type="markdown"] .math-block mjx-container[display="true"] {
+    font-size: .94em;
+  }
+}
