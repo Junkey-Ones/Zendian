@@ -122,12 +122,13 @@ ZENdian 是一款面向 Obsidian 的工作空间增强插件。它在不改变 M
 
 ### 方式三：从源码构建
 
-需要 Node.js 20 或更高版本，以及 npm。
+建议使用 Node.js 24 和 npm，以匹配内建 Bore 的上游构建环境。
 
 ```bash
 git clone https://github.com/iJunkey-max/Zendian.git
 cd Zendian
 npm ci
+npm ci --prefix vendor/bore --ignore-scripts
 npm run check
 npm run build
 ```
@@ -190,6 +191,8 @@ npm run build
 | `npm run build:js` | 仅构建 TypeScript |
 | `npm run build:css` | 仅合并并构建 CSS |
 | `npm run typecheck` | 执行 TypeScript 类型检查 |
+| `npm run check:bore` | 在隔离模拟宿主下检查 Bore 类型、会话执行和工具权限 |
+| `npm run check:bore:bundle` | 构建后验证 dist 中的桌面入口，无需安装 Claudian |
 | `npm run check:settings` | 校验设置定义与设置界面映射 |
 | `npm run check:safety` | 检查高风险代码模式 |
 | `npm run check:projects` | 使用模拟 Vault 运行项目行为回归测试 |
@@ -260,8 +263,9 @@ Pull Request 应保持改动范围清晰，并确保 `npm run check` 与 `npm ru
 
 ## 版本与许可
 
-- 当前版本：**V5.0.01 preview**
+- 当前版本：**V5.0.02 preview**
 - [更新日志](./CHANGELOG.md)
+- [V5.0.02 preview 发布说明](./notes/RELEASE_NOTES_5.0.02Preview.md)
 - [V5.0.01 preview 发布说明](./notes/RELEASE_NOTES_5.0.01Preview.md)
 - [V4.0.04 发布说明](./notes/RELEASE_NOTES_4.0.04.md)
 - [V4.0.03 发布说明](./notes/RELEASE_NOTES_4.0.03.md)
@@ -284,3 +288,15 @@ Pull Request 应保持改动范围清晰，并确保 `npm run check` 与 `npm ru
 <div align="center">
   <sub>Designed and maintained by <a href="https://github.com/iJunkey-max">Junkey</a>.</sub>
 </div>
+
+## 智能管家
+
+[项目简报、日程建议与 MCP / CLI 接入](docs/仓库智能管家.md)
+
+### 任务状态、子任务与前置关系
+
+打开任务详情可选待办、进行中、等待、待确认、重点、待复核。勾选主复选框表示完成，重新打开恢复之前的状态。
+
+- 一项工作中的小步骤可用子任务拆分，支持回车添加、原位改名、勾选和移除。在主页或项目任务列表点右侧箭头即可展开勾选。全部勾完后再确认主任务完成。
+- 需要独立排期时，先创建独立任务。例如「数据复核」和「提交报告」，在「提交报告」中将「数据复核」选为前置任务。可选多个同项目任务，全部完成后自动解锁。若要取消关系，点击对应前置任务旁的 × 并保存。
+- 链式关系按任务 ID 保存。删除前置任务前先解除引用，重开时从已完成的末端任务开始。等待或前置未完成的任务不参与开工推荐。

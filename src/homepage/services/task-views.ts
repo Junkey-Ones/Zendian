@@ -62,6 +62,8 @@ export interface ProjectTaskListOptions {
   groupName?: string;
   onSelectFilter: (key: TaskListFilterKey) => void;
   onToggleTask: (task: Task, completed: boolean) => void;
+  onToggleSubtask?: (task: Task, index: number) => Promise<void>;
+  expandedTasks?: Set<string>;
   onOpenTask: (task: Task) => void;
 }
 
@@ -124,6 +126,7 @@ export function projectTaskList(options: ProjectTaskListOptions): {
     groupRows.push({
       id: taskIdentityKey(task),
       title: task.text,
+      flow: task,
       completed: task.completed,
       dateLabel,
       priority,
@@ -132,6 +135,8 @@ export function projectTaskList(options: ProjectTaskListOptions): {
       startOnly: Boolean(task.startDate && !task.due),
       label: [task.text, dateLabel ?? "未排期", overdue ? "已逾期" : ""].filter(Boolean).join("，"),
       onToggle: (completed) => options.onToggleTask(task, completed),
+      expandedTasks: options.expandedTasks,
+      onToggleSubtask: options.onToggleSubtask ? index => options.onToggleSubtask!(task,index) : undefined,
       onOpen: () => options.onOpenTask(task),
     });
     buckets.set(groupKey, groupRows);
@@ -421,6 +426,8 @@ export interface CrossProjectTaskHubOptions {
   timelineOffset?: number;
   onSelectFilter: (key: TaskListFilterKey) => void;
   onToggleTask: (task: Task, completed: boolean) => void;
+  onToggleSubtask?: (task: Task, index: number) => Promise<void>;
+  expandedTasks?: Set<string>;
   onOpenTask: (task: Task) => void;
   onPrevMonth: () => void;
   onNextMonth: () => void;
@@ -445,6 +452,8 @@ export function projectCrossProjectTaskHub(options: CrossProjectTaskHubOptions) 
     filter: options.listFilter,
     onSelectFilter: options.onSelectFilter,
     onToggleTask: options.onToggleTask,
+    expandedTasks: options.expandedTasks,
+    onToggleSubtask: options.onToggleSubtask,
     onOpenTask: options.onOpenTask,
   });
   const calendar = projectMonthCalendar({

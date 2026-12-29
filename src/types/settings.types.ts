@@ -355,7 +355,13 @@ export interface AiBridgeSettings {
   scope: AiBridgeScope;
   /** 允许读取项目资料摘要用于对话上下文 */
   allowReadProject: boolean;
+  allowReadNotes: boolean;
+  allowEditNotes: boolean;
   /** 允许经预览确认后创建与修改任务 */
+  legacyBriefEnabled?:boolean;
+  briefModel?:string;
+  reviewReminder?:boolean;
+  allowManageProject?: boolean;
   allowManageTasks: boolean;
   /** 允许经预览确认后维护 Markdown YAML 标签 */
   allowMaintainTags: boolean;
@@ -691,6 +697,12 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   aiBridge: {
     scope: "all-projects",
     allowReadProject: true,
+    allowReadNotes: false,
+    allowEditNotes: false,
+    legacyBriefEnabled:false,
+    briefModel:"",
+    reviewReminder:false,
+    allowManageProject: false,
     allowManageTasks: true,
     allowMaintainTags: false,
   },

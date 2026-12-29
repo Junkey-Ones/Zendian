@@ -178,6 +178,8 @@ export interface ProjectConsoleData {
   /** 项目级额外 Git 忽略规则（与默认规则合并写入 .gitignore 的受管区块） */
   gitIgnore?: string[];
   /** 科研项目：独立技术路线阶段（与截止里程碑解耦） */
+  workMemory?: Array<{id:string; text:string; state:"goal"|"constraint"|"decision"|"pending"|"handoff"; reason:string; updatedAt:string; source?:string; sourceMtime?:number}>;
+  workReceipts?: Array<{id:string; kind:string; at:string; itemId:string}>;
   researchStages?: ResearchStageItem[];
   /** 科研项目：独立待验证问题（不与任务清单混用） */
   researchQuestions?: ResearchQuestionItem[];
@@ -214,7 +216,8 @@ export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
 };
 
 /** 控制台任务 */
-export interface ProjectConsoleTask {
+import type { FlowFields } from "../services/task-flow";
+export interface ProjectConsoleTask extends FlowFields {
   linkedFile?: string;
   id?: string;
   text: string;

@@ -1,0 +1,273 @@
+/* Provider model picker: the models in use, then every model there is. */
+
+/* The list follows its description without a rule between them. */
+.claudian-settings .claudian-settings-tab-content .setting-item.claudian-provider-model-picker-setting:not(.setting-item-heading) {
+  border-bottom: 0;
+}
+
+/* Handles and checkboxes share a column, so every model name starts at the same place. */
+.claudian-provider-model-picker {
+  --claudian-model-lead: 16px;
+  --claudian-model-gap: 10px;
+  --claudian-model-end: 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── In use ── */
+
+.claudian-provider-model-picker-selected-header,
+.claudian-provider-model-picker-selected-row {
+  display: grid;
+  grid-template-columns: var(--claudian-model-lead) minmax(0, 1fr) 180px var(--claudian-model-end);
+  align-items: center;
+  gap: 0 var(--claudian-model-gap);
+}
+
+.claudian-provider-model-picker-selected-header {
+  padding-bottom: 6px;
+}
+
+.claudian-provider-model-picker-selected-heading {
+  display: flex;
+  grid-column: 1 / 3;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.claudian-settings button.claudian-provider-model-picker-selected-clear {
+  height: auto;
+  padding: 0;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  cursor: pointer;
+}
+
+/* Starts where the text in the fields below starts. */
+.claudian-provider-model-picker-selected-alias-heading {
+  padding-inline-start: 11px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-provider-model-picker-selected-row {
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: 1px solid var(--claudian-ink-line);
+}
+
+/* A lifted model row rises above the rows sliding under it. */
+.claudian-provider-model-picker-selected-rows.claudian-live-sorting > .claudian-live-sort-lifted {
+  background: var(--claudian-settings-raised);
+  box-shadow: var(--shadow-s);
+}
+
+/* Icons are drawn to the edges of their column; their hover areas reach past it. */
+.claudian-settings button:is(.claudian-provider-model-picker-selected-drag, .claudian-provider-model-picker-selected-remove) {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 5px;
+}
+
+.claudian-settings button.claudian-provider-model-picker-selected-drag {
+  justify-self: start;
+  margin-inline-start: -10px;
+  color: var(--text-faint);
+  cursor: grab;
+}
+
+.claudian-settings button.claudian-provider-model-picker-selected-drag:active {
+  cursor: grabbing;
+}
+
+.claudian-settings button.claudian-provider-model-picker-selected-remove {
+  justify-self: end;
+  margin-inline-end: -9px;
+  cursor: pointer;
+}
+
+.setting-item.claudian-settings button.claudian-provider-model-picker-selected-remove:hover {
+  background: var(--claudian-ink-wash);
+}
+
+.claudian-provider-model-picker-selected-row button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.claudian-provider-model-picker-selected-info,
+.claudian-provider-model-picker-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.claudian-provider-model-picker-selected-title,
+.claudian-provider-model-picker-row-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.claudian-provider-model-picker-selected-name,
+.claudian-provider-model-picker-row-name {
+  overflow: hidden;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-provider-model-picker-selected-row--unavailable .claudian-provider-model-picker-selected-name {
+  color: var(--text-muted);
+}
+
+.claudian-provider-model-picker-selected-id,
+.claudian-provider-model-picker-row-meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-provider-model-picker-selected-badge,
+.claudian-provider-model-picker-row-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--claudian-ink-wash);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.claudian-provider-model-picker-selected-unavailable {
+  color: var(--claudian-warning-text, var(--text-warning));
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-provider-model-picker-selected-alias-label {
+  display: none;
+}
+
+.claudian-provider-model-picker-selected-alias {
+  width: 100%;
+}
+
+/* Measured on the group, since the settings pane is narrower than the window. */
+@container (max-width: 420px) {
+  .claudian-provider-model-picker-selected-header,
+  .claudian-provider-model-picker-selected-row {
+    grid-template-columns: var(--claudian-model-lead) minmax(0, 1fr) var(--claudian-model-end);
+  }
+
+  .claudian-provider-model-picker-selected-alias-heading {
+    display: none;
+  }
+
+  .claudian-provider-model-picker-selected-alias-field {
+    display: grid;
+    grid-area: 2 / 2;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    margin-top: 6px;
+  }
+
+  .claudian-provider-model-picker-selected-alias-label {
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+  }
+
+  .claudian-provider-model-picker-selected-remove {
+    grid-area: 1 / 3;
+  }
+}
+
+/* ── Every model ── */
+
+.claudian-provider-model-picker-catalog {
+  border-top: 1px solid var(--claudian-ink-line);
+}
+
+.claudian-provider-model-picker-catalog-count {
+  /* The arrow's own auto margin would share the space. */
+  flex: 1;
+  text-align: end;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+}
+
+.claudian-provider-model-picker-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding-bottom: 10px;
+}
+
+.claudian-provider-model-picker-search {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+/* Reaches the edges of the card, so rows highlight across it. */
+.claudian-provider-model-picker-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  margin-inline: -16px;
+  overflow-y: auto;
+}
+
+.claudian-provider-model-picker-row {
+  display: grid;
+  grid-template-columns: var(--claudian-model-lead) minmax(0, 1fr);
+  gap: 0 var(--claudian-model-gap);
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+/* A rule as wide as the others in the card, though the row reaches further. */
+.claudian-provider-model-picker-row + .claudian-provider-model-picker-row {
+  background: linear-gradient(var(--claudian-ink-line) 0 0) top / calc(100% - 32px) 1px no-repeat;
+}
+
+.claudian-settings .claudian-provider-model-picker-row:hover {
+  background-color: var(--claudian-ink-wash);
+}
+
+.claudian-provider-model-picker-row input[type="checkbox"] {
+  margin: 1px 0 0;
+}
+
+.claudian-provider-model-picker-row-badge--unavailable {
+  background: transparent;
+  color: var(--claudian-warning-text, var(--text-warning));
+}
+
+.claudian-provider-model-picker-row-desc {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-provider-model-picker-empty {
+  padding: 24px 16px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  text-align: center;
+}

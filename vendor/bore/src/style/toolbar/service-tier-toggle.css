@@ -1,0 +1,48 @@
+/* The indicator only shows while an accelerated tier is on, so it reads at full strength rather than muted. */
+.claudian-service-tier-indicator {
+  display: flex;
+  align-items: center;
+  color: var(--text-normal);
+}
+
+.claudian-service-tier-indicator > span {
+  display: inline-flex;
+}
+
+.claudian-service-tier-indicator svg {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+}
+
+.claudian-service-tier-indicator > span + span {
+  margin-inline-start: -3px;
+}
+
+.claudian-model-popover {
+  --claudian-fast-mode: #eab308;
+}
+
+.claudian-model-config button.claudian-config-tier {
+  grid-column: 3;
+}
+
+.claudian-config-tier > span {
+  display: flex;
+}
+
+.claudian-config-tier > span + span {
+  margin-inline-start: -7px;
+}
+
+.claudian-model-config button.claudian-config-tier.is-active {
+  color: var(--claudian-fast-mode);
+}
+
+.claudian-model-config[data-effort='sparkles'] button.claudian-config-tier.is-active {
+  color: var(--claudian-effort-violet);
+}
+
+.claudian-config-tier.is-active svg {
+  fill: currentColor;
+}

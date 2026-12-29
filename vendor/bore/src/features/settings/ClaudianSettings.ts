@@ -1,0 +1,756 @@
+import type { App, Plugin, SettingDefinitionItem } from 'obsidian';
+import { Notice, PluginSettingTab, setIcon } from 'obsidian';
+
+import {DEFAULT_CLAUDIAN_SETTINGS} from '@/app/settings/defaultSettings';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
+import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
+import type { ProviderId, ProviderSettingsTabRenderHandle } from '@/core/providers/types';
+import type { Profiles } from '@/core/types/Profile';
+import type { ClaudianSettings } from '@/core/types/settings';
+import { SettingsPostCommitError } from '@/core/types/settings';
+import { type SkillsSettingsHost, SkillsSettingsTab } from '@/features/agent-skills/SkillsSettingsTab';
+import type { FeatureHost } from '@/features/FeatureHost';
+import type { DisplayOption } from '@/features/settings/displayPictures';
+import { DisplayPreview, type TrackedDisplayOption } from '@/features/settings/DisplayPreview';
+import { addExcludedTagsInput } from '@/features/settings/excludedTagsInput';
+import { buildNavMappingText, parseNavMappings } from '@/features/settings/keyboardNavigation';
+import { createProfilesSettings, type ProfilesSettings } from '@/features/settings/ProfilesSettings';
+import { ProviderSwitchboard } from '@/features/settings/ProviderSwitchboard';
+import { drawGreeting, drawSendKeys } from '@/features/settings/settingPictures';
+import { getAvailableLocales, getLocaleDisplayName, setLocale, t } from '@/i18n/i18n';
+import type { Locale } from '@/i18n/types';
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addCommittedChoices, addOffOn, offOnChoices } from '@/shared/settings/ChoiceSetting';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
+import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
+import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
+import { frameSettingsGroups } from '@/shared/settings/SettingsGroups';
+
+type SettingsTabId = 'sessions' | 'steward' | 'advanced' | 'general' | 'providers' | 'profiles' | 'skills';
+
+/** Display options with a few fixed values, shown as buttons. */
+type DisplayChoice = Exclude<DisplayOption, 'chatFontScale' | 'pluginRenderedFenceLanguages'>;
+
+const FONT_SCALE = { min: 80, max: 120 } as const;
+
+/** The shared host plus the capabilities of panels this tab renders. */
+export type SettingsFeatureHost = FeatureHost & SkillsSettingsHost & { readonly profiles: Profiles };
+
+interface SettingsPanel {
+  readonly providers: Map<ProviderId, { phase: 'loading' } | { phase: 'rendered'; handle?: ProviderSettingsTabRenderHandle }>;
+  readonly syncProviderEnablement: (providerId: ProviderId) => void;
+  refreshTitleModels?: () => void;
+  profiles?: ProfilesSettings;
+  skills?: SkillsSettingsTab;
+  stopEnvironment?: () => void;
+}
+
+export class ClaudianSettingTab extends PluginSettingTab {
+  private readonly host: SettingsFeatureHost;
+  private activeTab: SettingsTabId = 'general';
+  private activeProviderTab: ProviderId | null = null;
+  private panel: SettingsPanel | null = null;
+  // Tab selection and edits survive Obsidian disposing and rebuilding the settings panel.
+  private invalidNavigation?: { value: string; error: string };
+  private readonly textEdits: DebouncedSettingsWriter<ClaudianSettings>;
+  private readonly controls = new CommittedControls();
+
+  constructor(app: App, plugin: Plugin, host: SettingsFeatureHost) {
+    super(app, plugin);
+    this.host = host;
+    this.textEdits = new DebouncedSettingsWriter(async (mutation) => {
+      let promptChanged = false;
+      // Compare inside the serialized transaction, then restart only after a changed prompt commits.
+      await host.mutateSettings((settings) => {
+        const { userName, systemPrompt, mediaFolder } = settings;
+        mutation(settings);
+        promptChanged = settings.userName !== userName
+          || settings.systemPrompt !== systemPrompt
+          || settings.mediaFolder !== mediaFolder;
+      });
+      if (promptChanged) await this.restartServiceForPromptChange();
+    }, error => {
+      new Notice(error instanceof SettingsPostCommitError
+        ? t('settings.refreshFailed')
+        : t('settings.saveFailed'));
+    });
+  }
+
+  stewardPanel?:(container:HTMLElement)=>void;
+  private mounted?: HTMLElement;
+  private cleanup?: () => void;
+
+  mount(el: HTMLElement): () => void {
+    this.cleanup?.();
+    this.mounted = el;
+    this.cleanup = this.renderSettings(el);
+    return () => {
+      if (this.mounted !== el) return;
+      this.cleanup?.();
+      this.cleanup = undefined;
+      this.mounted = undefined;
+    };
+  }
+
+  async openProfiles(pluginId: string) {
+    this.activeTab = 'profiles';
+    // Obsidian exposes settings navigation on the desktop app outside its public typings.
+    const { setting } = this.app as App & { setting: { open(): void; openTabById(id: string): void } };
+    await setting.open();
+    await setting.openTabById(pluginId);
+    const tab = (setting as {activeTab?: {containerEl: HTMLElement}}).activeTab;
+    tab?.containerEl.querySelector<HTMLElement>('[data-tab-id="bore"]')?.click();
+    if (this.mounted) this.mount(this.mounted);
+  }
+
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [{
+      name: 'Claudian',
+      searchable: false,
+      render: setting => this.renderSettings(setting.settingEl),
+    }];
+  }
+
+  renderSettings(containerEl: HTMLElement): () => void {
+    void this.textEdits.flush();
+    this.disposePanel();
+    containerEl.empty();
+    containerEl.addClass('claudian-settings');
+    const native = containerEl.classList.contains('zd-bore-native');
+    if (!native) containerEl.addClass('claudian-fields');
+    const settingItems = containerEl.parentElement;
+    if (settingItems?.classList.contains('setting-items')) {
+      settingItems.classList.add('claudian-settings-items');
+    }
+
+    setLocale(this.host.settings.locale as Locale);
+
+    const providerTabs = ProviderRegistry.getRegisteredProviderIds();
+    const tabIds: SettingsTabId[] = native ? ['general','providers','profiles','skills','sessions','steward','advanced'] : ['general','providers','profiles','skills'];
+    const preferredProvider = providerTabs.includes(this.host.settings.settingsProvider)
+      ? this.host.settings.settingsProvider
+      : providerTabs[0] ?? null;
+    if (!this.activeProviderTab || !providerTabs.includes(this.activeProviderTab)) {
+      this.activeProviderTab = preferredProvider;
+    }
+
+    const tabBar = containerEl.createDiv({ cls: native ? 'zd-settings-subtabs' : 'claudian-settings-tabs' });
+    if (native) {
+      tabBar.setAttribute('role', 'group');
+      tabBar.setAttribute('aria-label', '般若设置');
+    }
+    const tabButtons = new Map<SettingsTabId, HTMLButtonElement>();
+    const tabContents = new Map<SettingsTabId, HTMLDivElement>();
+    const providersContent = containerEl.createDiv({
+      cls: `claudian-settings-tab-content${this.activeTab === 'providers' ? ' claudian-settings-tab-content--active' : ''}`,
+    });
+    tabContents.set('providers', providersContent);
+    const showProvider = (selected: ProviderId | null): void => {
+      for (const details of providersContent.querySelectorAll<HTMLDetailsElement>('details.zd-environment')) details.open = false;
+      switchboard.select(selected);
+      for (const [id, content] of providerContents) {
+        content.toggleClass('claudian-settings-provider-content--active', id === selected);
+      }
+    };
+    const switchboard = new ProviderSwitchboard(providersContent, providerTabs.map(id => ({
+      id,
+      name: ProviderRegistry.getProviderDisplayName(id),
+      icon: ProviderRegistry.getChatUIConfig(id).getProviderIcon?.() ?? undefined,
+    })), (providerId) => {
+      this.activeProviderTab = providerId;
+      showProvider(providerId);
+      void renderProviderTab(providerId);
+    }, preferredProvider);
+    const providerContentHost = providersContent.createDiv({
+      cls: 'claudian-settings-provider-content-host',
+    });
+    const providerContents = new Map<ProviderId, HTMLDivElement>();
+    // Disabled providers keep only their installation card; later sections collapse until enabled.
+    const syncProviderEnablement = (providerId: ProviderId): void => {
+      const enabled = ProviderRegistry.isEnabled(providerId, this.host.settings);
+      switchboard.setEnabled(providerId, enabled);
+      providerContents.get(providerId)?.toggleClass('claudian-settings-provider-content--disabled', !enabled);
+    };
+    const panel: SettingsPanel = { providers: new Map(), syncProviderEnablement };
+    this.panel = panel;
+
+    const renderProviderTab = async (providerId: ProviderId): Promise<void> => {
+      if (panel !== this.panel || panel.providers.has(providerId)) return;
+      const providerContent = providerContents.get(providerId);
+      if (!providerContent) return;
+      panel.providers.set(providerId, { phase: 'loading' });
+      providerContent.empty();
+      providerContent.createDiv({
+        cls: 'claudian-settings-provider-loading',
+        text: t('settings.providerSettings.loading', { provider: ProviderRegistry.getProviderDisplayName(providerId) }),
+      });
+
+      try {
+        const { settingsTabRenderer: renderer } = await ProviderWorkspaceRegistry.ensureInitialized(
+          this.host.providerHost, providerId,
+        );
+        if (panel !== this.panel) return;
+        providerContent.empty();
+        if (!renderer) {
+          panel.providers.set(providerId, { phase: 'rendered' });
+          providerContent.createDiv({ text: t('settings.providerSettings.unavailable') });
+          return;
+        }
+        const handle = renderer.render(providerContent, {
+          plugin: this.host.providerHost,
+          textEdits: this.textEdits,
+          controls: this.controls,
+          notifyProviderModelOptionsChanged: (changedProviderId) => {
+            this.notifyProviderModelOptionsChanged(changedProviderId);
+          },
+        });
+        panel.providers.set(providerId, { phase: 'rendered', handle: handle ?? undefined });
+        frameSettingsGroups(providerContent);
+        syncProviderEnablement(providerId);
+      } catch (error) {
+        if (panel !== this.panel) return;
+        panel.providers.delete(providerId);
+        providerContent.empty();
+        providerContent.createDiv({
+          cls: 'claudian-setting-validation claudian-setting-validation-error',
+          text: error instanceof Error
+            ? t('settings.providerSettings.loadFailed', { message: error.message })
+            : t('settings.providerSettings.unavailable'),
+        });
+      }
+    };
+
+    const syncNavigation=()=>{
+      if(!native)return;
+      for(const [id,b] of tabButtons){
+        b.toggleClass('is-active',id===this.activeTab);
+        b.setAttribute('aria-pressed',String(id===this.activeTab));
+      }
+    };
+    for (const id of tabIds) {
+      const labels={general:'通用',providers:'提供商',profiles:'配置档',skills:'技能',sessions:'会话',steward:'管家',advanced:'高级'};
+      const label = (native&&this.host.settings.locale==='zh-CN')?labels[id]:
+        id==='sessions'?'Sessions':id==='steward'?'Steward':id==='advanced'?t('settings.advanced'):t(`settings.tabs.${id}`);
+      const button = tabBar.createEl('button', {
+        cls: native ? 'zd-settings-subtab' : `claudian-settings-tab${id === this.activeTab ? ' claudian-settings-tab--active' : ''}`,
+        text: label,
+        attr: { type: 'button' },
+      });
+      if(native){
+        button.addClass('zd-settings-subtab');
+        button.empty();
+        setIcon(button.createSpan({cls:'zd-settings-subtab-icon'}),{general:'house',providers:'cpu',profiles:'layout-grid',skills:'layers',sessions:'messages-square',steward:'bot',advanced:'settings'}[id]);
+        button.createSpan({text:label});
+      }
+      button.addEventListener('click', () => {
+        void this.textEdits.flush();
+        panel.skills?.flush();
+        for (const details of containerEl.querySelectorAll<HTMLDetailsElement>('details.zd-environment')) details.open = false;
+        this.activeTab = id;
+        syncNavigation();
+        for (const tabId of tabIds) {
+          tabButtons.get(tabId)?.toggleClass('claudian-settings-tab--active', tabId === id);
+          tabContents.get(tabId)?.toggleClass('claudian-settings-tab-content--active', tabId === id);
+        }
+        if (id === 'providers' && this.activeProviderTab) {
+          void renderProviderTab(this.activeProviderTab);
+        }
+        if (id === 'profiles') panel.profiles?.render();
+        if (id === 'steward')this.stewardPanel?.(tabContents.get('steward')!);
+        if (id === 'skills') renderSkillsTab();
+      });
+      tabButtons.set(id, button);
+    }
+
+    for (const id of tabIds.filter(id => id !== 'providers')) {
+      const content = containerEl.createDiv({
+        cls: `claudian-settings-tab-content claudian-settings-${id}${id === this.activeTab ? ' claudian-settings-tab-content--active' : ''}`,
+      });
+      tabContents.set(id, content);
+    }
+
+    syncNavigation();
+    panel.stopEnvironment = this.renderGeneralTab(tabContents.get('general')!,tabContents.get('sessions'),tabContents.get('advanced'));
+    for(const id of ['general','sessions','advanced'] as const){
+      const content=tabContents.get(id);
+      if(content)frameSettingsGroups(content);
+    }
+    if(native){
+      const steward=tabContents.get('steward')!;
+      if(this.activeTab==='steward')this.stewardPanel?.(steward);
+      const tools=tabContents.get('skills')!;
+      tools.before(containerEl.createDiv({cls:'zd-bore-tools-note',text:'在此管理技能。MCP 与执行权限见「提供商」，项目读写仍需 ZENdian 授权与审批。'}));
+      for(const [id,content] of tabContents){
+        if(id==='profiles'||id==='skills')content.addClass('zd-settings-card');
+      }
+    }
+
+    // Rendered on each activation, since profiles can also be added from the chat toolbar.
+    panel.profiles = createProfilesSettings(tabContents.get('profiles')!, this.host);
+
+    // Rendered on first activation so opening settings never touches skill folders.
+    const renderSkillsTab = (): void => {
+      if (panel !== this.panel || panel.skills) return;
+      panel.skills = new SkillsSettingsTab(
+        tabContents.get('skills')!,
+        this.app,
+        this.host.storage.getAdapter(),
+        this.host,
+        this.textEdits,
+      );
+    };
+    if (this.activeTab === 'profiles') panel.profiles.render();
+    if (this.activeTab === 'skills') renderSkillsTab();
+
+    for (const providerId of providerTabs) {
+      providerContents.set(providerId, providerContentHost.createDiv({ cls: 'claudian-settings-provider-content' }));
+      syncProviderEnablement(providerId);
+    }
+    showProvider(this.activeProviderTab);
+
+    if (this.activeTab === 'providers' && this.activeProviderTab) {
+      void renderProviderTab(this.activeProviderTab);
+    }
+
+    return () => {
+      if (panel !== this.panel) return;
+      void this.textEdits.flush();
+      settingItems?.classList.remove('claudian-settings-items');
+      this.disposePanel();
+    };
+  }
+
+  private renderGeneralTab(container: HTMLElement,sessions?:HTMLElement,advanced?:HTMLElement): () => void {
+    const textDraft = this.textEdits.projectDraft(this.host.settings);
+    new AccessibleSetting(container)
+      .setName(t('settings.language.name'))
+      .setDesc(t('settings.language.desc'))
+      .addDropdown((dropdown) => {
+        const locales = getAvailableLocales();
+        for (const locale of locales) {
+          dropdown.addOption(locale, getLocaleDisplayName(locale));
+        }
+        dropdown
+          .setValue(this.host.settings.locale)
+          .onChange(async (value) => {
+            const locale = value as Locale;
+            if (!setLocale(locale)) {
+              dropdown.setValue(this.host.settings.locale);
+              return;
+            }
+            try {
+              await this.host.mutateSettings((settings) => {
+                settings.locale = locale;
+              });
+            } finally {
+              const committedLocale = this.host.settings.locale;
+              setLocale(committedLocale as Locale);
+              dropdown.setValue(committedLocale);
+            }
+            if (this.mounted) this.mount(this.mounted);
+          });
+      });
+
+    // --- Display ---
+
+    const displayHeader=new AccessibleSetting(container).setName(t('settings.display')).setHeading();
+    const displayKeys:DisplayOption[]=[];
+    const native=!!this.mounted?.classList.contains('zd-bore-native');
+    const resetDisplay=async(keys:DisplayOption[])=>{
+      const mounted=this.mounted;
+      if(!mounted||!await this.textEdits.flush()||mounted!==this.mounted)return;
+      try{
+        await this.host.mutateSettings(settings=>{
+          for(const key of keys)Object.assign(settings,{[key]:structuredClone(DEFAULT_CLAUDIAN_SETTINGS[key])});
+        });
+        if(mounted===this.mounted)this.mount(mounted);
+      }catch{new Notice(t('settings.saveFailed'));}
+    };
+    if(native)displayHeader.controlEl.createEl('button',{cls:'zendian-card-reset',text:'恢复本组',attr:{type:'button'}})
+      .onclick=()=>void resetDisplay(displayKeys);
+
+    const preview = new DisplayPreview(container, this.mounted ?? this.containerEl);
+    const refreshPreview = (): void => preview.refresh();
+    const displaySetting = (option: DisplayOption, getStates: TrackedDisplayOption['getStates']): AccessibleSetting => {
+      const name = t(`settings.${option}.name`);
+      const setting = new AccessibleSetting(container).setName(name).setDesc(t(`settings.${option}.desc`));
+      displayKeys.push(option);
+      if(native)setting.addExtraButton(b=>{
+        b.setIcon('rotate-ccw').setTooltip('恢复默认').onClick(()=>void resetDisplay([option]));
+        b.extraSettingsEl.addClass('zd-settings-row-reset');
+      });
+      preview.track({ option, name, rowEl: setting.settingEl, getStates });
+      return setting;
+    };
+    const displayChoices = <K extends DisplayChoice>(
+      option: K,
+      choices: ReadonlyArray<readonly [value: ClaudianSettings[K], label: string]>,
+      onChanged = refreshPreview,
+    ): AccessibleSetting => {
+      const getValue = (): ClaudianSettings[K] => this.host.settings[option];
+      const setting = displaySetting(option, () => ({ states: choices, current: getValue() }));
+      addCommittedChoices(this.controls, setting, choices, getValue, async value => {
+        await this.host.mutateSettings(settings => { settings[option] = value; });
+      }, onChanged, option === 'chatViewPlacement' || option === 'autoScrollMode' ? 'select' : 'buttons');
+      return setting;
+    };
+    const offOn = offOnChoices();
+
+    displayChoices('chatViewPlacement', [
+      ['left-sidebar', t('settings.chatViewPlacement.leftSidebar')],
+      ['main-tab', t('settings.chatViewPlacement.mainTab')],
+      ['right-sidebar', t('settings.chatViewPlacement.rightSidebar')],
+    ]);
+
+    // Compares the size in use with the ends of the slider.
+    displaySetting('chatFontScale', () => {
+      const current = this.host.settings.chatFontScale;
+      const sizes = [...new Set([FONT_SCALE.min, current, FONT_SCALE.max])];
+      return { states: sizes.map(size => [size, `${size}%`]), current };
+    }).addSlider((slider) => {
+      // Percentages of the note font size; the slider commits on release.
+      slider.setLimits(FONT_SCALE.min, FONT_SCALE.max, 5).setDynamicTooltip();
+      const output = native ? slider.sliderEl.parentElement?.createEl('output') : undefined;
+      const showScale = () => {
+        if (output) output.textContent = slider.sliderEl.value + '%';
+        slider.sliderEl.setAttribute('aria-valuetext', slider.sliderEl.value + '%');
+      };
+      slider.sliderEl.addEventListener('input', showScale);
+      this.controls.bind(slider, () => this.host.settings.chatFontScale, async value => {
+        await this.host.mutateSettings(settings => { settings.chatFontScale = value; });
+      }, () => { showScale(); refreshPreview(); });
+      showScale();
+    });
+
+    displayChoices('colorBlindFriendlyColors', offOn);
+    displayChoices('enableZenMode', offOn);
+
+    const dualPaneSetting = displayChoices('enableDualPane', offOn, () => syncDualPaneSide());
+    const dualPaneSideSetting = displayChoices('dualPaneSide', [
+      ['left', t('settings.dualPaneSide.left')],
+      ['right', t('settings.dualPaneSide.right')],
+    ]).setClass('claudian-setting-dependent');
+    const syncDualPaneSide = (): void => {
+      if (this.host.settings.enableDualPane) dualPaneSetting.settingEl.after(dualPaneSideSetting.settingEl);
+      else dualPaneSideSetting.settingEl.remove();
+      preview.refresh();
+    };
+    syncDualPaneSide();
+
+    displayChoices('restoreTabsOnStartup', offOn);
+    displayChoices('showTabTitlesByDefault', offOn);
+    displayChoices('autoScrollMode', [
+      ['off', t('settings.autoScrollMode.off')],
+      ['prompt', t('settings.autoScrollMode.prompt')],
+      ['always', t('settings.autoScrollMode.always')],
+    ]);
+    displayChoices('enableFlavorTexts', offOn);
+    displayChoices('deferMathRenderingDuringStreaming', offOn);
+    displayChoices('enableWidgets', offOn);
+    displayChoices('expandFileEditsByDefault', offOn);
+
+    // Follows the draft, which commits a moment after typing stops.
+    let fenceLanguages = textDraft.pluginRenderedFenceLanguages;
+    displaySetting('pluginRenderedFenceLanguages', () => ({ states: offOn, current: fenceLanguages.length > 0 }))
+      .setClass('claudian-settings-textarea')
+      .addTextArea((text) => {
+        text
+          .setValue(textDraft.pluginRenderedFenceLanguages.join('\n'))
+          .onChange((value) => {
+            const languages = value.split(/\r?\n/).map(entry => entry.trim()).filter(Boolean);
+            const changesPictures = languages.length > 0 !== fenceLanguages.length > 0;
+            fenceLanguages = languages;
+            if (changesPictures) preview.refresh();
+            this.textEdits.schedule('pluginRenderedFenceLanguages', (settings) => {
+              settings.pluginRenderedFenceLanguages = [...languages];
+            });
+          });
+        text.inputEl.addEventListener('blur', () => { void this.textEdits.flush(); });
+        text.inputEl.rows = 3;
+        text.inputEl.cols = 30;
+      });
+
+    // --- Conversations ---
+
+    container=sessions??container;
+    new AccessibleSetting(container).setName(t('settings.conversations')).setHeading();
+
+    const autoTitleSetting = new AccessibleSetting(container)
+      .setName(t('settings.autoTitle.name'))
+      .setDesc(t('settings.autoTitle.desc'));
+    addOffOn(this.controls, autoTitleSetting, () => this.host.settings.enableAutoTitleGeneration, async value => {
+      await this.host.mutateSettings(settings => { settings.enableAutoTitleGeneration = value; });
+    }, () => syncTitleRows());
+
+    const titleLanguageSetting = new AccessibleSetting(container)
+      .setName(t('settings.titleLanguage.name'))
+      .setDesc(t('settings.titleLanguage.desc'))
+      .addDropdown((dropdown) => {
+        dropdown.addOption('', t('settings.titleLanguage.followInterface'));
+        for (const locale of getAvailableLocales()) {
+          dropdown.addOption(locale, getLocaleDisplayName(locale));
+        }
+        this.controls.bind(dropdown, () => this.host.settings.titleGenerationLocale || '', async value => {
+          await this.host.mutateSettings(settings => { settings.titleGenerationLocale = value; });
+        });
+      });
+
+    const titleModelSetting = new AccessibleSetting(container)
+      .setName(t('settings.titleModel.name'))
+      .setDesc(t('settings.titleModel.desc'))
+      .setClass('claudian-setting-stacked')
+      .addDropdown((dropdown) => {
+        dropdown.selectEl.setAttribute('aria-label', t('settings.titleModel.name'));
+        const warning = dropdown.selectEl.parentElement!.createDiv();
+        warning.className = 'claudian-setting-validation claudian-setting-validation-warning';
+        warning.setAttribute('role', 'status');
+        warning.setAttribute('aria-live', 'polite');
+        warning.textContent = t('settings.titleModel.unavailableWarning');
+        dropdown.selectEl.insertAdjacentElement('afterend', warning);
+        const refreshOptions = (): void => {
+          dropdown.selectEl.replaceChildren();
+          dropdown.addOption('', t('settings.titleModel.select'));
+          dropdown.selectEl.options[0].disabled = true;
+          dropdown.selectEl.required = true;
+
+          const settingsBag = this.host.settings as unknown as Record<string, unknown>;
+          warning.hidden = ProviderRegistry.resolveTitleGenerationSelection(settingsBag) !== null;
+          for (const model of ProviderRegistry.getTitleGenerationModelOptions(settingsBag)) {
+            dropdown.addOption(model.value, model.label);
+          }
+          const selected = this.host.settings.titleGenerationModel;
+          if (selected && !Array.from(dropdown.selectEl.options).some(option => option.value === selected)) {
+            dropdown.addOption(selected, `Unavailable: ${selected}`);
+            dropdown.selectEl.options[dropdown.selectEl.options.length - 1].disabled = true;
+          }
+          dropdown.setValue(this.host.settings.titleGenerationModel || '');
+        };
+
+        if (this.panel) this.panel.refreshTitleModels = refreshOptions;
+        refreshOptions();
+        this.controls.bind(dropdown, () => this.host.settings.titleGenerationModel || '', async value => {
+          await this.host.mutateSettings(settings => {
+            ProviderSettingsCoordinator.applyTitleGenerationModelSelection(settings, value);
+          });
+        }, refreshOptions);
+      });
+    const titleRows = [titleLanguageSetting.settingEl, titleModelSetting.settingEl];
+    const syncTitleRows = (): void => {
+      if (this.host.settings.enableAutoTitleGeneration) autoTitleSetting.settingEl.after(...titleRows);
+      else titleRows.forEach(row => row.remove());
+    };
+    syncTitleRows();
+
+    const archiveSetting = new AccessibleSetting(container)
+      .setName(t('settings.sessionAutoArchiveAfter.name'))
+      .setDesc(createFragment((fragment) => {
+        fragment.append(t('settings.sessionAutoArchiveAfter.desc'));
+        if (!native) fragment.append(createEl('br'), t('settings.sessionAutoArchiveAfter.multiSelectHint'));
+      }));
+    addCommittedChoices(this.controls, archiveSetting, [
+      ['off', t('settings.sessionAutoArchiveAfter.off')],
+      ['7d', t('settings.sessionAutoArchiveAfter.days7')],
+      ['14d', t('settings.sessionAutoArchiveAfter.days14')],
+      ['30d', t('settings.sessionAutoArchiveAfter.days30')],
+    ], () => this.host.settings.sessionAutoArchiveAfter ?? 'off', async value => {
+      await this.host.mutateSettings(settings => { settings.sessionAutoArchiveAfter = value; });
+    }, undefined, 'menu');
+
+    const archiveProjectsSetting = new AccessibleSetting(container)
+      .setName(t('settings.sessionAutoArchiveProjectSessions.name'))
+      .setDesc(t('settings.sessionAutoArchiveProjectSessions.desc'));
+    addOffOn(this.controls, archiveProjectsSetting, () => this.host.settings.sessionAutoArchiveProjectSessions === true, async value => {
+      await this.host.mutateSettings(settings => { settings.sessionAutoArchiveProjectSessions = value; });
+    });
+
+    // --- Content ---
+
+    new AccessibleSetting(container).setName(t('settings.content')).setHeading();
+
+    const userNameSetting = new AccessibleSetting(container)
+      .setName(t('settings.userName.name'))
+      .setDesc(t('settings.userName.desc'));
+    const greet = drawGreeting(container);
+    greet(textDraft.userName);
+    userNameSetting.addText((text) => {
+      text
+        .setPlaceholder(t('settings.userName.name'))
+        .setValue(textDraft.userName)
+        .onChange((value) => {
+          greet(value);
+          this.textEdits.schedule('userName', (settings) => {
+            settings.userName = value;
+          });
+        });
+      text.inputEl.addEventListener('blur', () => {
+        void this.textEdits.flush();
+      });
+    });
+
+    new AccessibleSetting(container)
+      .setName(t('settings.systemPrompt.name'))
+      .setDesc(t('settings.systemPrompt.desc'))
+      .setClass('claudian-settings-textarea')
+      .addTextArea((text) => {
+        text
+          .setPlaceholder(t('settings.systemPrompt.name'))
+          .setValue(textDraft.systemPrompt)
+          .onChange((value) => {
+            this.textEdits.schedule('systemPrompt', (settings) => {
+              settings.systemPrompt = value;
+            });
+          });
+        text.inputEl.rows = 6;
+        text.inputEl.cols = 50;
+        text.inputEl.addEventListener('blur', () => {
+          void this.textEdits.flush();
+        });
+      });
+
+    const excludedTagsSetting = new AccessibleSetting(container)
+      .setName(t('settings.excludedTags.name'))
+      .setDesc(t('settings.excludedTags.desc'))
+      .setClass('claudian-settings-textarea');
+    addExcludedTagsInput(excludedTagsSetting.controlEl, {
+      label: t('settings.excludedTags.name'),
+      value: textDraft.excludedTags,
+      onChange: (tags) => {
+        this.textEdits.schedule('excludedTags', (settings) => { settings.excludedTags = [...tags]; });
+      },
+      onBlur: () => { void this.textEdits.flush(); },
+    });
+
+    new AccessibleSetting(container)
+      .setName(t('settings.mediaFolder.name'))
+      .setDesc(t('settings.mediaFolder.desc'))
+      .addText((text) => {
+        text
+          .setPlaceholder('Attachments')
+          .setValue(textDraft.mediaFolder)
+          .onChange((value) => {
+            this.textEdits.schedule('mediaFolder', (settings) => {
+              settings.mediaFolder = value.trim();
+            });
+          });
+        text.inputEl.addEventListener('blur', () => {
+          void this.textEdits.flush();
+        });
+      });
+
+    // --- Input ---
+
+    new AccessibleSetting(container).setName(t('settings.input')).setHeading();
+
+    const sendKeySetting = new AccessibleSetting(container)
+      .setName(t('settings.requireCommandOrControlEnterToSend.name'));
+    const keysEl = container.createEl('dl', { cls: 'claudian-send-keys' });
+    const syncSendKeys = (): void => drawSendKeys(keysEl, this.host.settings.requireCommandOrControlEnterToSend ?? false);
+    syncSendKeys();
+    addOffOn(this.controls, sendKeySetting, () => this.host.settings.requireCommandOrControlEnterToSend ?? false, async value => {
+      await this.host.mutateSettings(settings => { settings.requireCommandOrControlEnterToSend = value; });
+    }, syncSendKeys);
+
+    new AccessibleSetting(container)
+      .setName(t('settings.navMappings.name'))
+      .setDesc(t('settings.navMappings.desc'))
+      .setClass('claudian-settings-textarea')
+      .addTextArea((text) => {
+        const initial = this.invalidNavigation?.value ?? buildNavMappingText(textDraft.keyboardNavigation);
+        text.setPlaceholder(initial).setValue(initial).onChange(value => {
+          const { settings: bindings, error } = parseNavMappings(value);
+          if (!bindings) {
+            this.invalidNavigation = { value, error };
+            this.textEdits.discard('keyboardNavigation');
+            return;
+          }
+          this.invalidNavigation = undefined;
+          this.textEdits.schedule('keyboardNavigation', settings => {
+            settings.keyboardNavigation.scrollUpKey = bindings.scrollUp;
+            settings.keyboardNavigation.scrollDownKey = bindings.scrollDown;
+            settings.keyboardNavigation.focusInputKey = bindings.focusInput;
+          });
+        });
+        text.inputEl.rows = 3;
+        text.inputEl.addEventListener('blur', () => {
+          if (this.invalidNavigation) {
+            new Notice(`${t('common.error')}: ${this.invalidNavigation.error}`);
+            this.invalidNavigation = undefined;
+            text.setValue(buildNavMappingText(this.textEdits.projectDraft(this.host.settings).keyboardNavigation));
+            return;
+          }
+          const submitted = text.inputEl.value;
+          void this.textEdits.flush().then(saved => {
+            if (saved && text.inputEl.value === submitted) {
+              text.setValue(buildNavMappingText(this.host.settings.keyboardNavigation));
+            }
+          });
+        });
+      });
+
+    container=advanced??container;
+    // --- Environment ---
+
+    const stopEnvironment = renderEnvironmentSettingsSection({
+      container,
+      textEdits: this.textEdits,
+      plugin: this.host.providerHost,
+      scope: 'shared',
+      heading: t('settings.environment'),
+      name: t('settings.sharedEnvironment.name'),
+      desc: t('settings.sharedEnvironment.desc'),
+      placeholder: 'PATH=/opt/homebrew/bin:/usr/local/bin\nHTTPS_PROXY=http://proxy.example.com:8080\nSSL_CERT_FILE=/path/to/cert.pem',
+    });
+
+    // --- Advanced ---
+
+    new AccessibleSetting(container).setName(t('settings.advanced')).setHeading();
+
+    const pluginAPISetting = new AccessibleSetting(container)
+      .setName(t('settings.allowPluginAPIActions.name'))
+      .setDesc(t('settings.allowPluginAPIActions.desc'));
+    addOffOn(this.controls, pluginAPISetting, () => this.host.settings.allowPluginAPIActions, async value => {
+      await this.host.mutateSettings(settings => { settings.allowPluginAPIActions = value; });
+    });
+    return stopEnvironment;
+  }
+
+  private disposePanel(): void {
+    const panel = this.panel;
+    if (!panel) return;
+    this.panel = null;
+    this.controls.release();
+    for (const provider of panel.providers.values()) {
+      if (provider.phase === 'rendered') provider.handle?.dispose();
+    }
+    panel.stopEnvironment?.();
+    panel.profiles?.dispose();
+    panel.skills?.dispose();
+  }
+
+  refreshModelOptions(): void {
+    if (!this.panel) return;
+    for (const provider of this.panel.providers.values()) {
+      if (provider.phase === 'rendered') provider.handle?.refresh();
+    }
+    this.panel.refreshTitleModels?.();
+  }
+
+  private notifyProviderModelOptionsChanged(providerId: ProviderId): void {
+    // The panel may have been rebuilt since the control that made this change.
+    this.panel?.syncProviderEnablement(providerId);
+    this.panel?.refreshTitleModels?.();
+    this.host.notifyProviderChatOptionsChanged(providerId);
+  }
+
+  private async restartServiceForPromptChange(): Promise<void> {
+    try {
+      await this.host.providerHost.runProviderExecutionTransition(
+        ProviderRegistry.getRegisteredProviderIds(),
+        async () => undefined,
+      );
+    } catch {
+      // Changes will apply when the next provider execution starts.
+    }
+  }
+}

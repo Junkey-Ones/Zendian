@@ -2259,10 +2259,23 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout,
 }
 
 /* Obsidian native text/number/search/textarea inputs — flat hairline */
-.zendian-settings-wrapper.zd-settings-layout :is(input[type="text"], input[type="number"], input[type="search"], textarea) {
+.zendian-settings-wrapper.zd-settings-layout :is(input[type="text"], input[type="number"], input[type="search"]) {
     height: 30px;
     min-height: 30px;
     padding: 0 9px;
+}
+
+.zendian-settings-wrapper.zd-settings-layout textarea {
+    height: auto;
+    min-height: 7.5em;
+    line-height: 1.5;
+    resize: vertical;
+    padding: 8px 9px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.zendian-settings-wrapper.zd-settings-layout :is(input[type="text"], input[type="number"], input[type="search"], textarea) {
     border: 1px solid var(--zd-st-rule);
     border-radius: var(--zd-st-radius-sm);
     background-color: var(--zd-st-bg);
@@ -4085,3 +4098,324 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.
         grid-column: 3;
     }
 }
+
+/* Bore shares the native settings navigation and surfaces. */
+.zd-settings-layout .zd-bore-native.zendian-bore-settings {
+    --zendian-bore-settings-surface: var(--zd-st-paper);
+    --zendian-bore-settings-raised: var(--background-primary);
+    --zendian-bore-settings-card: var(--background-secondary);
+    min-width: 0;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-tab-content {
+    margin-top: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-tab-content:not(.zendian-bore-settings-tab-content--active) {
+    display: none;
+}
+
+.zd-bore-tools-note { display:none; }
+.zd-bore-tools-note:has(+ .zendian-bore-settings-tab-content--active) {
+    display:block;
+    margin-top:12px;
+    color:var(--text-muted);
+    font-size:var(--font-ui-small);
+}
+
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-tab-content {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-group {
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 12px;
+    background: var(--zd-st-paper);
+    margin: 12px 0;
+    padding: 0 14px;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-group-body {
+    background: transparent;
+    padding: 0;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-group .setting-item-heading {
+    display: flex;
+    align-items: center;
+    padding: 12px 0;
+    margin: 0;
+    border-bottom: 1px solid var(--zd-st-rule);
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-group .setting-item-heading .setting-item-name {
+    font-family: var(--font-text);
+    font-size: var(--font-ui-medium);
+}
+.zd-settings-layout .zd-bore-native .zd-settings-row-reset { order: 99; }
+.zd-bore-native .zendian-bore-settings-steward .setting-item-control { color: var(--text-muted); font-size: var(--font-ui-small); }
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-steward .zd-settings-card + .zd-settings-card {
+    margin-block-start: 12px;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-tab-content .setting-item-control {
+    min-width: 0;
+    max-width: 100%;
+}
+.zd-settings-layout .zd-bore-native .setting-item-control .checkbox-container {
+    flex: none;
+}
+
+/* Bore uses the same native secondary navigation and card spacing on all seven pages. */
+.zd-settings-layout .zd-bore-native {
+    container: bore-settings / inline-size;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-group-body {
+    border-radius: 0;
+    overflow: visible;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-cli-installation {
+    padding: 12px 14px;
+    background: var(--zd-st-paper);
+    border: 1px solid var(--zd-st-rule);
+    border-radius: 12px;
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-cli-installation-body {
+    padding-inline-start: 0;
+}
+.zd-bore-native .zd-bore-path-label {
+    color: var(--text-accent);
+    font-size: var(--font-ui-smaller);
+}
+.zd-bore-native .zendian-bore-cli-installation-location {
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.zd-bore-native .zendian-bore-cli-installation-path { flex: 1 1 12rem; }
+.zd-bore-native :is(.zendian-bore-cli-installation-path, .zendian-bore-provider-model-picker-selected-name,
+    .zendian-bore-provider-model-picker-selected-id, .zendian-bore-provider-model-picker-row-name,
+    .zendian-bore-provider-model-picker-row-meta) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.zd-bore-native .zendian-bore-provider-model-picker-selected-row {
+    padding-block: 7px;
+    border-top: 1px solid var(--zd-st-rule);
+}
+.zd-settings-layout .zd-bore-native :is(.setting-item-info, input, textarea, select, .zendian-bore-provider-model-picker-selected-alias-field) {
+    min-width: 0;
+    max-width: 100%;
+}
+.zd-bore-native .zd-settings-row-reset[hidden] { display: none; }
+@container bore-settings (max-width: 540px) {
+    .zendian-settings-wrapper.zd-settings-layout .zd-bore-native > .zd-settings-subtabs button.zd-settings-subtab {
+        flex: 1 0 calc(25% - 3px);
+        padding-inline: 3px;
+    }
+}
+@container bore-settings (max-width: 440px) {
+    .zd-settings-layout .zd-bore-native .zendian-bore-settings-group { padding-inline: 10px; }
+    .zd-settings-layout .zd-bore-native .setting-item:has(select, input[type="text"], textarea) {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .zd-settings-layout .zd-bore-native .setting-item-control:has(select, input[type="text"], textarea) {
+        flex: 1 1 100%;
+        justify-content: flex-start;
+    }
+    .zd-settings-layout .zd-bore-native .setting-item-control select { flex: 1; }
+    .zd-settings-layout .zd-bore-native .zendian-bore-provider-model-picker-controls { flex-wrap: wrap; }
+}
+
+/* Intrinsic row height for stacked controls, including asynchronously mounted editors. */
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item:is(:has(textarea), :has(.zendian-bore-excluded-tags), .zd-settings-stack) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item :is(.setting-item-info, .setting-item-control) {
+    flex-basis: auto;
+    min-width: 0;
+    margin-block: 0;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control:has(textarea, .zendian-bore-excluded-tags) {
+    width: 100%;
+    max-width: 100%;
+    padding: 0;
+}
+.zd-bore-native :is(.zendian-bore-excluded-tags, details, pre) { width: 100%; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.zd-bore-native summary { cursor: pointer; padding-block: 10px; color: var(--zd-st-ink); }
+.zd-bore-native .zd-settings-subtabs { max-width: 100%; }
+.zd-bore-native output { font-variant-numeric: tabular-nums; color: var(--zd-st-ink); }
+.zd-bore-native :is(button, select, input, textarea):disabled { opacity: .55; cursor: not-allowed; }
+.zd-bore-native .setting-item-control :is(select, input) { min-width: 0; max-width: 100%; }
+.zd-bore-native .setting-item-control input[type=range] { width: min(120px, 30cqi); }
+.zd-bore-native .setting-item-control .zd-settings-subtabs { justify-content: flex-end; }
+.zd-bore-native .zd-settings-subtabs button[aria-pressed=true] { font-weight: 600; }
+
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item:has(.checkbox-container, input[type=range], .zendian-card-reset) {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control:has(.checkbox-container, input[type=range], .zendian-card-reset) {
+    width: auto;
+    flex-wrap: nowrap;
+}
+.zd-bore-native .setting-item-control:has(.zd-settings-subtabs) { max-width: 100%; }
+.zd-bore-native .zendian-bore-provider-model-picker-selected-id { white-space: normal; }
+.zd-bore-native .zendian-bore-provider-model-picker-selected-alias-label { display: block; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.zd-bore-native .setting-item-control .zd-settings-subtab { justify-content: center; }
+.zd-bore-native .zd-profile-name { width: 100%; }
+.zd-bore-native .zd-profile-text { margin-block: 6px; }
+.zd-bore-native .setting-item-name { overflow-wrap: anywhere; }
+.zd-bore-native .setting-item-control:has(.zd-settings-subtabs) { flex-shrink: 1; }
+@container bore-settings (max-width: 520px) {
+    .zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item:has(.zd-settings-subtabs) {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+    .zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control .zd-settings-subtab {
+        padding-inline: 5px;
+        white-space: normal;
+        height: auto;
+    }
+    .zd-bore-native .setting-item-control input[type=range] { width: 20cqi; }
+}
+
+.zd-settings-layout .zd-bore-native {
+    --zendian-bore-ink-wash: var(--zd-st-wash);
+    --zendian-bore-ink-line: var(--zd-st-rule);
+    --zendian-bore-ink: var(--zd-st-ink);
+    --zendian-bore-field-border: var(--zd-st-rule);
+    --zendian-bore-field: var(--zd-st-bg);
+}
+.zd-settings-layout .zd-bore-native .setting-item-control:has(output) .slider-value { display: none; }
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-greeting { padding-block: 6px; font: inherit; }
+.zd-settings-layout .zd-bore-native .zendian-bore-settings-greeting > div { width: 32px; height: 32px; }
+.zd-settings-layout .zd-bore-native .setting-item-heading .setting-item-info { text-align: start; }
+.zd-settings-layout .zd-bore-native .setting-item-heading .setting-item-control:empty { display: none; }
+.zd-settings-layout .zd-bore-native .setting-item-control button:not(.clickable-icon, .zd-settings-subtab) {
+    max-width: 100%;
+    white-space: normal;
+    height: auto;
+    min-height: 30px;
+}
+
+/* The mobile settings layout assigns full width to buttons and non-shrinking labels. */
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item .setting-item-info {
+    width: auto;
+    flex: 1 1 auto;
+    margin-inline: 0;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control .zd-settings-row-reset {
+    flex: 0 0 22px;
+    width: 22px;
+    min-width: 22px;
+    height: 22px;
+    min-height: 22px;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control .zd-settings-subtabs {
+    max-width: 100%;
+    min-width: 0;
+    flex: 0 1 auto;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control button.zd-settings-subtab {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native select.dropdown:not(.is-measuring) {
+    width: auto;
+    max-width: min(100%, 52cqi);
+    text-overflow: ellipsis;
+}
+@container bore-settings (max-width: 520px) {
+    .zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control:has(.zd-settings-subtabs) {
+        flex-wrap: nowrap;
+    }
+    .zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item:has(input[type=range]) {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+    .zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control input[type=range] {
+        flex: 1;
+        max-width: 100%;
+    }
+    .zendian-settings-wrapper.zd-settings-layout .zd-bore-native select.dropdown:not(.is-measuring) { max-width: 100%; }
+}
+.zd-settings-layout .zd-bore-native .zendian-bore-sp-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.zd-bore-native .zendian-bore-sp-header-actions button { gap: 4px; width: auto; }
+.zd-bore-native .zendian-bore-sp-header-actions svg { width: 14px; height: 14px; }
+@container bore-settings (min-width: 481px) {
+    .zd-settings-layout .zd-bore-native .zendian-bore-provider-model-picker-selected-alias-label { display: none; }
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-heading {
+    flex-direction: row;
+    justify-content: space-between;
+}
+
+/* Keep the name, compact menu and optional reset on one baseline. */
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item:has(button[aria-haspopup="menu"]),
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .zendian-bore-display-option:has(select) {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .setting-item-control:has(button[aria-haspopup="menu"]),
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .zendian-bore-display-option .setting-item-control:has(select) {
+    flex: 0 0 auto;
+    width: auto;
+    flex-wrap: nowrap;
+    max-width: 58cqi;
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native button.dropdown[aria-haspopup="menu"] {
+    width: auto;
+    padding-inline: 10px 28px;
+    min-height: 30px;
+    border: 1px solid var(--zd-st-rule);
+    border-radius: var(--zd-st-radius-sm);
+    color: var(--zd-st-ink);
+    background-color: var(--zd-st-bg);
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native button.dropdown:is(:hover, [aria-expanded=true]) {
+    background-color: var(--zd-st-wash);
+    border-color: var(--zd-st-jade);
+}
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native .zd-profile-list {
+    padding: 0 12px;
+}
+.zd-bore-native .zd-profile-list .zd-profile-provider:empty { display: none; }
+.zd-bore-native .zd-profile-list .zd-settings-card-body { padding-inline: 0; }
+.zd-bore-native .zd-profile-list .mod-quiet { max-width: 100%; white-space: normal; height: auto; }
+.zendian-settings-wrapper.zd-settings-layout .zd-bore-native button.dropdown[aria-haspopup="menu"] {
+    position: relative;
+    background-image: none;
+}
+.zd-bore-native button.dropdown[aria-haspopup="menu"]::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: 11px;
+    top: calc(50% - 4px);
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+    opacity: .7;
+}
+.zd-bore-native .zendian-bore-provider-model-picker-selected-heading { flex-wrap: wrap; }

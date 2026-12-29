@@ -6,9 +6,13 @@ export interface ConfirmActionOptions {
   confirmText?: string;
   cancelText?: string;
   warning?: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 class ConfirmActionModal extends Modal {
+  private readonly abort = () => this.close();
+  private timer?: number;
   private settled = false;
 
   constructor(
@@ -21,10 +25,13 @@ class ConfirmActionModal extends Modal {
   }
 
   onOpen(): void {
+    if (this.options.signal?.aborted) { this.close(); return; }
+    this.options.signal?.addEventListener("abort",this.abort,{once:true});
+    if (this.options.timeoutMs) this.timer = window.setTimeout(() => this.close(), this.options.timeoutMs);
     const { contentEl } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: this.options.title });
-    contentEl.createEl("p", { text: this.options.message });
+    contentEl.createEl("p", { cls: "zd-confirm-message", text: this.options.message });
 
     const actions = new Setting(contentEl);
     actions.settingEl.addClass("zendian-confirm-actions");
@@ -44,6 +51,8 @@ class ConfirmActionModal extends Modal {
   }
 
   onClose(): void {
+    this.options.signal?.removeEventListener("abort",this.abort);
+    window.clearTimeout(this.timer);
     if (!this.settled) {
       this.settled = true;
       this.resolve(false);

@@ -6301,7 +6301,7 @@
   .zc-root .zc-hero-heading-row .zc-hero-meta { flex: 1 1 100%; justify-content: flex-start; max-width: none; margin-left: 0; }
 }
 
-/* Match the smart homepage's card surfaces, heading icons and focus language. */
+/* Match smart homepage card surfaces, heading icons and focus language. */
 .zc-root .zc-dashboard-card,
 .zc-root .zc-dashboard-side .zc-section {
   background: var(--zd-ui-control, var(--background-primary));

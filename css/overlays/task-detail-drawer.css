@@ -675,3 +675,105 @@
   .zd-task-drawer .zd-task-drawer__body { padding: 14px 18px; gap: 12px; }
 }
 .zd-task-drawer .zd-task-drawer__hint:empty { display: none; }
+
+/* Task state glyphs use the same data-task rules as Markdown. */
+.zd-flow-states {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.zd-flow-links { display: flex; flex-wrap: wrap; gap: 5px; }
+.zd-task-drawer :is(.zd-flow-states,.zd-flow-links) button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  height: auto;
+  padding: 4px 3px;
+  font-size: 12px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-muted);
+  border-radius: 7px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+}
+.zd-task-drawer .zd-flow-states button[aria-pressed="true"],
+.zd-task-drawer :is(.zd-flow-states,.zd-flow-links) button:hover {
+  border-color: var(--text-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-primary));
+  color: var(--text-normal);
+}
+.zd-task-drawer select[aria-label="添加前置任务"] {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.zd-flow-meta {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zd-flow-stack { display: grid; min-width: 0; flex: 1; text-align: left; }
+input[type="checkbox"].zd-flow-icon {
+  pointer-events: none;
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.zd-focus-mark, .zd-task-list__check-wrap[data-marked] {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+}
+.zd-focus-mark input:not(.zd-flow-icon),
+.zd-task-list__check-wrap[data-marked] input.zd-task-list__checkbox {
+  position: absolute;
+  opacity: 0;
+}
+:is(.zd-focus-mark,.zd-task-list__check-wrap):focus-within { outline: 1px solid var(--text-accent); }
+.zd-proj-overview__rich-row button.zd-proj-overview__checkbox[data-marked] {
+  border: none;
+  background: transparent;
+}
+.zd-task-drawer .zd-task-drawer__subtask input[type="text"] {
+  width: 100%;
+  height: 27px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 2px 4px;
+}
+.zd-task-drawer .zd-task-drawer__subtask input[type="text"]:focus {
+  border-color: var(--text-accent);
+}
+.zd-flow-progress { width: 100%; height: 4px; accent-color: var(--interactive-accent); }
+
+@container (max-width: 455px) {
+  .zd-flow-states { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.zendian-shared-modal .zd-task-drawer {
+  max-height: 74vh;
+}
+.zendian-shared-modal .zd-task-drawer .zd-task-drawer__body {
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+.zendian-shared-modal .zd-task-drawer .zd-task-drawer__footer {
+  flex: none;
+  background: var(--zd-td-surface);
+}

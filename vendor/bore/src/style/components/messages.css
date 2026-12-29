@@ -1,0 +1,1078 @@
+/* Messages wrapper (for scroll-to-bottom button positioning) */
+.claudian-messages-wrapper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.claudian-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Focusable messages panel for vim-style navigation */
+.claudian-messages-focusable:focus {
+  outline: none;
+}
+
+/* Welcome message - claude.ai style */
+.claudian-welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 20px;
+  min-height: 200px;
+}
+
+.claudian-welcome-text {
+  font-family: var(--font-text);
+  font-size: calc(24 * var(--claudian-font-px));
+  font-weight: 300;
+  color: var(--zd-text-secondary, var(--text-muted));
+  letter-spacing: -0.01em;
+}
+
+.claudian-welcome-linked-content {
+  position: relative;
+  min-width: 0;
+  width: min(420px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.claudian-welcome-greeting {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: calc(14 * var(--claudian-font-px));
+  color: var(--text-muted);
+  line-height: var(--line-height-normal, 1.5);
+}
+
+.claudian-welcome-brand {
+  font-weight: 600;
+  color: var(--zd-text-primary, var(--text-normal));
+}
+
+.claudian-welcome-linked-content:empty {
+  display: none;
+}
+
+.claudian-linked-content-selector-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 4px;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: calc(12 * var(--claudian-font-px));
+  line-height: 1.4;
+}
+
+.claudian-linked-content-selector {
+  appearance: none;
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  overflow: hidden;
+  direction: ltr;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.claudian-linked-content-selector:hover,
+.claudian-linked-content-selector:focus-visible,
+.claudian-linked-content-selector:active {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+.claudian-linked-content-selector:focus-visible {
+  outline: none;
+}
+
+.claudian-linked-content-selector:disabled {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > button.claudian-linked-content-selector,
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > button.claudian-linked-content-selector:hover,
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > button.claudian-linked-content-selector:focus-visible,
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > button.claudian-linked-content-selector:active {
+  appearance: none;
+  min-width: 0;
+  width: auto;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.claudian-linked-content-selector-row.is-editing .claudian-linked-content-selector {
+  display: none;
+}
+
+.claudian-linked-content-selector-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-linked-content-selector-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-linked-content-selector-prefix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.claudian-linked-content-picker.claudian-composer-dropdown.is-visible {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline: 0;
+  bottom: auto;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  max-height: min(360px, 55vh);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: start;
+}
+
+.claudian-linked-content-picker-search {
+  min-width: 0;
+  width: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--interactive-accent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font: inherit;
+}
+
+.claudian-linked-content-picker-search:hover {
+  border: 0;
+  border-bottom: 1px solid var(--interactive-accent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.claudian-linked-content-picker-search:focus {
+  outline: none;
+  border: 0;
+  border-bottom: 1px solid var(--interactive-accent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > input[type='text'].claudian-linked-content-picker-search,
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > input[type='text'].claudian-linked-content-picker-search:hover,
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > input[type='text'].claudian-linked-content-picker-search:focus,
+.claudian-welcome-linked-content .claudian-linked-content-selector-row > input[type='text'].claudian-linked-content-picker-search:active {
+  appearance: none;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--interactive-accent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.claudian-linked-content-picker-search::placeholder {
+  color: var(--text-muted);
+}
+
+.claudian-linked-content-picker-search:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.claudian-linked-content-picker-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.claudian-linked-content-picker-option-path::before {
+  content: ' ';
+}
+
+.claudian-linked-content-picker button.claudian-linked-content-picker-option {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-family: inherit;
+  text-align: start;
+}
+
+.claudian-linked-content-picker button.claudian-linked-content-picker-option:focus-visible,
+.claudian-linked-content-picker button.claudian-linked-content-picker-option:active {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.claudian-linked-content-picker button.claudian-linked-content-picker-option:focus-visible {
+  outline: 1px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+
+.claudian-linked-content-picker button.claudian-linked-content-picker-option:hover,
+.claudian-linked-content-picker button.claudian-linked-content-picker-option.is-selected {
+  background: var(--background-modifier-hover);
+}
+
+.claudian-linked-content-picker button.claudian-linked-content-picker-option:disabled {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.claudian-linked-content-picker-empty {
+  color: var(--text-muted);
+  font-size: calc(11 * var(--claudian-font-px));
+  padding: 8px;
+  text-align: center;
+}
+
+.claudian-message {
+  overflow-wrap: break-word;
+}
+
+.claudian-message-user {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: flex-end;
+  max-width: 95%;
+}
+
+.claudian-message-user > .claudian-message-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  position: relative;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--text-accent) 8%, var(--background-secondary));
+  border-radius: 8px;
+  border-end-end-radius: 4px;
+}
+
+.claudian-message-user ol {
+  list-style-position: inside;
+}
+
+.claudian-message-user ol > li::marker {
+  color: inherit;
+}
+
+/* Text selection in user messages - visible highlight */
+.claudian-message-user ::selection {
+  background: rgb(255 255 255 / 35%);
+  color: inherit;
+}
+
+.claudian-message-assistant {
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 100%;
+  padding: 10px 14px;
+  text-align: start;
+}
+
+.claudian-message-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: calc(16 * var(--claudian-font-px));
+  font-family: var(--font-text);
+  line-height: var(--line-height-normal, 1.5);
+  overflow-x: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  unicode-bidi: plaintext; /* Proper BiDi text handling for mixed RTL/LTR */
+}
+
+.claudian-interrupted {
+  color: #d45d5d;
+}
+
+.claudian-interrupted-hint {
+  color: var(--text-muted);
+}
+
+.claudian-text-block {
+  position: relative;
+}
+
+/* The context qualifier outranks themes that style every `button:not(button.clickable-icon)` (#2306). */
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn {
+  appearance: none;
+  position: absolute;
+  bottom: 0;
+  inset-inline-end: 0;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  font: inherit;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.claudian-text-block:hover button.claudian-text-copy-btn {
+  opacity: 1;
+}
+
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn:hover,
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn:focus-visible,
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn:active {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn:disabled {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+:is(.claudian-text-block, .claudian-message-actions) button.claudian-text-copy-btn.copied {
+  color: var(--text-accent);
+  font-size: calc(11 * var(--claudian-font-px));
+  font-family: var(--font-monospace);
+}
+
+.claudian-message-content p {
+  margin: 0 0 8px;
+}
+
+.claudian-message-content p:last-child {
+  margin-bottom: 0;
+}
+
+.claudian-message-content ul,
+.claudian-message-content ol {
+  margin: 8px 0;
+  padding-inline-start: 20px;
+}
+
+/* Full-width tables */
+.claudian-message-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.claudian-message-content th,
+.claudian-message-content td {
+  border: 1px solid var(--background-modifier-border);
+  padding: 6px 10px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.claudian-message-content th {
+  background: var(--background-secondary);
+  font-weight: 600;
+}
+
+.claudian-message-content tr:hover {
+  background: var(--background-secondary-alt);
+}
+
+.claudian-messages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.claudian-messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.claudian-messages::-webkit-scrollbar-thumb {
+  background: var(--background-modifier-border);
+  border-radius: 3px;
+}
+
+.claudian-messages::-webkit-scrollbar-thumb:hover {
+  background: var(--background-modifier-border-hover);
+}
+
+.claudian-message-timestamp {
+  color: var(--text-faint);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.claudian-message-user .claudian-message-timestamp {
+  text-align: end;
+}
+
+.claudian-message-images .claudian-message-timestamp {
+  flex-basis: 100%;
+  text-align: end;
+}
+
+/* Completed turn history and message actions */
+.claudian-work,
+.claudian-task-notification {
+  margin-bottom: 10px;
+}
+
+button.claudian-work-header {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.claudian-work-header:hover,
+button.claudian-work-header:focus-visible,
+button.claudian-work-header:active {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+button.claudian-work-header:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+button.claudian-work-header:disabled {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.claudian-work-history {
+  margin-top: 8px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--background-modifier-border);
+}
+
+.claudian-work-history[hidden] {
+  display: none;
+}
+
+.claudian-work-history > .claudian-message {
+  padding: 0 0 8px;
+}
+
+.claudian-user-msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  /* Keep the row in the message's hover area without shifting the conversation. */
+  opacity: 0;
+  pointer-events: none;
+}
+
+.claudian-message-user > .claudian-user-msg-actions {
+  justify-content: flex-end;
+}
+
+/* Focus reveals the row only from its own buttons: collapsible headers elsewhere in
+   the turn keep DOM focus after a click and would otherwise pin the row open. */
+.claudian-message:hover > .claudian-message-actions,
+.claudian-message-images:hover > .claudian-message-actions,
+.claudian-message-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.claudian-branch-position {
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+  font-variant-numeric: tabular-nums;
+}
+
+.claudian-message-user.claudian-message-branched {
+  max-width: min(95%, calc(100% - 26px));
+}
+
+/* Keep the marker outside the bubble visible while long prompt content scrolls. */
+.claudian-message-branched > .claudian-message-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+
+.claudian-message-branched > .claudian-message-content > .claudian-text-block {
+  overflow-x: auto;
+}
+
+.claudian-branch-marker {
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  color: var(--text-faint);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.claudian-branch-marker svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-message-user:hover .claudian-branch-marker,
+.claudian-message-user:focus-within .claudian-branch-marker {
+  opacity: 0;
+}
+
+/* Toolbar text sits in the same 16px box as the action icons. */
+.claudian-message-actions .claudian-message-timestamp,
+.claudian-message-actions .claudian-response-throughput {
+  font-size: calc(13 * var(--claudian-font-px));
+  line-height: calc(16 * var(--claudian-font-px));
+}
+
+.claudian-message-assistant > .claudian-message-actions .claudian-message-timestamp {
+  margin-inline-start: auto;
+}
+
+.claudian-message-actions button.claudian-text-copy-btn {
+  position: static;
+  opacity: 1;
+}
+
+/* Both toolbar classes outrank themes that style every `button:not(button.clickable-icon)` (#2306). */
+.claudian-user-msg-actions.claudian-message-actions button {
+  appearance: none;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font: inherit;
+  transition: color 0.15s;
+}
+
+.claudian-user-msg-actions.claudian-message-actions button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.claudian-user-msg-actions.claudian-message-actions button:hover,
+.claudian-user-msg-actions.claudian-message-actions button:focus-visible,
+.claudian-user-msg-actions.claudian-message-actions button:active {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+.claudian-user-msg-actions.claudian-message-actions button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.claudian-user-msg-actions.claudian-message-actions button:disabled {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.claudian-user-msg-actions.claudian-message-actions button.copied {
+  color: var(--text-accent);
+  font-size: calc(11 * var(--claudian-font-px));
+  font-family: var(--font-monospace);
+}
+
+/* Compact boundary indicator */
+.claudian-compact-boundary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.claudian-compact-boundary::before,
+.claudian-compact-boundary::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--background-modifier-border);
+}
+
+.claudian-compact-boundary-label {
+  color: var(--text-muted);
+  font-size: calc(11 * var(--claudian-font-px));
+  white-space: nowrap;
+}
+
+/* A Stop hook's feedback sits between the reply it sent back and the work after it. */
+.claudian-stop-hook {
+  margin: 10px 0;
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-stop-hook-label {
+  font-weight: var(--font-semibold);
+}
+
+.claudian-stop-hook-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.claudian-earlier-messages {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 12px;
+}
+
+.claudian-earlier-messages > button.claudian-earlier-messages-btn,
+.claudian-earlier-messages > button.claudian-earlier-messages-btn:hover,
+.claudian-earlier-messages > button.claudian-earlier-messages-btn:focus-visible,
+.claudian-earlier-messages > button.claudian-earlier-messages-btn:active {
+  appearance: none;
+  width: auto;
+  height: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+  cursor: pointer;
+}
+
+.claudian-earlier-messages > button.claudian-earlier-messages-btn:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.claudian-earlier-messages > button.claudian-earlier-messages-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-tab-hydration {
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.claudian-tab-hydration-loading::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: 2px solid var(--background-modifier-border);
+  border-top-color: var(--interactive-accent);
+  border-radius: 50%;
+  animation: claudian-spin 0.8s linear infinite;
+  vertical-align: -2px;
+}
+
+.claudian-tab-hydration-error {
+  max-width: 420px;
+  color: var(--text-error, var(--claudian-error));
+}
+
+.claudian-message-actions:empty {
+  display: none;
+}
+
+.claudian-message-images > .claudian-message-actions {
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+
+.claudian-response-throughput {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Floating quote actions over text selected in a message */
+.claudian-message-quote-actions {
+  position: absolute;
+  top: var(--claudian-quote-actions-top, 0);
+  left: var(--claudian-quote-actions-left, 0);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  /* Its size must not depend on the previous position, which would shrink it near the right edge. */
+  width: max-content;
+  max-width: calc(100% - 16px);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+  box-shadow: var(--shadow-s);
+  overflow: hidden;
+}
+
+.claudian-message-quote-actions button.claudian-message-quote-btn,
+.claudian-message-quote-actions button.claudian-message-quote-btn:hover,
+.claudian-message-quote-actions button.claudian-message-quote-btn:focus-visible,
+.claudian-message-quote-actions button.claudian-message-quote-btn:active {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  /* The separator before the first button of each row falls outside the clipped surface. */
+  margin: 0;
+  margin-inline-start: -1px;
+  padding: 3px 8px;
+  border: 0;
+  border-inline-start: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  cursor: pointer;
+  font: inherit;
+  font-size: calc(13 * var(--claudian-font-px));
+  white-space: nowrap;
+}
+
+.claudian-message-quote-actions button.claudian-message-quote-btn:hover {
+  background: var(--background-modifier-hover);
+}
+
+.claudian-message-quote-actions button.claudian-message-quote-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-message-quote-actions[hidden],
+.claudian-message-quote-actions button.claudian-message-quote-btn[hidden] {
+  display: none;
+}
+
+.claudian-message-quote-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claudian-message-quote-btn-icon,
+.claudian-message-quote-btn-icon svg {
+  display: block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+/* Session links: text-styled native buttons that open another session from the transcript. */
+button.claudian-session-link,
+button.claudian-session-link:hover,
+button.claudian-session-link:focus-visible,
+button.claudian-session-link:active {
+  appearance: none;
+  display: inline;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--link-color);
+  cursor: pointer;
+}
+
+button.claudian-session-link:hover {
+  color: var(--link-color-hover);
+  text-decoration: underline;
+}
+
+button.claudian-session-link:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+/* Sender of a message delivered from another session, above the message body. */
+.claudian-session-message-sender {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.3em;
+  margin-bottom: 4px;
+  font-size: calc(12 * var(--claudian-font-px));
+  color: var(--text-muted);
+}
+
+/* Off-screen but rendered, so `innerText` can lay out copied math selections. */
+.claudian-math-copy-measure {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.claudian-math-copy-measure.is-selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* TeX is whitespace-sensitive: a `%` comment ends at its line break. */
+.claudian-math-copy-measure .math {
+  white-space: pre-wrap;
+}
+
+/* Bore owns the agenda and welcome content. The native chat owns the transcript and composer. */
+.claudian-chat-panel {
+  --bore-accent: color-mix(in srgb, var(--text-accent) 62%, var(--text-normal));
+  --bore-copy: color-mix(in srgb, var(--text-normal) 62%, var(--text-muted));
+  --bore-rule: var(--background-modifier-border);
+}
+.claudian-overview {
+  flex:none;
+  margin:0 6px;
+  padding:8px 0 9px;
+  border-bottom:1px solid var(--bore-rule);
+  color:var(--text-muted);
+  font-size:var(--font-ui-smaller);
+}
+.claudian-chat-panel :is(.claudian-overview,.claudian-local-tip,.bore-brief) button {
+  appearance:none;
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px;
+  height:auto;
+  min-width:0;
+  min-height:26px;
+  padding:4px 2px;
+  background:transparent;
+  border:0;
+  border-radius:var(--radius-s);
+  box-shadow:none;
+  color:inherit;
+  font:inherit;
+  text-align:start;
+  white-space:normal;
+  line-height:1.5;
+}
+.claudian-chat-panel :is(.claudian-overview,.claudian-local-tip,.bore-brief) button:hover {
+  background:var(--background-modifier-hover);
+  color:var(--text-normal);
+}
+.claudian-chat-panel .claudian-overview [hidden] { display:none; }
+.claudian-overview button:first-child,.claudian-agenda-detail button,.claudian-local-tip button { width:100%; }
+.claudian-overview .bore-total { margin-inline-start:auto;font-weight:600;color:var(--text-normal); }
+.claudian-agenda-line { margin-top:4px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap; }
+.claudian-chat-panel .claudian-agenda-line button,.claudian-sky { color:var(--bore-accent); }
+.bore-meter { margin:4px 2px;height:4px;border-radius:10px;overflow:hidden;background:var(--background-modifier-border-hover); }
+.bore-meter span { display:block;height:100%;width:var(--bore-percent);background:var(--bore-accent);border-radius:inherit; }
+.claudian-agenda-detail { max-height:26vh;overflow:auto;padding-top:6px; }
+.claudian-week-strip { display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:7px 0; }
+.claudian-week-strip div { display:grid;text-align:center;padding:5px 0;font-size:var(--font-ui-smaller);line-height:1.55; }
+.claudian-week-strip div:first-child { background:var(--background-modifier-hover);border-radius:var(--radius-s); }
+.claudian-week-strip .has-deadline::after { content:'';height:4px;width:4px;background:var(--bore-accent);border-radius:50%;margin:auto; }
+.claudian-welcome { min-height:min-content;padding:20px 6px;gap:10px; }
+.claudian-welcome .claudian-welcome-linked-content { display:none; }
+.claudian-welcome-brand { max-width:100%;overflow-wrap:anywhere;font-size:calc(22 * var(--claudian-font-px)); }
+.claudian-local-tip {
+  width:max-content;
+  max-width:100%;
+  margin:14px auto 0;
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:4px;
+  color:var(--bore-copy);
+  font-size:var(--font-ui-small);
+  text-align:start;
+}
+.claudian-local-tip small { color:var(--text-muted);font-size:var(--font-ui-smaller);margin:4px 0 0 25px; }
+.claudian-local-tip button span:last-child,.claudian-agenda-detail button span:last-child { min-width:0;overflow-wrap:anywhere; }
+.claudian-local-tip svg,.claudian-overview svg,.bore-brief svg { width:15px;height:15px;color:var(--text-muted); }
+.claudian-sky svg { width:24px;height:24px; }
+.claudian-chat-panel.bore-steward-active [aria-label="智能管家"] { background:var(--background-modifier-hover);color:var(--bore-accent); }
+.bore-steward-active .claudian-welcome:not(.claudian-hidden) { justify-content:flex-start;align-items:stretch;padding:2px 8px 16px;text-align:start; }
+.bore-steward-active .claudian-welcome :is(.claudian-sky,.claudian-welcome-text) { display:none; }
+.claudian-local-tip,.bore-brief,.claudian-overview { font-weight:var(--font-normal,400); }
+.bore-brief { color:var(--bore-copy);font-family:var(--font-text);font-size:var(--font-ui-small);line-height:1.65;overflow-wrap:anywhere; }
+.bore-caption { display:block;font-size:var(--font-ui-smaller);color:var(--text-muted);margin:3px 0 8px; }
+.bore-brief-title,.bore-block-label { color:var(--text-normal);font-weight:var(--font-semibold,600);margin-top:8px; }
+.bore-brief-title { font-size:var(--font-ui-large); }
+.claudian-chat-panel .bore-brief button.bore-evidence { display:grid;width:100%;grid-template-columns:20px minmax(0,1fr) 18px;align-items:baseline;border-bottom:1px solid var(--bore-rule);padding:8px 0; }
+.bore-task { color:var(--text-normal);font-weight:500; }
+.bore-number { color:var(--bore-accent);font-variant-numeric:tabular-nums; }
+.bore-brief details { margin:6px 0; }
+.bore-brief summary { cursor:pointer; }
+.bore-brief .claudian-local-tip { width:100%; margin:4px 0; }
+.bore-ledger:not(:empty) {
+  white-space:pre-line;
+  border-top:1px solid var(--bore-rule);
+  padding:8px 2px;
+  line-height:1.6;
+  max-height:26vh;
+  overflow:auto;
+}
+.claudian-chat-panel .bore-ledger button { display:inline-flex; margin:3px 9px 0 0; color:var(--bore-accent); }
+
+.bore-due { display:inline-block;max-width:100%;overflow-wrap:anywhere; }
+
+.claudian-overview { max-height:38%;overflow:auto;font-variant-numeric:tabular-nums; }
+.claudian-agenda-line > span { display:flex;flex-wrap:wrap;gap:0 12px; }
+.claudian-agenda-line .bore-late,.bore-brief summary { color:color-mix(in srgb,var(--text-error) 55%,var(--text-muted)); }
+.claudian-overview button[aria-expanded=true] span:last-child svg { transform:rotate(180deg); }
+.claudian-week-strip div { align-content:start; color:var(--text-muted); }
+.claudian-week-strip div span:last-child { color:var(--text-normal);font-weight:500; }
+.claudian-week-strip .has-deadline::after { margin:3px auto 0; }
+.bore-steward-heading { display:flex;align-items:center;gap:10px;border-top:1px solid var(--bore-rule);padding-top:6px;margin-top:4px; }
+.bore-steward-heading span:first-child { color:var(--bore-accent);background:var(--background-modifier-hover);padding:3px 6px;border-radius:var(--radius-s); }
+.bore-steward-heading button { margin-inline-start:auto; }
+.claudian-chat-panel .claudian-local-tip button span:last-child { overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.claudian-chat-panel .claudian-local-tip button { min-height:32px; }
+.claudian-local-tip button span:first-child { display:flex;flex:none; }
+.claudian-local-tip small { margin-inline-start:25px; }
+.bore-brief .bore-caption:first-child { text-align:center; }
+.bore-brief .bore-brief-title { margin-top:6px; }
+.bore-brief .bore-evidence .bore-caption { margin-bottom:0; }
+.bore-brief details { padding-block:8px;border-block:1px solid var(--bore-rule); }
+.bore-brief details[open] summary { margin-bottom:6px; }
+.claudian-chat-panel :is(.claudian-overview,.claudian-local-tip,.bore-brief,.bore-patrol-event) :is(button,summary):focus-visible {
+  outline:2px solid var(--interactive-accent);outline-offset:-2px;
+}
+.claudian-message-content { min-width:0;overflow-wrap:anywhere; }
+.bore-patrol-event { padding:8px 4px;border-block-end:1px solid var(--bore-rule);line-height:1.6; }
+.bore-patrol-event summary { color:var(--text-muted); }
+.bore-patrol-event button { max-width:100%;white-space:normal;height:auto;padding-block:4px; }
+.claudian-chat-panel .bore-schedule span {
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+.bore-schedule span:first-child { color:var(--bore-copy); }
+.bore-schedule span:last-child { margin-inline-start:auto;max-width:44%;flex-shrink:0; }
+.bore-patrol-event.bore-unread summary { color:var(--bore-accent);font-weight:500; }
+.bore-patrol-event p { margin:6px 0; }
+.bore-patrol-event p:nth-child(-n+2) { font-size:var(--font-ui-smaller);color:var(--text-muted); }
+.bore-brief .bore-block-label { margin-top:10px; }
+.bore-brief .claudian-week-strip { margin-block:4px; }
+.claudian-chat-panel .claudian-message-content table { display:block;overflow-x:auto;max-width:100%; }

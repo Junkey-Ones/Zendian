@@ -1,0 +1,284 @@
+/* ── Lists of skills and commands ── */
+
+.claudian-skills-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.claudian-agent-skills-header {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.claudian-agent-skills-help {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Scoped to beat Obsidian's settings heading spacing. */
+.claudian-settings .claudian-agent-skills-help .claudian-agent-skills-title {
+  margin: 0;
+  padding: 0;
+  line-height: var(--line-height-tight);
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-agent-skills-help p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.claudian-sp-header-actions,
+.claudian-sp-item-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Icons end at the card's inner edge; their hover area reaches past it. */
+.claudian-sp-header-actions > .claudian-settings-action-btn:last-child,
+.claudian-sp-item-actions > :last-child {
+  margin-inline-end: -7px;
+}
+
+.claudian-sp-list,
+.claudian-sp-empty-state {
+  margin-top: 8px;
+  overflow: clip;
+  border-radius: 10px;
+  background: var(--claudian-settings-card);
+}
+
+.claudian-sp-empty-state {
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-sp-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.claudian-sp-item + .claudian-sp-item {
+  border-top: 1px solid var(--claudian-ink-line);
+}
+
+.claudian-sp-info {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Reads as plain text; the padding only gives the focus ring room. */
+.setting-item.claudian-settings button.claudian-sp-item-name:is(*, :active) {
+  justify-content: flex-start;
+  max-width: 100%;
+  height: auto;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: inherit;
+  color: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-sp-item-desc {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+/* Transparent rather than hidden, so the actions stay in the tab order and show when focused. */
+@media (hover: hover) {
+  .claudian-sp-item:hover {
+    background: var(--claudian-ink-wash);
+  }
+
+  .claudian-sp-item:not(:hover) > .claudian-sp-item-actions:not(:focus-within) {
+    opacity: 0;
+  }
+}
+
+.claudian-agent-skill-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.claudian-agent-skills-diagnostics {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--text-error);
+  border-radius: 6px;
+}
+
+.claudian-agent-skills-diagnostics-title {
+  margin-bottom: 8px;
+  color: var(--text-error);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-agent-skills-diagnostic {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-agent-skills-diagnostic + .claudian-agent-skills-diagnostic {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.claudian-agent-skills-diagnostic-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.claudian-agent-skills-error {
+  padding: 12px;
+  color: var(--text-error);
+}
+
+.claudian-agent-skill-delete-description {
+  color: var(--claudian-warning-text, var(--text-warning));
+}
+
+.claudian-skills-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: var(--size-4-4);
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.claudian-agent-skills-commands {
+  margin-top: 28px;
+}
+
+.claudian-agent-skill-warning {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--background-modifier-hover);
+  color: var(--claudian-warning-text, var(--text-warning));
+  font-size: var(--font-ui-small);
+}
+
+.claudian-skill-sync-modal h3 {
+  margin: 16px 0 8px;
+  font-size: var(--font-ui-medium);
+}
+
+.claudian-skill-sync-points {
+  margin: 0;
+  padding-left: 20px;
+  font-size: var(--font-ui-small);
+}
+
+.claudian-skill-sync-pro {
+  color: var(--text-muted);
+}
+
+.claudian-skill-sync-con {
+  color: var(--claudian-warning-text, var(--text-warning));
+}
+
+.claudian-skill-sync-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.claudian-skill-sync-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.claudian-skill-sync-card legend {
+  padding: 0 4px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-skill-sync-status {
+  margin: 0;
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-skill-sync-status.claudian-skill-sync-status--ready {
+  color: var(--claudian-success, var(--text-success));
+}
+
+.claudian-skill-sync-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-ui-small);
+}
+
+.claudian-skill-sync-field span {
+  flex: 0 0 80px;
+  color: var(--text-muted);
+}
+
+.claudian-skill-sync-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.claudian-skill-sync-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: var(--font-ui-small);
+}
+
+.claudian-skill-sync-failures {
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-skills-tab {
+  margin-bottom: 28px;
+}
+
+.claudian-skills-synced-dot {
+  width: 8px;
+  height: 8px;
+  margin: 0 6px;
+  border-radius: 50%;
+  background: var(--claudian-success, var(--color-green));
+}

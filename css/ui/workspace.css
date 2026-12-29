@@ -1484,3 +1484,26 @@
 @container zd-pane (max-width: 700px) {
   .zc-root.zd-console-root .zd-console-hero[data-kind]::before { bottom: -8px; opacity: .42; }
 }
+
+.zd-workspace button.zd-home-hint {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+  align-items: center;
+  padding: 0;
+  height: 28px;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  color: var(--text-normal);
+  font-size: 12px;
+}
+.zd-home-hint strong, .zd-home-hint span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zd-home-hint strong { color: var(--jade); max-width: 48%; }
+.zd-home-hint:hover strong { text-decoration: underline; }
+.zd-home-hint small { flex: none; margin-inline-start: auto; color: var(--text-muted); }

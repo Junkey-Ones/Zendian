@@ -1,3 +1,4 @@
+import {messagesSettings} from "./MessagesSettings";
 /**
  * AiBridgePanel — Claudian 适配与受控操作预览双栏组件（对照稿 21）
  *
@@ -12,6 +13,7 @@ import {
   type ProjectTagPlan,
 } from "../services/project-tag-service";
 import {
+  analysisModels,
   buildProjectContextPrompt,
   executeAiCommandPlan,
   openClaudianDraft,
@@ -154,12 +156,12 @@ export function renderAiBridgePanel(container: HTMLElement, options: AiBridgePan
       if (sc.value === settings.scope) opt.selected = true;
     }
     scopeSelect.addEventListener("change", () => {
-      settings = { ...settings, scope: scopeSelect.value as AiBridgeScope };
+      settings = { ...settings, scope: scopeSelect.value as AiBridgeScope, allowReadNotes: false, allowEditNotes: false };
       void options.onUpdateSettings(settings);
       render();
     });
 
-    // 4 行权限控制
+    // 读取正文与写入分别授权，默认关闭。
     const permList = leftCard.createDiv({ cls: "zd-ai-perms" });
     const toggleRows: Array<{
       label: string;
@@ -170,21 +172,71 @@ export function renderAiBridgePanel(container: HTMLElement, options: AiBridgePan
     }> = [
       {
         label: "读取项目资料",
-        hint: "允许汇总项目状态与文件清单",
+        hint: "读取项目摘要、任务、交付与统计报告",
         checked: settings.allowReadProject,
         onToggle: (v) => {
-          settings = { ...settings, allowReadProject: v };
+          settings = { ...settings, allowReadProject: v, allowManageProject:false, allowReadNotes: false, allowEditNotes: false };
           void options.onUpdateSettings(settings);
           render();
         },
       },
       {
-        label: "创建任务",
-        hint: "目前支持新建项目任务，写入前预览确认",
+        label: "旧版独立简报（回退）",
+        hint: "仅在需要恢复旧项目简报与周计划时开启。配置和历史保留，不自动发送材料。",
+        checked: settings.legacyBriefEnabled === true,
+        onToggle: value => {
+          settings={...settings,legacyBriefEnabled:value};
+          void options.onUpdateSettings(settings);
+          render();
+        },
+      },
+      {
+        label: "每日复盘提醒",
+        disabled: !settings.legacyBriefEnabled,
+        hint: "打开项目时提醒核对过期简报，每个项目每天一次，不会自动发送材料",
+        checked: !!settings.reviewReminder,
+        onToggle: v=>{ settings={...settings,reviewReminder:v};void options.onUpdateSettings(settings);render(); },
+      },
+      {
+        label: "管理项目记录",
+        hint: "阶段、里程碑、研究问题及工作记忆，每次修改都需预览并确认",
+        checked: !!settings.allowManageProject && settings.scope !== "readonly" && settings.allowReadProject,
+        disabled: settings.scope === "readonly" || !settings.allowReadProject,
+        onToggle: v => {
+          settings = { ...settings, allowManageProject: v };
+          void options.onUpdateSettings(settings);
+          render();
+        },
+      },
+      {
+        label: "管理任务",
+        hint: "创建、修改、完成或重新打开任务，外部写入逐次确认",
         checked: settings.allowManageTasks && settings.scope !== "readonly",
         disabled: settings.scope === "readonly",
         onToggle: (v) => {
           settings = { ...settings, allowManageTasks: v };
+          void options.onUpdateSettings(settings);
+          render();
+        },
+      },
+      {
+        label: "读取笔记与文件目录",
+        hint: settings.scope === "current-project" ? "仅当前项目的文件和正文" : "包含项目外的全库可见文件名、笔记正文与双链",
+        checked: !!settings.allowReadNotes && settings.allowReadProject,
+        disabled: !settings.allowReadProject,
+        onToggle: (v) => {
+          settings = { ...settings, allowReadNotes: v, allowEditNotes: false };
+          void options.onUpdateSettings(settings);
+          render();
+        },
+      },
+      {
+        label: "编辑 Markdown 笔记",
+        hint: "允许新建、追加和精确替换，逐次确认，禁止删除文件",
+        checked: !!settings.allowEditNotes && !!settings.allowReadNotes && settings.allowReadProject && settings.scope !== "readonly",
+        disabled: !settings.allowReadNotes || !settings.allowReadProject || settings.scope === "readonly",
+        onToggle: (v) => {
+          settings = { ...settings, allowEditNotes: v };
           void options.onUpdateSettings(settings);
           render();
         },
@@ -205,6 +257,27 @@ export function renderAiBridgePanel(container: HTMLElement, options: AiBridgePan
       toggle.addEventListener("change", () => item.onToggle(toggle.checked));
     }
 
+    if (settings.legacyBriefEnabled) {
+      messagesSettings(options.app,permList,render);
+      const modelRow=permList.createDiv("zd-ai-perm-row");
+      const modelCopy=modelRow.createDiv("zd-ai-perm-copy");
+      modelCopy.createSpan({cls:"zd-ai-perm-label",text:"项目简报模型"});
+      const picker=modelCopy.createEl("select",{cls:"zd-ai-select",attr:{"aria-label":"项目简报模型"}});
+      picker.createEl("option",{text:"Claudian 默认模型",value:""});
+      if(settings.briefModel) picker.createEl("option",{text:settings.briefModel,value:settings.briefModel}).selected=true;
+      picker.onchange=()=>{settings={...settings,briefModel:picker.value};void options.onUpdateSettings(settings);};
+      const discover=modelRow.createEl("button",{text:"读取可用模型",attr:{type:"button"}});
+      discover.onclick=async()=>{
+        try {
+          const models=await analysisModels(options.app);
+          if(!models.length) return void new Notice("未读取到 Claudian 可用模型");
+          for(const m of models){
+            const value=JSON.stringify(m);
+            if(!Array.from(picker.options).some(x=>x.value===value)) picker.createEl("option",{text:m.provider+" · "+m.model,value});
+          }
+        }catch{new Notice("请检查 Claudian API 授权");}
+      };
+    }
     // 永久禁止行：删除文件
     const dangerRow = permList.createDiv({ cls: "zd-ai-perm-row is-locked" });
     const dangerCopy = dangerRow.createDiv({ cls: "zd-ai-perm-copy" });

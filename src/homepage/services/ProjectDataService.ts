@@ -1,3 +1,4 @@
+import { flowError } from "../../services/task-flow";
 /**
  * ProjectDataService — 项目数据统一管理服务
  *
@@ -73,11 +74,11 @@ export class ProjectDataService {
   /**
    * 读取项目控制台数据
    */
-  async getProjectConsoleData(projectPath: string): Promise<ProjectConsoleData | null> {
+  async getProjectConsoleData(projectPath: string, fresh = false): Promise<ProjectConsoleData | null> {
     const cacheKey = `console:${projectPath}`;
 
-    // 尝试从缓存获取
-    if (this.config.enableCache) {
+    // 控制台与任务并行刷新时，避免旧记录配上新任务。
+    if (!fresh && this.config.enableCache) {
       const cached = this.cache.get<ProjectConsoleData>(cacheKey);
       if (cached) return cached;
     }
@@ -298,6 +299,7 @@ export class ProjectDataService {
       if ("startDate" in updates) task.startDate = updates.startDate || undefined;
       if (updates.text !== undefined) task.text = updates.text;
       if (updates.completed !== undefined) {
+        if (flowError(data.tasks, { ...task, completed: updates.completed })) return false;
         task.completed = updates.completed;
         task.completedAt = updates.completed ? new Date().toISOString() : undefined;
       }
@@ -315,7 +317,7 @@ export class ProjectDataService {
    */
   async deleteTask(projectPath: string, taskIndex: number): Promise<boolean> {
     return this.mutateProjectConsoleData(projectPath, (data) => {
-      if (!data.tasks[taskIndex]) return false;
+      if (!data.tasks[taskIndex] || data.tasks.some(t => t.requires?.includes(data.tasks[taskIndex].id!))) return false;
       data.tasks.splice(taskIndex, 1);
     });
   }

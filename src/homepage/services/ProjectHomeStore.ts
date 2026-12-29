@@ -279,6 +279,7 @@ export async function mutateProjectHome(
   app: App,
   projectPath: string,
   mutator: (data: ProjectConsoleData) => boolean | void | Promise<boolean | void>,
+  beforeCommit?: () => boolean,
 ): Promise<boolean> {
   return enqueueProjectWrite(app, projectPath, async () => {
     const file = findProjectHomeFile(app, projectPath);
@@ -301,7 +302,7 @@ export async function mutateProjectHome(
       if (!isProjectData(normalized)) throw new Error("修改后的项目数据格式无效，原主页未覆盖");
       if (file.path !== filePath || findProjectHomeFile(app, projectPath) !== file) return false;
       await app.vault.process(file, content => {
-        if (file.path !== filePath || content !== before) throw new Error("项目已被外部修改，请刷新后重试；原文件未覆盖");
+        if ((beforeCommit && !beforeCommit()) || file.path !== filePath || content !== before) throw new Error("项目已被外部修改，请刷新后重试；原文件未覆盖");
         return JSON.stringify(normalized, null, 2);
       });
       try {

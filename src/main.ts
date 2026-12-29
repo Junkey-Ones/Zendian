@@ -1,3 +1,6 @@
+import {findProjectHomeFile,isDirectVaultFile} from "./homepage/services/ProjectHomeFileResolver";
+import {clearAnalysis} from "./services/analysis-budget";
+import { watchBriefs, planningContext } from "./services/assistant-brief";
 import { ReadingPositionService } from "./services/ReadingPositionService";
 /**
  * ZENdian Plugin — 极简入口
@@ -19,6 +22,8 @@ import { ModuleManager } from "./core/module-manager";
 import { ActivityLogService } from "./services/ActivityLogService";
 import { ProjectMetadataService } from "./services/ProjectMetadataService";
 import { parseGitIgnoreList } from "./homepage/services/project-git-service";
+import { confirmAction } from "./ui/confirm-modal";
+import { boreProjectGateway } from "./services/bore-project-gateway";
 import { createZENdianAPI, type ZENdianAPIV1 } from "./services/zendian-api";
 import { TaskSyncService } from "./services/TaskSyncService";
 import { FocusClockController } from "./focus-clock/FocusClockController";
@@ -75,7 +80,20 @@ import { TaskFileLinkService } from "./homepage/services/TaskFileLinkService";
 import { ZENdianSettingTab } from "./ui/settings-tab";
 import { PopoutFormView, VIEW_TYPE_ZENDIAN_FORM_POPOUT } from "./ui/popout-form";
 
+interface BoreRuntime extends Plugin {
+  ready:Promise<void>;
+  openProjectQuestion(id:string,version:number,valid:()=>boolean):Promise<void>;
+  refreshProjects():Promise<void>;
+  homeOrder(items:Awaited<ReturnType<BoreRuntime["projectGateway"]["overview"]>>["actions"]):number|undefined;
+  invalidatePatrol(revoke?:boolean):void;
+  projectGateway: ReturnType<typeof boreProjectGateway>;
+  renderBoreSettings(el: HTMLElement): () => void;
+}
+declare function loadBoreDesktop(): {Runtime:new(app:Plugin["app"],manifest:Plugin["manifest"])=>BoreRuntime; css:string};
+
 export default class ZENdianPlugin extends Plugin {
+  bore?: BoreRuntime;
+  boreStyles?:string;
   private events!: EventBus;
   private settingsManager!: SettingsManager;
   private moduleManager!: ModuleManager;
@@ -88,6 +106,15 @@ export default class ZENdianPlugin extends Plugin {
   private focusClock?: FocusClockController;
   private unloading = false;
   private lastProjectReconcileNoticeAt = 0;
+
+  private refreshBriefViews(path: string): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_PROJECT_CONSOLE)) {
+      if (leaf.view instanceof ProjectConsoleView) leaf.view.refreshBrief(path);
+    }
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HOMEPAGE)) {
+      if (leaf.view instanceof HomepageView) leaf.view.refreshBrief();
+    }
+  }
 
   async onload() {
     this.register(installPanelPlacementTracking(this.app));
@@ -109,15 +136,37 @@ export default class ZENdianPlugin extends Plugin {
     this.activityLogService = new ActivityLogService(this.app, this.events);
     this.projectMetadataService = new ProjectMetadataService(this.app);
     this.taskSyncService = new TaskSyncService(this.app, this.activityLogService);
-    this.api = createZENdianAPI({
+    const session: ZENdianAPIV1 = createZENdianAPI({
+      report: async (path, report) => {
+        const { statistics, projectData, snapshots } = getServiceManager(this.app, this.taskSyncService);
+        switch (report) {
+          case "planning": {
+            const data = await projectData.getProjectConsoleData(path);
+            if (!data) throw Error("项目数据不可用");
+            return planningContext(data);
+          }
+          case "overview": return statistics.getProjectOverviewStatistics(path);
+          case "health": return projectData.getProjectHealth(path);
+          case "week": return statistics.getWeeklyReport(path);
+          case "month": return statistics.getMonthlyReport(path);
+          case "deliverables": return projectData.getDeliverables(path);
+          case "checkpoints": return (await snapshots.getCheckpoints(path)).map(({ id, name, createdAt, versions }) =>
+            ({ id, name, createdAt, fileCount: Object.keys(versions).length }));
+          default: throw Error("未知项目报告");
+        }
+      },
+      isActive: () => this.api === session && !this.unloading,
+      onBrief: path => this.refreshBriefViews(path),
+      confirmTaskWrite: (title, message, signal) => confirmAction(this.app, { signal, title: "外部请求 · " + title, message, timeoutMs: 60000, confirmText: title }),
       app: this.app,
       getAiSettings: () => this.settingsManager.getSettings().aiBridge,
       getCurrentProjectPath: () => {
         const active = this.app.workspace.getActiveViewOfType(ProjectConsoleView);
-        return active?.file?.parent?.path ?? null;
+        return active?.activeProjectPath ?? null;
       },
       taskSyncService: this.taskSyncService,
     });
+    if (!Platform.isMobile) this.api = session;
     await this.activityLogService.load();
     // Start the shared project services during plugin startup, not only when
     // a project console happens to be opened.  Offline edits made while
@@ -172,6 +221,19 @@ export default class ZENdianPlugin extends Plugin {
       reconcile();
       this.registerInterval(window.setInterval(() => reconcile(), 30000));
       this.registerEvent(this.app.vault.on("rename", () => reconcile()));
+      if (!Platform.isMobile) {
+        const index=watchBriefs(this.app,path=>this.refreshBriefViews(path));
+        this.register(index.dispose);
+        this.register(()=>clearAnalysis(this.app));
+        const track=index.change;
+        this.registerEvent(this.app.metadataCache.on("changed",file=>track(file.path,file.path)));
+        this.registerEvent(this.app.vault.on("create",file=>track(file.path,file.path)));
+        this.registerEvent(this.app.vault.on("rename", (file,oldPath) => track(oldPath,file.path)));
+        this.registerEvent(this.app.vault.on("delete", file => track(file.path)));
+        this.registerEvent(this.app.vault.on("modify", file => {
+          if (/\.(md|home)$/.test(file.path)) track(file.path,file.path);
+        }));
+      }
       const taskLinks = new TaskFileLinkService(this.app, () => !this.unloading);
       this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
         if (!this.unloading) void taskLinks.rename(oldPath, file.path).catch(error => console.error("[ZENdian] 任务文件关联更新失败", error));
@@ -230,10 +292,16 @@ export default class ZENdianPlugin extends Plugin {
 
     const reading = new ReadingPositionService(this.app);
     reading.attach(this);
+    let homeRevision = 0;
     // 4. 注册主页 View
     this.registerView(
       VIEW_TYPE_HOMEPAGE,
       (leaf) => new HomepageView(leaf, {
+        homeSource: () => {
+          const child = this.bore;
+          if (!child || this.unloading) return;
+          return {gateway: child.projectGateway, revision: homeRevision, order: items => child.homeOrder(items)};
+        },
         reading,
         settingsManager: this.settingsManager,
         events: this.events,
@@ -247,7 +315,14 @@ export default class ZENdianPlugin extends Plugin {
     // 注册项目控制台 View（.home 文件）
     this.registerView(
       VIEW_TYPE_PROJECT_CONSOLE,
-      (leaf) => new ProjectConsoleView(leaf, this.taskSyncService, this.settingsManager, this.events, this.activityLogService, reading)
+      (leaf) => new ProjectConsoleView(leaf, this.taskSyncService, this.settingsManager, this.events, this.activityLogService, reading,
+        async (id,path,version,current)=>{
+          const child=this.bore;
+          if(!child) throw Error("般若未加载");
+          const valid=await child.projectGateway.prepareProjectDraft(id,path,version,
+            ()=>!this.unloading && this.bore===child && current());
+          await child.openProjectQuestion(id,version,valid);
+        })
     );
     this.registerExtensions(["home"], VIEW_TYPE_PROJECT_CONSOLE);
 
@@ -377,6 +452,53 @@ export default class ZENdianPlugin extends Plugin {
       );
     });
 
+    if (Platform.isDesktopApp && !Platform.isMobile && typeof loadBoreDesktop === "function") {
+      try {
+        const {Runtime,css}=loadBoreDesktop();
+        const style=document.head.createEl("style",{text:css});
+        this.register(()=>style.remove());
+        const child=new Runtime(this.app,{...this.manifest,id:"zendian-bore",name:"般若 Bore"});
+        child.projectGateway=boreProjectGateway(session,async (id,taskId,authorized,current,milestone)=>{
+          const {ProjectRegistry}=await import("./homepage/services/ProjectRegistry");
+          await new ProjectRegistry(this.app).openRecommendation(id,taskId,authorized,current,milestone);
+        },path=>findProjectHomeFile(this.app,path)?.stat.mtime,
+          (message,signal)=>confirmAction(this.app,{title:"向当前模型提供以下内容",message,signal,timeoutMs:60000,confirmText:"仅本次提供"}));
+        Object.assign(child.projectGateway.patrol,{direct:(path:string)=>isDirectVaultFile(this.app,path)});
+        this.addChild(child);
+        try {
+          await child.ready;
+        } catch(error) {
+          this.removeChild(child);
+          style.remove();
+          throw error;
+        }
+        if (this.unloading) return;
+        this.bore=child;
+        this.boreStyles=css;
+        let refresh:number|undefined;
+        const schedule=()=>{
+          window.clearTimeout(refresh);
+          refresh=window.setTimeout(()=>{ if(!this.unloading) void child.refreshProjects(); },150);
+        };
+        this.register(()=>window.clearTimeout(refresh));
+        this.register(this.events.on(Events.SETTINGS_CHANGED,(keys:string[])=>{
+          if(keys.includes("aiBridge")){ child.projectGateway.invalidateAccess(); child.invalidatePatrol(true); schedule(); }
+        }));
+        this.registerEvent(this.app.workspace.on("active-leaf-change",()=>{
+          if(this.settingsManager.getSettings().aiBridge.scope==="current-project") schedule();
+        }));
+        const onChange=(file:{path:string},old?:string)=>{
+          if(file.path.endsWith(".home")||old?.endsWith(".home")) { homeRevision++; child.invalidatePatrol(); schedule(); }
+        };
+        this.registerEvent(this.app.vault.on("create",onChange));
+        this.registerEvent(this.app.vault.on("modify",onChange));
+        this.registerEvent(this.app.vault.on("delete",onChange));
+        this.registerEvent(this.app.vault.on("rename",onChange));
+      } catch(error) {
+        console.error("[ZENdian] Bore 初始化失败",error);
+        new Notice("般若初始化失败，项目管理仍可使用");
+      }
+    }
     // 7. 注册设置面板
     this.addSettingTab(
       new ZENdianSettingTab(this.app, this, this.settingsManager, this.moduleManager)
@@ -385,6 +507,7 @@ export default class ZENdianPlugin extends Plugin {
 
   onunload() {
     this.unloading = true;
+    this.bore=undefined;
     this.api = undefined;
     this.focusClock?.unload();
     for (const type of [VIEW_TYPE_PROJECT_CREATE, VIEW_TYPE_HOMEPAGE_TASK_CREATE, VIEW_TYPE_PROJECT_TASK_CREATE, VIEW_TYPE_ZENDIAN_FORM_POPOUT]) {

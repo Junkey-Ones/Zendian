@@ -1,0 +1,242 @@
+import { assertLinkedContentPath } from '@/core/path/LinkedContentPath';
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
+import {
+  findProviderModelOption,
+  resolveConversationModel,
+  resolveNewConversationModel,
+} from '@/core/providers/conversationModel';
+import { resolveProfile } from '@/core/providers/ProfileResolution';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import type { ProviderId } from '@/core/providers/types';
+import {
+  sessionChoiceError,
+  type SessionToolProfile,
+  type SessionToolProjectDestination,
+  type SessionToolProviderDestination,
+  type SessionToolReasoningDestination,
+} from '@/core/session-tools/sessionToolSpecs';
+import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
+import type { Profile, ProfileSelection } from '@/core/types/Profile';
+import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+
+export interface SessionChoice {
+  readonly providerId: ProviderId;
+  readonly model: string;
+  /** Omission keeps the destination's own reasoning selection. */
+  readonly reasoning?: string;
+}
+
+export interface SessionOptions {
+  readonly profile?: string;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: string;
+  readonly projectId?: string;
+  readonly linkedContentPath?: string;
+}
+
+export interface NewSessionOptions extends SessionOptions {
+  /** A profile saved earlier by id, which survives a rename; used instead of `profile`. */
+  readonly profileId?: string;
+}
+
+export interface OpenDraftOptions extends SessionOptions {
+  readonly text?: string;
+}
+
+export interface ResolvedDraftOptions extends Pick<OpenDraftOptions, 'text' | 'projectId' | 'linkedContentPath'> {
+  readonly choice?: SessionChoice | ProfileSelection;
+}
+
+function resolveSessionProfile(host: ChatFeatureHost, name: string) {
+  const match = host.profiles.lookupByName(name);
+  if (match.status === 'missing') return { unavailable: `Unknown profile "${name}".` };
+  if (match.status === 'ambiguous') {
+    return { unavailable: `Several profiles share the name "${name}". Ask the user to rename one.` };
+  }
+  return resolveProfileSetup(host, match.profile);
+}
+
+function resolveProfileSetup(host: ChatFeatureHost, profile: Profile) {
+  const result = resolveProfile(host.settings, profile);
+  if (result.status === 'unavailable') {
+    return { unavailable: result.reason === 'provider-disabled'
+      ? `Provider "${profile.providerId}" is disabled.`
+      : `Model "${profile.model}" is unavailable.` };
+  }
+  return { profile, setup: result.setup };
+}
+
+export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[] {
+  return host.profiles.list().map(profile => {
+    const { setup, unavailable } = resolveSessionProfile(host, profile.name);
+    const { providerId, model, reasoning, permissionMode } = setup ?? profile;
+    return {
+      name: profile.name, description: profile.description, provider: providerId, model, reasoning, permissionMode,
+      ...(unavailable ? { unavailable } : {}),
+    };
+  });
+}
+
+function requireSessionProfile(host: ChatFeatureHost, name: string): ProfileSelection {
+  const match = resolveSessionProfile(host, name);
+  if (!match.setup) {
+    const usable = listSessionProfiles(host).filter(item => !item.unavailable).map(item => item.name);
+    throw new Error(`${match.unavailable} Available: ${formatOptions(usable)}`);
+  }
+  return { ...match.setup, id: match.profile.id };
+}
+
+function requireSavedProfile(host: ChatFeatureHost, id: string): ProfileSelection {
+  const profile = host.profiles.get(id);
+  const { setup, unavailable } = profile ? resolveProfileSetup(host, profile) : { unavailable: 'The profile no longer exists.' };
+  if (!setup) throw new Error(unavailable);
+  return { ...setup, id };
+}
+
+export function resolveNewSessionOptions(host: ChatFeatureHost, args: NewSessionOptions) {
+  validateSessionOptions(args);
+  const profile = args.profileId !== undefined ? requireSavedProfile(host, args.profileId)
+    : args.profile !== undefined ? requireSessionProfile(host, args.profile) : undefined;
+  if (profile) {
+    const { providerId, model, reasoning, permissionMode, id } = profile;
+    return {
+      providerId, selectedModel: model, selectedReasoning: reasoning ?? undefined, profileId: id,
+      selectedPermissionMode: permissionMode ?? undefined, ...resolveContext(host, args),
+    };
+  }
+  const { providerId, model, reasoning } = resolveSessionChoice(args, host.settings);
+  return { providerId, selectedModel: model, selectedReasoning: reasoning, ...resolveContext(host, args) };
+}
+
+/** Without an explicit selection, use the same defaults as a new blank tab, even with an empty catalog. */
+export function resolveDraftOptions(host: ChatFeatureHost, args: OpenDraftOptions): ResolvedDraftOptions {
+  if (args.text !== undefined && typeof args.text !== 'string') throw new Error('"text" must be a string.');
+  validateSessionOptions(args);
+  const choice = args.profile !== undefined ? requireSessionProfile(host, args.profile)
+    : args.model !== undefined || args.reasoning !== undefined ? resolveSessionChoice(args, host.settings) : undefined;
+  return { choice, projectId: args.projectId, ...resolveContext(host, args), text: args.text };
+}
+
+function validateSessionOptions(args: SessionOptions): void {
+  for (const key of ['profile', 'provider', 'model', 'reasoning', 'projectId'] as const) {
+    const value = args[key];
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+      throw new Error(`"${key}" must be a non-empty string.`);
+    }
+  }
+  const conflict = sessionChoiceError(args);
+  if (conflict) throw new Error(conflict);
+}
+
+export function assertSessionProject(host: ChatFeatureHost, projectId: string, purpose: 'list' | 'create'): void {
+  const project = host.projects.get(projectId);
+  if (project && (purpose === 'list' || !project.isArchived)) return;
+  const available = purpose === 'list' ? host.projects.list() : liveProjects(host);
+  if (!available.length) throw new Error('No project is available');
+  throw new Error(`Unknown project "${projectId}". Available: ${formatOptions(available.map(item => item.id))}`);
+}
+
+function resolveContext(host: ChatFeatureHost, args: SessionOptions) {
+  // Creation drops unavailable projects. Reject an explicit choice before publishing anything.
+  if (args.projectId !== undefined) assertSessionProject(host, args.projectId, 'create');
+  const linkedContentPath = args.linkedContentPath === undefined ? undefined : assertLinkedContentPath(args.linkedContentPath);
+  if (linkedContentPath && !host.app.vault.getAbstractFileByPath(linkedContentPath)) {
+    throw new Error(`Linked content "${linkedContentPath}" does not exist`);
+  }
+  return linkedContentPath ? { linkedContentPath } : {};
+}
+
+/** The reasoning a new session with this model would carry; null when the model has no reasoning control. */
+function resolveReasoningDestination(
+  providerId: ProviderId,
+  model: string,
+  settings: Record<string, unknown>,
+): SessionToolReasoningDestination | null {
+  if (ProviderRegistry.getCapabilities(providerId).reasoningControl === 'none') return null;
+  const snapshot = getChatSettingsSnapshot(settings, providerId, model);
+  if (snapshot.reasoning === null) return null;
+  const options = ProviderRegistry.getModelPolicy(providerId).getReasoningOptions(snapshot.model, snapshot);
+  return { options: options.map(option => option.value), default: snapshot.reasoning };
+}
+
+/** A blank tab can retain unavailable selections. A background prompt needs a runnable model. */
+function sessionModels(
+  providerId: ProviderId,
+  settings: Record<string, unknown>,
+  defaults: StoredChatModelSelection | null,
+) {
+  const ids = ProviderRegistry.getModelPolicy(providerId).getModelOptions(settings)
+    .filter(option => option.isAvailable !== false).map(option => option.value);
+  const defaultModel = defaults?.providerId === providerId
+    ? (ids.includes(defaults.model) ? defaults.model : ids[0])
+    : undefined;
+  return { ids, defaultModel };
+}
+
+export function listProviderDestinations(settings: Record<string, unknown>): SessionToolProviderDestination[] {
+  const defaults = resolveNewConversationModel(settings);
+  return ProviderRegistry.getEnabledProviderIds(settings).map(providerId => {
+    const { ids, defaultModel } = sessionModels(providerId, settings, defaults);
+    const models = ids.map(id => {
+      const reasoning = resolveReasoningDestination(providerId, id, settings);
+      return {
+        id,
+        ...(id === defaultModel ? { default: true as const } : {}),
+        ...(reasoning ? { reasoning } : {}),
+      };
+    });
+    return { provider: providerId, ...(defaultModel ? { default: true as const } : {}), models };
+  });
+}
+
+/** Validate once for the model the recipient will use, retaining its canonical id even without a write. */
+export function resolveSessionChoice(
+  args: SessionOptions,
+  settings: Record<string, unknown>,
+  target?: ConversationSummary,
+): SessionChoice {
+  const defaults = target ? null : resolveNewConversationModel(settings);
+  const providerId = target?.providerId ?? args.provider ?? defaults?.providerId;
+  if (!providerId) throw new Error('No provider is available for a new session');
+  if (!target) {
+    const enabled = ProviderRegistry.getEnabledProviderIds(settings);
+    if (!enabled.includes(providerId)) {
+      throw new Error(`Unknown or disabled provider "${providerId}". Available: ${formatOptions(enabled)}`);
+    }
+  }
+  let model: string | null;
+  if (target && args.model === undefined) {
+    model = resolveConversationModel(settings, providerId, target).model;
+  } else {
+    const { ids, defaultModel } = sessionModels(providerId, settings, defaults);
+    model = args.model === undefined ? defaultModel ?? null : findProviderModelOption(providerId, args.model, settings);
+    if (args.model !== undefined && (!model || !ids.includes(model))) {
+      throw new Error(`Unknown model "${args.model}" for ${providerId}. Available: ${formatOptions(ids)}`);
+    }
+  }
+  if (!model) throw new Error(`No model is available for ${providerId}`);
+  if (target && args.reasoning === undefined) return { providerId, model };
+  const reasoning = resolveReasoningDestination(providerId, model, settings);
+  if (args.reasoning === undefined) return { providerId, model, reasoning: reasoning?.default };
+  if (!reasoning) throw new Error(`Model ${model} for ${providerId} has no reasoning control.`);
+  if (!reasoning.options.includes(args.reasoning)) {
+    throw new Error(`Unknown reasoning "${args.reasoning}" for ${providerId} model ${model}. Available: ${formatOptions(reasoning.options)}`);
+  }
+  return { providerId, model, reasoning: args.reasoning };
+}
+
+/** Projects a new session can start in. */
+function liveProjects(host: ChatFeatureHost) {
+  return host.projects.list().filter(project => !project.isArchived);
+}
+
+export function listProjectDestinations(host: ChatFeatureHost, currentId?: string): SessionToolProjectDestination[] {
+  return liveProjects(host).map(({ id, name }) => ({
+    projectId: id, name, ...(id === currentId ? { current: true as const } : {}),
+  }));
+}
+
+function formatOptions(options: readonly string[]): string {
+  return options.length > 0 ? options.join(', ') : 'none';
+}

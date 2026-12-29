@@ -709,9 +709,11 @@ console.log('✓ 撤销删除恢复原任务身份和状态，重复恢复被拒
 
   assert.equal(await service.addTask('测试', '无效', { startDate: '2026-02-29' }), false);
   assert.equal(await service.addTask('测试', '倒置', { startDate: '2026-12-29', due: '2026-12-28' }), false);
-  assert(await service.addTask('测试', '跨年', { startDate: '2026-12-31', due: '2027-01-01' }));
+  assert(await service.addTask('测试', '跨年', { startDate: '2026-12-31', due: '2027-01-01', dueTime: '09:30', notes: '参考 [[计划]]' }));
   const entry = (await service.getTasks('测试')).at(-1);
   assert.equal(entry.startDate, '2026-12-31');
+  assert.equal(entry.dueTime, '09:30');
+  assert.equal(entry.notes, '参考 [[计划]]');
   assert.equal(await service.updateTask('测试', entry.id, { text: entry.text, due: '2026-12-30' }), false);
   assert(await service.updateTask('测试', entry.id, { text: entry.text, due: entry.due }, entry));
   assert.equal((await service.getTasks('测试')).at(-1).startDate, entry.startDate);
@@ -732,6 +734,49 @@ console.log('✓ 撤销删除恢复原任务身份和状态，重复恢复被拒
   invalid.tasks[1].startDate = '2026-12-29';
   const { isProjectData } = load('src/homepage/services/project-validation.ts');
   assert.equal(isProjectData(invalid), false);
+  const a = await service.createTaskWithDetails('测试',{text:'复核',state:'doing',subtasks:[
+    {text:'读数',completed:true},{text:'校验',completed:false}]});
+  assert(a.ok);
+  const b = await service.createTaskWithDetails('测试',{text:'复核',requires:[a.taskId]});
+  const c = await service.createTaskWithDetails('测试',{text:'提交',requires:[b.taskId]});
+  assert(b.ok && c.ok);
+  const findFlow = async item => (await service.getTasks('测试')).find(t=>t.id===item.taskId);
+  const first = await findFlow(a);
+  const second = await findFlow(b);
+  assert.equal(first.progress,50);
+  assert.equal(first.state,'doing');
+  assert(await service.toggleSubtask(first,1));
+  assert.equal((await findFlow(a)).progress,100);
+  assert.equal(await service.toggleSubtask(first,1),false);
+  assert(await service.toggleSubtask(await findFlow(a),1));
+  assert.equal((await findFlow(a)).progress,50);
+  assert.equal(first.successors.length,1);
+  assert.equal(second.blockedBy[0],'复核');
+  const toggleFlow = t => service.toggleTask('测试',t.line,t.raw,t.completed,t.projectId);
+  assert.equal(await toggleFlow(first),false);
+  assert.equal(await toggleFlow(second),false);
+  assert.equal(await projectData.updateTask('测试',second.line,{completed:true}),false);
+  assert.equal(await service.deleteTaskWithUndo(first),null);
+  assert.equal(await projectData.deleteTask('测试',first.line),false);
+  for (const id of [a.taskId,c.taskId,'missing']) {
+    assert.equal(await service.updateTask('测试',first.id,{text:first.text,requires:[id]},first),false);
+  }
+  assert(await service.updateTask('测试',first.id,{text:first.text,state:'review',
+    subtasks:first.subtasks.map(t=>({...t,completed:true}))},first));
+  assert.equal((await findFlow(a)).progress,100);
+  assert.equal((await findFlow(a)).completed,false);
+  assert.equal(await service.updateTask('测试',first.id,{text:first.text,state:'waiting'},first),false);
+  assert(await toggleFlow(await findFlow(a)));
+  assert.equal((await findFlow(b)).blockedBy.length,0);
+  assert(await toggleFlow(second));
+  assert.equal(await toggleFlow(await findFlow(a)),false);
+  assert(await toggleFlow(await findFlow(b)));
+  assert(await toggleFlow(await findFlow(a)));
+  assert.equal((await findFlow(a)).state,'review');
+  assert(await service.updateTask('测试',first.id,{text:first.text,subtasks:[]},await findFlow(a)));
+  assert.equal((await findFlow(a)).progress,undefined);
+  assert.equal((await findFlow(b)).blockedBy.length,1);
+  console.log('✓ 同名链式任务、循环拦截、子任务进度、删除保护、完成及重开');
   console.log('✓ 旧项目首次删除可撤销，保留未知字段与子任务，跨年、清空开始日与过期写入校验通过');
 }
 

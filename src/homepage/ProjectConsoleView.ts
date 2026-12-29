@@ -1,3 +1,9 @@
+import {renderMemory,applyRecord} from "./components/WorkMemory";
+import { renderSnapshot } from "./components/ProjectSnapshot";
+import { Platform } from "obsidian";
+import { planWeek } from "../services/assistant-brief";
+import { canStart, completionHint, flowLabel } from "../services/task-flow";
+import { renderAssistantBrief } from "./components/AssistantBrief";
 import { recordProjectVisit } from "./utils/ProjectVisits";
 import { projectIdentityTags, supplementProjectTags } from "./services/project-tag-service";
 import { addTaskStartDate } from "./components/TaskStartDate";
@@ -983,6 +989,7 @@ export class ProjectConsoleView extends FileView {
   private unsubSettings: (() => void) | null = null;
   private renameListenerRegistered = false;
   private projectPathChangeQueue: Promise<void> = Promise.resolve();
+  private readonly expandedTasks = new Set<string>();
   private fileEpoch = 0;
   private dataLoadGeneration = 0;
   private heatmapCleanup: (() => void) | null = null;
@@ -994,6 +1001,7 @@ export class ProjectConsoleView extends FileView {
     private events: EventBus,
     private activityLog?: ActivityLogService,
     private reading?: ReadingPositionService,
+    private askProject?:(id:string,path:string,version:number,current:()=>boolean)=>Promise<void>,
   ) {
     super(l);
     this.services = getServiceManager(this.app, taskSyncService);
@@ -1109,6 +1117,7 @@ export class ProjectConsoleView extends FileView {
     // onOpen 时 DOM 一定就绪，补渲染
     if (this.data || this.accessBlockedReason) this.render();
     this.unsubSettings ??= this.events.on(Events.SETTINGS_CHANGED, (changedKeys: string[]) => {
+      if (changedKeys.includes("aiBridge") && this.data && this.tab==="overview") this.render();
       if (!changedKeys.includes("iconSystem") || !this.data) return;
       const iconEl = this.containerEl.querySelector(".zc-hero-title-icon") as HTMLElement | null;
       if (iconEl) void this.renderIcon(iconEl, this.data.icon);
@@ -1146,6 +1155,12 @@ export class ProjectConsoleView extends FileView {
     this.fileWatcherCallback = null;
     this.watchedProjectPath = "";
   }
+
+  refreshBrief(path: string): void {
+    if (path === this.activeProjectPath && this.tab === "overview") this.render();
+  }
+
+  get activeProjectPath(): string | null { return this.data && !this.accessBlockedReason ? this.projPath : null; }
 
   private resolveProjectPath(file: TFile | null): string {
     const parent = file?.parent;
@@ -1231,13 +1246,16 @@ export class ProjectConsoleView extends FileView {
     }, delayMs) as unknown as number;
   }
 
-  private async loadProjectData() {
+  private loadedHomeVersion?: number;
+
+  private async loadProjectData(retry = true): Promise<void> {
     const file = this.file;
     if (!(file instanceof TFile)) return;
     const projectPath = this.projPath;
     const generation = ++this.dataLoadGeneration;
     const isCurrent = () => generation === this.dataLoadGeneration && this.file === file && this.projPath === projectPath;
-    const data = await this.services.projectData.getProjectConsoleData(projectPath);
+    const version = file.stat?.mtime;
+    const data = await this.services.projectData.getProjectConsoleData(projectPath, true);
     if (!isCurrent()) return;
     if (!data) { this.data = null; return; }
     const [tasks, projectStats, health] = await Promise.all([
@@ -1246,6 +1264,14 @@ export class ProjectConsoleView extends FileView {
       this.services.projectData.getProjectHealth(projectPath),
     ]);
     if (!isCurrent()) return;
+    if (version !== file.stat?.mtime || tasks.some(t => t.projectId && t.projectId !== data.projectId)) {
+      if (retry) return this.loadProjectData(false);
+      this.data = null;
+      this.timelineTasks = [];
+      new Notice("项目读取期间发生变化，请重新打开项目");
+      return;
+    }
+    this.loadedHomeVersion = version;
     data.tasks = tasks.map(task => ({
       id: task.id, linkedFile: task.linkedFile, text: task.text,
       startDate: task.startDate, subtasks: task.subtasks, progress: task.progress, notes: task.notes,
@@ -2072,6 +2098,76 @@ export class ProjectConsoleView extends FileView {
     const externalFolders = this.externalFolderService.getBindings(d.projectId, this.projPath);
     const model = this.buildRichOverviewModel(d, kind, statusOpt.label, recentFiles, externalFolders);
 
+    const path = this.projPath;
+    const epoch = this.fileEpoch;
+    const current = () => epoch === this.fileEpoch && path === this.projPath && this.data?.projectId === d.projectId;
+    const homeVersion = this.loadedHomeVersion;
+    if (Platform?.isDesktopApp && !Platform.isMobile && !d.archived && d.projectId && homeVersion===this.file?.stat.mtime) {
+      model.nextAction = undefined;
+      model.renderBrief = el => {
+        const bridge=this.settingsManager.getSettings().aiBridge;
+        const fresh=()=>current() && el.isConnected && el.getClientRects().length>0 &&
+          this.data===d && !d.archived && this.file?.stat.mtime===homeVersion;
+        renderSnapshot(el, {
+          app:this.app,data:d,path,tasks:this.timelineTasks,kind,status:statusOpt.label,
+          files:recentFiles.map(f=>f.path),version:homeVersion,
+          ask: this.askProject && homeVersion && bridge?.allowReadProject && bridge.scope!=="current-project"
+            ? ()=>this.askProject!(d.projectId!,path,homeVersion,()=>fresh() &&
+              this.app.workspace.getActiveViewOfType(ProjectConsoleView)===this)
+            : undefined,
+          complete:async t=>{if(fresh()) await this.toggleTaskFromOverview(t);},
+          edit:t=>{ if (fresh()) this.openTaskDrawerFromOverview(t); },
+          question:q=>{ if (fresh()) this.openResearchQuestionModal(q); },
+          stages:()=>{ if (fresh()) this.openResearchStagesModal(); },
+          open:p=>{ if (fresh()) void this.openRel(p); },
+          add:()=>{ if (fresh()) void this.openAddTaskModal(); },
+        });
+        renderMemory(el,this.app,d,path,p=>{ if(current()) void this.openRel(p); },async change=>{
+          if(!current()) return false;
+          const saved=await this.services.projectData.mutateProjectConsoleData(path,latest=>{
+            if(!current() || latest.archived || latest.projectId!==d.projectId || this.file?.stat.mtime!==homeVersion ||
+              (change.next && !change.old && (latest.workMemory?.length??0)>=40)) return false;
+            return applyRecord(latest,change);
+          });
+          if(!saved) new Notice("项目已变化，请刷新后重试");
+          if(current()){
+            this.services.clearProjectCache(path);
+            await this.loadProjectData();
+            if(current()) this.render();
+          }
+          return saved;
+        });
+        const ai=this.settingsManager.getSettings().aiBridge;
+        if (!ai?.legacyBriefEnabled) return;
+        renderAssistantBrief(el, {
+          model:ai?.briefModel, reminder:ai?.reviewReminder, homeVersion,
+          app: this.app, path, data: d, tasks: this.timelineTasks, files: recentFiles.map(f => f.path),
+          authorized: () => {
+            const settings = this.settingsManager.getSettings().aiBridge;
+            return current() && settings?.legacyBriefEnabled===true && settings.briefModel===ai.briefModel && homeVersion === this.file?.stat.mtime && !!settings?.allowReadProject &&
+              !!settings.allowReadNotes && !this.data?.archived &&
+              (settings.scope === "current-project" ? this.app.workspace.getActiveViewOfType(ProjectConsoleView) === this :
+                settings.scope === "readonly" || settings.scope === "all-projects");
+          },
+          open: file => { if (current()) void this.openRel(file); },
+          refresh: () => { if (current()) this.render(); },
+          schedule: brief => {
+            if (!current() || this.data?.archived) return;
+            new TaskDrawerModal(this.app, {
+              mode: "create", projects: [{ key: path, name: d.name, projectId: d.projectId }],
+              suggestion: { title: brief.next, startDate: brief.suggestedDate && brief.suggestedDate >= formatDate(new Date()) ? brief.suggestedDate : undefined,
+                notes: brief.reason + "\n[[" + brief.source + "]]" },
+              taskSyncService: this.taskSyncService,
+              onSaved: async () => {
+                this.services.clearProjectCache(path);
+                if (current()) await this.loadProjectData();
+                if (current()) this.render();
+              },
+            }).open();
+          },
+        });
+      };
+    }
     const host = c.createDiv({ cls: "zc-project-overview-host" });
     renderProjectOverviewPanel(host, model);
   }
@@ -2089,6 +2185,12 @@ export class ProjectConsoleView extends FileView {
   }
 
   private async toggleTaskFromOverview(task: Task): Promise<void> {
+    const hint = completionHint(task);
+    if (hint) {
+      new Notice(hint);
+      this.openTaskDrawerFromOverview(task);
+      return;
+    }
     if (this.data?.archived) {
       new Notice("项目已归档冻结，请先取消归档");
       return;
@@ -2283,7 +2385,7 @@ export class ProjectConsoleView extends FileView {
       return {
         id: task.id || task.raw,
         title: task.text,
-        checked: task.completed,
+        checked: task.completed, flow: task,
         meta: task.due ? (overdue ? `逾期 ${task.due.slice(5)}` : `${task.due.slice(5)}`) : undefined,
         statusLabel: overdue ? "逾期" : task.priority === "urgent" ? "紧急" : task.priority === "high" ? "高" : undefined,
         tone: task.completed ? "done" : overdue ? "urgent" : task.priority === "urgent" ? "urgent" : task.priority === "high" ? "warn" : "default",
@@ -2302,12 +2404,13 @@ export class ProjectConsoleView extends FileView {
       return a.text.localeCompare(b.text);
     });
     const completedRecent = tasks.filter((t) => t.completed).slice(0, 3);
-    const nextTask = sortedPending[0];
+    const suggestion = planWeek(tasks,todayIso).suggestions[0];
+    const nextTask = suggestion?.task ?? sortedPending.find(canStart) ?? sortedPending[0];
     const nextAction: ProjectOverviewPanelModel["nextAction"] = nextTask
       ? {
           kind: "task",
           title: nextTask.text,
-          meta: nextTask.due
+          meta: !canStart(nextTask) ? flowLabel(nextTask) : suggestion && nextTask.chainLimit ? suggestion.reason : nextTask.due
             ? (nextTask.due < todayIso ? `逾期 · 截止 ${nextTask.due.slice(5)}` : `截止 ${nextTask.due.slice(5)}`)
             : "未排期任务",
           buttonLabel: "打开任务",
@@ -2558,7 +2661,7 @@ export class ProjectConsoleView extends FileView {
         return {
           id: task.id || task.raw,
           title: cleanTitle,
-          checked: task.completed,
+          checked: task.completed, flow: task,
           meta: task.due ? task.due.slice(5) : undefined,
           statusLabel: overdue ? "逾期" : task.priority === "urgent" ? "紧急" : task.priority === "high" ? "高" : undefined,
           tone: task.completed ? "done" : overdue ? "urgent" : task.priority === "urgent" ? "urgent" : task.priority === "high" ? "warn" : "default",
@@ -2793,7 +2896,7 @@ export class ProjectConsoleView extends FileView {
           groupLabel: day,
           meta: task.dueTime || (task.startDate && task.due && task.startDate !== task.due ? `至 ${task.due.slice(5)}` : undefined),
           title: task.text,
-          checked: task.completed,
+          checked: task.completed, flow: task,
           onOpen: () => this.openTaskDrawerFromOverview(task),
         });
       }
@@ -4146,6 +4249,15 @@ export class ProjectConsoleView extends FileView {
               this.services.clearProjectCache(projectPath);
               await refreshAll();
             })();
+          },
+          expandedTasks: this.expandedTasks,
+          onToggleSubtask: async (task,index) => {
+            if (this.data?.archived) return void new Notice("项目已归档冻结");
+            try {
+              if (!await this.taskSyncService.toggleSubtask(task,index)) new Notice("子任务已变化，请核对后重试");
+              this.services.clearProjectCache(projectPath);
+              await refreshAll();
+            } catch { new Notice("子任务更新异常，请刷新核对"); }
           },
           onOpenTask: openDrawerForTask,
         });

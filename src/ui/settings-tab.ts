@@ -18,6 +18,8 @@ import { confirmAction } from "./confirm-modal";
 import { getProjectSubfolderName, validateProjectSubfolderTemplate } from "../homepage/project-subfolders";
 import { isPortableProjectPath } from "../utils/project-path";
 import { detectGitEnvironment, type GitEnvironmentCheck } from "../homepage/services/project-git-service";
+import { renderAssistantConnection } from "./assistant-connection";
+import { Platform } from "obsidian";
 import { renderAiBridgePanel } from "../homepage/components/AiBridgePanel";
 import { ProjectRegistry } from "../homepage/services/ProjectRegistry";
 
@@ -743,6 +745,9 @@ const MENU_CONFIG: TabDef[] = [
     isExport: true,
   },
   {
+    id: "bore", name: "般若", icon: "bot", subtitle: "Bore", sections: [],
+  },
+  {
     id: "compat",
     name: "兼容",
     icon: "plug",
@@ -1065,6 +1070,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
     search.setAttribute("aria-label", "筛选 ZENdian 设置");
     search.value = this.searchQuery;
     search.addEventListener("input", () => {
+      this.hide();
       this.searchQuery = search.value;
       this.syncNavState();
       this.renderSearch(search.value);
@@ -1075,6 +1081,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
     const nav = rail.createEl("nav", { cls: "zendian-nav zd-settings-nav" });
     nav.setAttribute("aria-label", "设置分类");
     for (const tab of MENU_CONFIG) {
+      if (tab.id==="bore" && (Platform?.isMobile || !this.zendianPlugin.bore)) continue;
       const item = nav.createEl("button", { cls: "zendian-nav-item zd-settings-nav-item", attr: { type: "button" } });
       const iconWrap = item.createSpan("zd-settings-nav-icon");
       iconWrap.setAttribute("aria-hidden", "true");
@@ -1168,10 +1175,26 @@ export class ZENdianSettingTab extends PluginSettingTab {
     return header;
   }
 
+  private disposeBore?:()=>void;
+  hide():void {
+    this.disposeBore?.();
+    this.disposeBore=undefined;
+  }
+
   private renderActiveTab(): void {
+    this.hide();
     if (!this.contentEl) return;
     this.contentEl.empty();
     const tab = MENU_CONFIG.find((item) => item.id === this.activeTabId) ?? MENU_CONFIG[0];
+    if (tab.id==="bore" && !Platform?.isMobile && this.zendianPlugin.bore) {
+      // Obsidian may host settings in a separate window.
+      if (this.contentEl.ownerDocument !== document && this.zendianPlugin.boreStyles) {
+        this.contentEl.createEl("style",{text:this.zendianPlugin.boreStyles});
+      }
+      this.renderPageHeader(this.contentEl,"般若","配置模型提供商、会话、技能和智能管家，管理你的智能工作助手。");
+      this.disposeBore=this.zendianPlugin.bore.renderBoreSettings(this.contentEl.createDiv("zd-bore-native"));
+      return;
+    }
     if (tab.isHome) this.renderSettingsHome(this.contentEl, tab);
     else if (tab.isAppearance) this.renderAppearancePage(this.contentEl, tab);
     else if (tab.isExport) this.renderExportPage(this.contentEl, tab);
@@ -1198,6 +1221,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
     // Quick entry cards (mockup 18 bottom row)
     const entryGrid = containerEl.createDiv("zd-settings-entry-grid");
     for (const entry of QUICK_ENTRIES) {
+      if (Platform?.isMobile && entry.subTab === "ai") continue;
       const card = entryGrid.createEl("button", {
         cls: "zd-settings-entry-card",
         attr: { type: "button" },
@@ -1447,6 +1471,9 @@ export class ZENdianSettingTab extends PluginSettingTab {
   }
 
   private renderAiHost(containerEl: HTMLElement): void {
+    if (Platform?.isMobile) return;
+    const manifest = this.zendianPlugin.manifest;
+    renderAssistantConnection(containerEl, this.app, manifest.dir ?? this.app.vault.configDir + "/plugins/" + manifest.id);
     const host = containerEl.createDiv("zd-ai-settings-host");
     const loading = host.createDiv({ cls: "zd-settings-info-desc", text: "正在加载仓库项目列表与 Claudian 连接状态…" });
 
@@ -1613,8 +1640,9 @@ export class ZENdianSettingTab extends PluginSettingTab {
     const status = header.createEl("span", { cls: "zendian-section-context", attr: { role: "status" } });
     let count = 0;
     for (const tab of MENU_CONFIG) {
+      if (tab.id==="bore" && (Platform?.isMobile || !this.zendianPlugin.bore)) continue;
       // 独立页面没有普通设置项，沿用菜单中的实际目标。
-      const destinations = tab.subTabs?.filter((item) => item.kind === "ai") ?? [];
+      const destinations = Platform?.isMobile ? [] : tab.subTabs?.filter((item) => item.kind === "ai") ?? [];
       const pages = destinations.map((item) => ({
         label: tab.name + " / " + item.label, id: item.id, keywords: "Claudian 授权",
       }));
@@ -1722,7 +1750,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
   }
 
   private renderTabContent(containerEl: HTMLElement, tab: TabDef): void {
-    const subTabs = tab.subTabs?.length ? tab.subTabs : null;
+    const subTabs = tab.subTabs?.length ? tab.subTabs.filter(item => !Platform?.isMobile || item.kind !== "ai") : null;
     const savedSubId = subTabs ? this.activeSubTabs.get(tab.id) : undefined;
     const activeSub = subTabs
       ? (subTabs.find((s) => s.id === savedSubId) ?? subTabs[0])
@@ -1735,7 +1763,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
           .flatMap((sec) => sec.settings ?? [])
       : [];
 
-    this.renderPageHeader(containerEl, tab.name, tab.subtitle, activeSub && resettableDefs.length > 0 ? (actionsEl) => {
+    this.renderPageHeader(containerEl, tab.name, Platform?.isMobile && tab.id === "compat" ? "设备、窗口与本地版本" : tab.subtitle, activeSub && resettableDefs.length > 0 ? (actionsEl) => {
       const resetBtn = actionsEl.createEl("button", {
         cls: "zd-settings-ghost-btn",
         attr: { type: "button" },

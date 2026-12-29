@@ -1,3 +1,5 @@
+import { stateIcon, stateMark } from "./TaskFlow";
+import { flowLabel, type FlowSummary } from "../../services/task-flow";
 /**
  * ProjectOverviewPanel — 山隐项目专属概览模块（纯展示控件）
  *
@@ -43,6 +45,7 @@ export interface OverviewSectionItem {
 }
 
 export interface OverviewRichRow {
+  flow?: FlowSummary;
   id?: string;
   title: string;
   meta?: string;
@@ -151,6 +154,7 @@ export interface ProjectOverviewPanelModel {
     onOpen: () => void;
   };
   /** 当前项目最值得先处理的一件事；由业务层按真实任务/资料排序后传入。 */
+  renderBrief?: (host: HTMLElement) => void;
   nextAction?: {
     kind: "task" | "file" | "empty";
     title: string;
@@ -387,6 +391,13 @@ function renderRichRow(doc: Document, item: OverviewRichRow): HTMLElement {
     ck.setAttribute("aria-pressed", String(Boolean(item.checked)));
     ck.setAttribute("aria-label", item.checked ? `取消完成：${item.title}` : `完成：${item.title}`);
     if (item.checked) ck.innerHTML = CHECK_SVG;
+    const mark = stateMark(item.flow);
+    if (mark) {
+      ck.dataset.marked = "true";
+      ck.appendChild(stateIcon(doc,mark));
+    }
+    const summary = item.flow && flowLabel(item.flow);
+    if (summary) ck.title = summary;
     ck.addEventListener("click", (e) => {
       e.stopPropagation();
       item.onToggle?.();
@@ -402,6 +413,13 @@ function renderRichRow(doc: Document, item: OverviewRichRow): HTMLElement {
     const title = doc.createElement("span");
     title.className = "zd-proj-overview__rich-title";
     title.textContent = item.title;
+    if (summary) {
+      const info = doc.createElement("span");
+      info.className = "zd-flow-meta";
+      info.textContent = summary;
+      title.appendChild(info);
+      title.title = item.title + " · " + summary;
+    }
     content.appendChild(title);
 
     if (item.meta) {
@@ -1017,6 +1035,8 @@ export function renderProjectOverviewPanel(
     next.append(copy, action);
     mainCol.appendChild(next);
   }
+
+  model.renderBrief?.(mainCol);
 
   // 继续入口（如有且非 skill 重复卡片）
   if (model.continueItem) {

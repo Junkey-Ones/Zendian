@@ -1,0 +1,127 @@
+/* Shared settings hierarchy; provider controls keep their existing behavior. */
+.claudian-env-snippet-modal .setting-item {
+  margin: 0;
+  padding: var(--size-4-3) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.claudian-settings .claudian-settings-tab-content .setting-item::before {
+  content: none;
+}
+
+.claudian-settings .setting-item-name,
+.claudian-env-snippet-modal .setting-item-name {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  color: var(--text-normal);
+}
+
+.claudian-settings .setting-item-description,
+.claudian-env-snippet-modal .setting-item-description {
+  margin-top: var(--size-4-1);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.claudian-settings :is(
+  .claudian-snippet-label,
+  .claudian-provider-model-picker-selected-label,
+  .claudian-provider-model-picker-catalog-title
+) {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-normal);
+}
+
+.claudian-settings .claudian-cli-installation-enablement .setting-item {
+  padding: 0;
+}
+
+/* Native host button defaults must not restore filled chrome. */
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:hover,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:focus-visible,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:active {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:hover,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:focus-visible {
+  color: var(--text-normal);
+}
+
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled:hover,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled:focus-visible,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled:active {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.claudian-settings .claudian-settings-group-body > :last-child {
+  margin-bottom: 0;
+}
+
+.claudian-settings .setting-item.claudian-settings-textarea {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.claudian-settings .setting-item.claudian-settings-textarea .setting-item-info {
+  margin-inline-end: 0;
+}
+
+.claudian-settings .setting-item.claudian-settings-textarea .setting-item-control {
+  width: 100%;
+}
+
+.claudian-settings .setting-item textarea {
+  min-width: 0;
+  width: 100%;
+}
+
+/* DeepSeek additional preset rows, and the read-only preset they extend. */
+.claudian-settings .claudian-deepseek-preset-plugins-error {
+  margin-top: var(--size-4-1);
+  color: var(--text-error);
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-deepseek-preset-preview[open] {
+  padding-bottom: 14px;
+}
+
+.claudian-settings .claudian-deepseek-preset-preview > pre {
+  max-height: 480px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--claudian-field-border);
+  border-radius: 7px;
+  background: var(--claudian-field);
+  line-height: 1.5;
+  font-size: var(--font-ui-smaller);
+  user-select: text;
+}
+
+/* Disabled providers keep the installation; their named groups collapse until enabled. */
+.claudian-settings .claudian-settings-provider-content--disabled > .claudian-settings-group {
+  display: none;
+}

@@ -31,6 +31,15 @@ export function isProjectData(value: unknown): value is ProjectConsoleData {
   if (data.updatedAt !== undefined && (typeof data.updatedAt !== "string" || !Number.isFinite(Date.parse(data.updatedAt)))) return false;
   if (!data.tasks.every(task => task && typeof task === "object" && typeof task.text === "string" && typeof task.completed === "boolean")) return false;
   if (!uniqueIds(data.tasks, true)) return false;
+  if (data.workMemory !== undefined && (!Array.isArray(data.workMemory) || data.workMemory.length>40 ||
+    !data.workMemory.every(m=>m && ["goal","constraint","decision","pending","handoff"].includes(m.state) &&
+      [m.text,m.reason].every(x=>typeof x==="string" && x.length<=300 && x.trim()) &&
+      typeof m.updatedAt==="string" && Number.isFinite(Date.parse(m.updatedAt)) &&
+      (m.source===undefined || (isPortableProjectPath(m.source) && Number.isFinite(m.sourceMtime)))) ||
+    !uniqueIds(data.workMemory))) return false;
+  if(data.workReceipts!==undefined && (!Array.isArray(data.workReceipts) || data.workReceipts.length>32 ||
+    !data.workReceipts.every(r=>r && [r.id,r.kind,r.itemId,r.at].every(x=>typeof x==="string"&&x.length<=300)) ||
+    !uniqueIds(data.workReceipts))) return false;
   // Legacy tasks without a planned start retain the original import contract.
   if (!data.tasks.every(task => task.startDate === undefined ||
       isTaskScheduleValid(task.due, task.dueTime, task.startDate))) return false;

@@ -1,3 +1,4 @@
+import {digest,type Envelope,type IsolatedAnalysisV1,type ModelChoice} from "./analysis-envelope";
 /**
  * Claudian v1 运行时桥接与受控仓库协作服务（P7）
  *
@@ -9,7 +10,7 @@
  * 5. 对接 Claudian（realclaudian）v1 API，受其 allowPluginAPIActions 授权门控。
  */
 
-import type { App } from "obsidian";
+import { Platform, type App } from "obsidian";
 import type { AiBridgeSettings } from "../types/settings.types";
 import type { Task, TaskSyncService } from "./TaskSyncService";
 import { applyProjectTagChanges, previewProjectTagChanges } from "../homepage/services/project-tag-service";
@@ -17,6 +18,8 @@ import { formatDate } from "../utils/date";
 
 export interface ClaudianApiV1 {
   readonly version: 1;
+  structuredAnalysis?:IsolatedAnalysisV1;
+  listSessionOptions?:()=>Promise<{providers:{provider:string;default?:boolean;models:{id:string;default?:boolean}[]}[]}>;
   getActiveSessionId(): string | null;
   listSessions?: (options?: Record<string, unknown>) => Promise<unknown>;
   openDraft?: (options?: { text?: string; [key: string]: unknown }) => Promise<void>;
@@ -129,6 +132,7 @@ async function withProjectWriteLock<T>(projectPath: string, fn: () => Promise<T>
 }
 
 function getClaudianHandle(app: App | null | undefined): ClaudianPluginHandle | null {
+  if (Platform?.isMobile) return null;
   const appExt = app as (App & { plugins?: ObsidianPluginRegistry }) | null | undefined;
   const raw = appExt?.plugins?.getPlugin?.("realclaudian") ?? appExt?.plugins?.plugins?.realclaudian;
   if (!raw || typeof raw !== "object") return null;
@@ -791,4 +795,45 @@ export async function executeAiCommandPlan(
       skippedItems: applied.skippedItems,
     },
   };
+}
+
+/** This channel must never dispatch through chat, even on older installations. */
+function isolated(app:App){
+  const api=getClaudianHandle(app)?.api;
+  const channel=api?.structuredAnalysis;
+  return api?.version===1 && channel?.version===1 && channel.isolation==="stateless-no-tools-v1" &&
+    typeof channel.run==="function" ? channel:undefined;
+}
+export function canAnalyzeWithClaudian(app:App){return !!isolated(app);}
+
+export async function analysisModels(app:App) {
+  const result=await getClaudianHandle(app)?.api?.listSessionOptions?.();
+  return result?.providers.flatMap(p=>p.models.map(m=>({provider:p.provider,model:m.id})))??[];
+}
+
+export async function selectedAnalysisModel(app:App,selection?:ModelChoice){
+  const providers=(await getClaudianHandle(app)?.api?.listSessionOptions?.())?.providers;
+  const provider=providers?.find(p=>selection?p.provider===selection.provider:p.default);
+  const model=provider?.models.find(m=>selection?m.id===selection.model:m.default);
+  if(!provider||!model) throw Error("无法确认当前模型，已阻止直接分析");
+  return {provider:provider.provider,model:model.id};
+}
+
+export async function analyzeWithClaudian(app:App,request:Envelope,signal:AbortSignal,authorized:()=>boolean,
+  selection?:ModelChoice) {
+  const channel=isolated(app);
+  if(!channel) throw Error("当前 Claudian 未提供隔离分析接口，未发送");
+  const check=()=>{
+    if(signal.aborted||!authorized()||isolated(app)!==channel) throw Error("材料或授权已变化，已停止接收");
+  };
+  check();
+  const chosen=await selectedAnalysisModel(app,selection);
+  if(chosen.provider!==request.provider || chosen.model!==request.model || await digest(request.text)!==request.hash)
+    throw Error("模型或预览内容已变化，请重新核对");
+  check();
+  const reply=await channel.run(request.text,signal);
+  check();
+  if(reply?.provider!==request.provider||reply.model!==request.model||reply.digest!==request.hash||
+    typeof reply.text!=="string"||!reply.text.trim()||reply.text.length>6000) throw Error("隔离分析回执不匹配");
+  return reply.text;
 }

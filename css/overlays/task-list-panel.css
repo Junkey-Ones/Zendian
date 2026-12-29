@@ -653,3 +653,23 @@
     transition: none;
   }
 }
+
+.zd-task-list .zd-task-list__row.has-subtasks {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 26px;
+}
+.zd-task-list button.zd-flow-expand {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 18px;
+  box-shadow: none;
+  background: transparent;
+}
+.zd-task-list button.zd-flow-expand:hover { background: var(--background-modifier-hover); }
+.zd-flow-children { grid-column: 2 / -1; margin: 0 0 8px 2px; padding-left: 10px; border-left: 1px solid var(--background-modifier-border); }
+.zd-flow-children[hidden] { display: none; }
+.zd-flow-children label { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 5px; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.zd-flow-children label:hover { background: var(--background-modifier-hover); border-radius: 5px; }
+.zd-flow-children input:checked + span { color: var(--text-muted); text-decoration: line-through; }

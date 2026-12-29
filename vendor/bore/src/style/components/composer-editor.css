@@ -1,0 +1,176 @@
+/* The wrapper owns composer chrome; CodeMirror owns document layout and scrolling. */
+.claudian-input-wrapper .claudian-composer-editor {
+  --no-tooltip: true;
+
+  /* Shared by the pre-mount placeholder and CodeMirror's content and lines. */
+  --claudian-composer-padding-top: 12px;
+  --claudian-composer-padding-inline: 13px;
+  --claudian-composer-padding-bottom: 2px;
+
+  width: 100%;
+  min-width: 0;
+
+  /* Two lines of the line height below fit before the editor grows. */
+  --claudian-composer-min-lines: 2;
+  --claudian-composer-min-height: calc(var(--claudian-composer-padding-top) + var(--claudian-composer-min-lines) * 1.4em + var(--claudian-composer-padding-bottom));
+
+  min-height: var(--claudian-composer-min-height);
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-family: inherit;
+  font-size: calc(14 * var(--claudian-font-px));
+
+  /* One source for the pre-mount placeholder and the mounted editor, so first focus does not shift layout. */
+  line-height: 1.4;
+  cursor: text;
+  white-space: pre-wrap;
+}
+
+/*
+ * Attached context takes the place of the first line, so a selection chip over at most one line
+ * of text leaves the box as tall as it was. The row and the padding left above the text add up to
+ * one line (19.6 = 14 * 1.4) plus the usual 14px of vertical padding, also at small font sizes.
+ */
+.claudian-input-wrapper {
+  --claudian-context-row-height: min(29px, 14px + 19.6 * var(--claudian-font-px));
+}
+
+/* Zen lays context out below the text; `:where` lets its own insets win. */
+.claudian-input-wrapper :where(.claudian-context-row.has-content) ~ .claudian-composer-editor {
+  --claudian-composer-padding-top: calc(14px + 1.4em - var(--claudian-context-row-height));
+  --claudian-composer-padding-bottom: 0px;
+  --claudian-composer-min-lines: 1;
+}
+
+.claudian-composer-editor:focus,
+.claudian-composer-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.claudian-composer-editor:empty::before {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: var(--claudian-composer-padding-top) var(--claudian-composer-padding-inline) var(--claudian-composer-padding-bottom);
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--claudian-composer-min-lines);
+}
+
+/* Restored drafts are plain text until first focus mounts CodeMirror. */
+.claudian-composer-editor[role="textbox"]:not(:empty) {
+  padding: var(--claudian-composer-padding-top) var(--claudian-composer-padding-inline) var(--claudian-composer-padding-bottom);
+  max-height: var(--claudian-textarea-max-height, none);
+  overflow: auto;
+}
+
+.claudian-composer-editor .cm-editor {
+  background: transparent;
+}
+
+.claudian-composer-editor .cm-scroller {
+  max-height: var(--claudian-textarea-max-height, none);
+  overflow: auto;
+  font-family: inherit;
+  line-height: inherit;
+}
+
+/*
+ * Text lines up with the toolbar content (13px in) and gets more room above than below,
+ * since the toolbar under it already adds space.
+ */
+.claudian-composer-editor .cm-content {
+  padding: var(--claudian-composer-padding-top) 0 var(--claudian-composer-padding-bottom);
+  min-height: var(--claudian-composer-min-height);
+  caret-color: var(--text-normal);
+}
+
+.claudian-composer-editor .cm-line {
+  position: relative;
+  padding: 0 var(--claudian-composer-padding-inline);
+}
+
+/*
+ * The hint is clamped to the lines an empty editor shows, so its length never changes the height.
+ * Out of the line's flow it also leaves the native caret one line tall; CodeMirror's inline-block
+ * hint would stretch the caret over every wrapped line.
+ */
+.claudian-composer-editor .cm-placeholder {
+  position: absolute;
+  top: 0;
+  inset-inline: var(--claudian-composer-padding-inline);
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--claudian-composer-min-lines);
+}
+
+/* A long suggestion is clamped beside its hint; in a narrow editor each keeps half the line. */
+.claudian-composer-editor .claudian-prompt-suggestion {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3em;
+}
+
+.claudian-composer-editor .claudian-prompt-suggestion-text {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--claudian-composer-min-lines);
+}
+
+.claudian-composer-editor .claudian-prompt-suggestion-hint {
+  flex: none;
+  overflow: hidden;
+  max-width: 50%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+
+.claudian-composer-editor .cm-cursor {
+  border-left-color: var(--text-normal);
+}
+
+.claudian-composer-wikilink > p {
+  display: inline;
+  margin: 0;
+}
+
+.claudian-composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0 0.3em;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+  vertical-align: baseline;
+}
+
+.claudian-composer-chip-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.claudian-composer-chip-icon svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* Commands read as code: a monospaced chip rather than prose, with the prefix joined to the name. */
+.claudian-composer-command {
+  gap: 0;
+  color: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: 0.9em;
+  font-weight: var(--font-semibold);
+}
+
+.claudian-composer-command-prefix {
+  font-weight: var(--font-extrabold);
+}

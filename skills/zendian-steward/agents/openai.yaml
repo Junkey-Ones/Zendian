@@ -1,0 +1,4 @@
+interface:
+  display_name: "ZENdian 仓库智能管家"
+  short_description: "从项目笔记提炼有依据的进展和阻塞，结合截止时间建议排期"
+  default_prompt: "请使用 $zendian-steward 复盘本周项目，引用依据并建议今天优先处理的任务。"

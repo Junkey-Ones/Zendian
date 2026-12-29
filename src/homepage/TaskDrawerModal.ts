@@ -1,3 +1,4 @@
+import { flowError } from "../services/task-flow";
 import { App, Modal, Notice } from "obsidian";
 import type { Task, TaskSyncService } from "../services/TaskSyncService";
 import { isTaskScheduleValid } from "../services/task-schedule";
@@ -7,6 +8,7 @@ import { fromDrawerPriority, toDrawerPriority } from "./services/task-views";
 export interface TaskDrawerModalOptions {
   mode: "create" | "edit";
   task?: Task;
+  suggestion?: { title?: string; startDate?: string; notes?: string };
   projects: readonly { key: string; name: string; projectId?: string | null }[];
   defaultProjectKey?: string;
   taskSyncService: TaskSyncService;
@@ -50,24 +52,40 @@ export class TaskDrawerController {
       ?? options.defaultProjectKey
       ?? (options.projects.length === 1 ? options.projects[0].key : "");
     this.draft = {
-      title: t?.text ?? "",
+      state: t?.state ?? "todo", requires: t?.requires?.slice() ?? [],
+      title: t?.text ?? options.suggestion?.title ?? "",
       projectKey: initialProject,
-      startDate: t?.startDate ?? "",
+      startDate: t?.startDate || options.suggestion?.startDate || "",
       due: t?.due ?? "",
       dueTime: t?.dueTime ?? "",
       priority: toDrawerPriority(t?.priority),
       linkedFile: t?.linkedFile,
-      notes: t?.notes ?? "",
+      notes: t?.notes ?? options.suggestion?.notes ?? "",
     };
     this.subtasks = (t?.subtasks ?? []).map((s) => ({ text: s.text, completed: Boolean(s.completed) }));
   }
 
   render(): void {
     const { mode, task, projects, taskSyncService } = this.options;
+    const scrollTop = this.host.querySelector(".zd-task-drawer__body")?.scrollTop ?? 0;
     const pending = this.host.querySelector<HTMLInputElement>(".zd-task-drawer__subtask-add input")?.value ?? "";
     renderTaskDetailDrawer(this.host, {
       mode,
       draft: this.draft,
+      flow: {
+        completed: !!task?.completed, state: this.draft.state ?? "todo", requires: this.draft.requires ?? [],
+        successors: task?.successors ?? [],
+        load: this.draft.projectKey ? async () => {
+          const all = await taskSyncService.getTasks(this.draft.projectKey);
+          return all.filter(t => t.id !== task?.id).map(t => ({
+            id: t.id, label: [t.completed ? "✓" : "○", t.text, t.due, "· #" + (t.line + 1)].filter(Boolean).join(" "),
+          }));
+        } : undefined,
+        change: (state, requires) => {
+          this.draft = { ...this.draft, state, requires };
+          this.dirty = true;
+        },
+      },
       projects: projects.map((p) => ({ key: p.key, name: p.name })),
       subtasks: this.subtasks.map((sub, idx) => ({
         id: String(idx),
@@ -77,6 +95,10 @@ export class TaskDrawerController {
           this.subtasks = this.subtasks.map((item, i) => (i === idx ? { ...item, completed } : item));
           this.dirty = true;
           this.render();
+        },
+        onRename: text => {
+          this.subtasks[idx].text = text;
+          this.dirty = true;
         },
         onRemove: () => {
           this.subtasks = this.subtasks.filter((_, i) => i !== idx);
@@ -95,6 +117,7 @@ export class TaskDrawerController {
       dirty: this.dirty,
       saving: this.saving,
       onChange: (patch) => {
+        if ("projectKey" in patch && patch.projectKey !== this.draft.projectKey) this.draft.requires = [];
         this.draft = { ...this.draft, ...patch };
         this.dirty = true;
         const hadBanner = Boolean(this.validationError || this.conflictNotice);
@@ -120,6 +143,7 @@ export class TaskDrawerController {
       onDelete: mode === "edit" && task
         ? () => {
             void (async () => {
+              if (task.successors?.length) return void new Notice("请先解除后续任务的前置关系：" + task.successors.join("、"));
               const deleted = await taskSyncService.deleteTaskWithUndo(task);
               if (!deleted) {
                 new Notice("删除失败，任务可能已被外部修改");
@@ -160,11 +184,23 @@ export class TaskDrawerController {
           this.render();
           return;
         }
+        if (this.subtasks.some(s => !s.text.trim())) {
+          this.validationError = "请填写子任务名称，或移除空白子任务";
+          this.render();
+          return;
+        }
         this.saving = true;
         this.render();
 
         void (async () => {
           try {
+            if (this.draft.requires?.length || task?.completed) {
+              const error = flowError(await taskSyncService.getTasks(this.draft.projectKey), {
+                id: task?.id, text: title, completed: !!task?.completed,
+                requires: this.draft.requires, subtasks: this.subtasks,
+              });
+              if (error) throw Error(error);
+            }
             if (mode === "create") {
               const targetProj = projects.find((p) => p.key === this.draft.projectKey);
               const res = await taskSyncService.createTaskWithDetails(this.draft.projectKey, {
@@ -175,6 +211,7 @@ export class TaskDrawerController {
                 priority: fromDrawerPriority(this.draft.priority),
                 linkedFile: this.draft.linkedFile,
                 notes: this.draft.notes,
+                state: this.draft.state, requires: this.draft.requires,
                 subtasks: this.subtasks,
                 expectedProjectId: targetProj?.projectId,
                 requestId: this.requestId,
@@ -203,6 +240,7 @@ export class TaskDrawerController {
                 priority: fromDrawerPriority(this.draft.priority),
                 linkedFile: this.draft.linkedFile,
                 notes: this.draft.notes,
+                state: this.draft.state, requires: this.draft.requires,
                 subtasks: this.subtasks,
               },
               task,
@@ -226,5 +264,7 @@ export class TaskDrawerController {
     });
     const input = this.host.querySelector<HTMLInputElement>(".zd-task-drawer__subtask-add input");
     if (input) input.value = pending;
+    const body = this.host.querySelector(".zd-task-drawer__body");
+    if (body) body.scrollTop = scrollTop;
   }
 }

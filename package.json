@@ -1,6 +1,6 @@
 {
   "name": "zendian",
-  "version": "5.0.01 preview",
+  "version": "5.0.02 preview",
   "description": "A personal knowledge and project workspace for Obsidian.",
   "main": "dist/main.js",
   "scripts": {
@@ -13,7 +13,9 @@
     "check:safety": "node scripts/check-safety-contract.mjs",
     "check:css": "node scripts/check-css-contract.mjs",
     "check:typewriter": "node scripts/check-typewriter-contract.mjs",
-    "check": "npm run typecheck && npm run check:settings && npm run check:safety && npm run check:css && npm run check:typewriter && npm run check:projects && npm run check:ai",
+    "check": "npm run typecheck && npm run check:settings && npm run check:safety && npm run check:css && npm run check:typewriter && npm run check:projects && npm run check:ai && npm run check:bore",
+    "check:bore:bundle": "cd vendor/bore && node node_modules/vitest/vitest.mjs run bore.bundle.smoke.ts",
+    "check:bore": "cd vendor/bore && node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript/bin/tsc --noEmit -p tests && node node_modules/vitest/vitest.mjs run --maxWorkers=2",
     "check:ai": "node scripts/check-ai-bridge.mjs",
     "check:projects": "node scripts/check-project-behavior.mjs && node scripts/check-project-view-lifecycle.mjs && node scripts/check-project-report.mjs && node scripts/check-home-workspace.mjs"
   },

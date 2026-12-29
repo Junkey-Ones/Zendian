@@ -1,5 +1,5 @@
 import { isProjectData } from "./project-validation";
-import { App } from "obsidian";
+import { App, TFile } from "obsidian";
 import type { ProjectConsoleData } from "../types";
 
 export interface RegisteredProject {
@@ -15,11 +15,25 @@ export interface RegisteredProject {
 export class ProjectRegistry {
   constructor(private app: App) {}
 
-  async discover(): Promise<{ projects: RegisteredProject[]; errors: string[] }> {
+  async openRecommendation(id:string, taskId:string, authorized:()=>boolean, current:()=>boolean,milestone?:string) {
+    if (!id || !taskId || !authorized() || !current()) throw Error("建议已失效");
+    const {projects,errors}=await this.discover(authorized);
+    const matches=projects.filter(p=>p.projectId===id);
+    const target=matches[0];
+    if (errors.length || matches.length!==1 || target.state!=="ready" || target.data.archived || !authorized() ||
+        (milestone ? target.data.timeline?.milestones?.filter(m=>m.id===milestone && !m.completed)
+                   : target.data.tasks?.filter(t=>t.id===taskId && !t.completed))?.length!==1) throw Error("项目或任务已变化");
+    const file=this.app.vault.getFileByPath(target.homePath);
+    if (!(file instanceof TFile) || !current()) throw Error("建议已失效");
+    await this.app.workspace.getLeaf("tab").openFile(file);
+  }
+
+  async discover(authorized?:()=>boolean): Promise<{ projects: RegisteredProject[]; errors: string[] }> {
     const projects: RegisteredProject[] = [];
     const errors: string[] = [];
     for (const file of this.app.vault.getFiles().filter(file => file.extension === "home" &&
       !/^ZENdian-project-staging-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\//i.test(file.path))) {
+      if (authorized && !authorized()) throw Error("授权已变化");
       try {
         const data = JSON.parse(await this.app.vault.read(file)) as ProjectConsoleData;
         if (!isProjectData(data)) {

@@ -16,3 +16,6 @@ Thumbs.db
 .codex-test-vault/
 .codex-test-vault-cross/
 .codex-package-disk-runs/
+
+/vendor/bore/main.js
+/vendor/bore/styles.css

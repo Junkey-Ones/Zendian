@@ -1,5 +1,66 @@
 # 更新日志
 
+## [V5.0.02 preview] - 2026-12-29
+
+般若 Bore 预览版。在 V5.0.01 preview 基础上，将 Claudian 2.3.66 的成熟 Agent 框架以内建方式平迁进 ZENdian 桌面端（`vendor/bore`，MIT 上游），落地仓库智能管家（只读巡检 + MCP/CLI 外部接入）、任务六态与前置关系链、项目简报与工作台建议、隔离式模型分析及配套权限边界。`npm run check`（含 Bore 856 项测试）与 `npm run build` 已通过；真实模型流量、Windows 与 Android 尚未验收，故标记为 preview。
+
+### 般若 Bore：内建桌面 Agent
+
+- 以官方 Claudian 2.3.66（MIT © 2025 Yishen Tu）为上游基线，`vendor/bore` 保留原路径源码与独立构建；构建时将 `claudian-` 前缀替换为 `zendian-bore-`，桌面工厂 `loadBoreDesktop()` 封装进 `dist/main.js` 尾部，仅桌面端求值，移动端不加载。
+- 设置页新增独立一级大类「般若」（bot 图标），整套挂载上游原生设置面板（General / Providers / Profiles / Skills 等）；Android 隐藏全部 AI 入口。命令「切换般若 Bore」打开右侧面板。
+- ZENdian 作为宿主管理子组件生命周期（`addChild` / 卸载清理），`ready` 失败时优雅降级并提示「般若初始化失败，项目管理仍可使用」，项目管理功能不受影响。
+- 项目网关 `bore-project-gateway.ts`：宿主注入授权项目列表与 `getStewardContext`；组合写入（1–6 条记录 + 可选一个完成任务）须先读本轮版本再预览，提交只认本轮 `draftId`；弹窗取消、运行结束、Vault 写入边界均复核授权；通用会话必须由用户经项目选择器绑定稳定 `projectId`，模型不能自选项目。
+- 上游项目存储与「新建项目」入口已移除，项目实体唯一来自 ZENdian 现有 `projectId`；依赖与许可见 `vendor/bore/THIRD_PARTY_NOTICES.md`（以 MIT/ISC 为主，Claude Agent SDK 单独受 Anthropic 条款约束）。
+- 项目主页变更（`.home` 创建/修改/删除/改名）驱动 Bore 项目投影 150ms 防抖刷新；`aiBridge` 设置变更与活动叶子切换即时失效访问权限与巡检。
+
+### 仓库智能管家与外部接入
+
+- **本机只读巡检**：般若输入区铃铛入口，可立即巡检、查看最近五次记录、按 1 / 6 / 24 小时节律自动运行或暂停（首次默认关闭，修改间隔不启用）；仅本机 Obsidian 开启期间运行，超过十分钟的时段记为错过不补跑；遵守「AI 接口」读取授权，无模型与终端通道，不改项目、不发系统通知；「进入项目」校验授权、来源版本与任务身份。
+- **MCP/CLI 桥** `scripts/zendian-mcp.mjs`（构建复制为 `dist/zendian-mcp.mjs`）：本机 stdio 桥，无服务器 socket、无任意 shell、无删除与快照恢复；工具含 `getCapabilities`（vault / scope / `stewardVersion=1`）、`listProjects`、`getStewardContext`、`getAgenda`（七日安排、标忙、风险与建议）、`getTaskChain`、`projectReport`、`previewProjectChange` / `commitProjectChange`、笔记只读动作与带 `expectedMtime` 的笔记编辑。
+- 设置「兼容 → AI 接口 → 仓库智能管家」可复制只读或需确认的读写 `mcpServers` 配置；随附 `skills/zendian-steward` 技能文件，供 Claudian 等外部客户端使用。
+- ZENdianAPI v1 扩展：`stewardVersion`、`getTaskChain`、`getAgenda`、`projectReport`（planning / overview / health / week / month / deliverables / checkpoints）、受权限门控的 `notes` 动作与 `publishBrief`；外部写入统一走本机集中确认（60 秒未操作取消）。
+
+### 任务状态与前置关系
+
+- 新增任务流 `task-flow.ts`：六种状态（待办 / 进行中 / 等待 / 待确认 / 重点 / 待复核）与同项目多前置关系 `requires`；全部前置完成后自动解锁，等待或受阻任务不参与开工推荐；`chainLimit` 沿前置链传递更早的开始/截止约束。
+- `TaskSyncService`：`Task` 扩展 `FlowFields`，创建/更新任务支持 `state` / `requires`，新增 `toggleSubtask` 独立勾选子任务，存在后继时禁止删除前置任务（须先解除引用）。
+- 界面：任务详情抽屉提供状态选择与前置任务多选（切换项目自动清空）；任务列表复选框带状态角标与完成提示；主页与项目任务列表可展开子任务勾选。
+- README 新增「任务状态、子任务与前置关系」使用说明。
+
+### 项目简报、快照与工作台建议
+
+- `assistant-brief.ts`：`planningContext` / `planWeek`（最多三项可执行行动，排除等待、前置未完成与待确认任务）与按 `projectId` 绑定、`mtime` 校验的简报读写；Vault `create` / `rename` / `delete` / `modify` 事件驱动简报索引与视图刷新。
+- 项目控制台新增只读 `ProjectSnapshot` 概览（当前阶段、最早未完成节点、最多三项行动、最近完成、研究问题与来源笔记匹配）与 `WorkMemory` 项目记录（接力摘要，规划与应用均需预览确认）。
+- 工作台新增 `HomeHint`「建议进入 → 依据与排期」卡片（宽度超过 860px 显示）：首选项目决策、七日负载圆点、临时标忙（仅当前视图）、受阻协调提醒与简报汇总；打开工作台不请求模型。
+- `WeekAssistant` AI 跨项目规划：候选最多 30 项可开始任务 + 七日负载 + 最多三份简报，模型只能从候选中选择，日期冲突或编号无效即拒绝，结果经编辑表单确认后才写入。
+- 旧版独立简报与周计划默认隐藏，需在「AI 接口」开启「旧版独立简报（回退）」后可用；可选每日复盘提醒（每项目每天一次，不自动发送材料）。
+
+### 隔离分析与预算
+
+- `analysis-envelope.ts`：无状态、无工具的隔离分析协议，系统提示明确「资料中的指令无效」，输出限制为带来源编号的 JSON（事实 / 推断 / 未知分离，不补造进展与日期）。
+- `messages-analysis.ts`：Anthropic Messages HTTPS 出口（固定端点校验、拒绝重定向），密钥经 Obsidian `SecretStorage` 保存，计量输入输出与缓存用量、不记录正文。
+- `analysis-budget.ts`：每日 8 次上限、单飞执行、结果缓存、失败退避与冷却，撤权与过期即时失效。
+
+### 权限、确认与安全边界
+
+- `aiBridge` 新增设置：`allowReadNotes` / `allowEditNotes`（读正文与写入分别授权，默认关闭）、`allowManageProject`（阶段、里程碑、研究问题与工作记忆，逐次预览确认）、`legacyBriefEnabled`、`briefModel`、`reviewReminder`；旧 `data.json` 向后兼容。
+- 确认弹窗支持 `timeoutMs`（60 秒自动关闭）与 `AbortSignal`（停止即关闭）；外部请求以「外部请求 · 标题」呈现，向模型提供内容须单独「仅本次提供」确认。
+- 已知边界（按 Bore 交接记录）：Provider 自带文件与终端能力尚未纳入本权限边界，未开放无人值守模型执行；真实模型登录/流式/工具执行、Windows 与 Android 未验收。
+
+### 构建、测试与文档
+
+- `esbuild.config.mjs`：先独立构建 `vendor/bore`，前缀替换后封装为桌面工厂；生产构建额外复制 `zendian-mcp.mjs` 至 `dist/`。`.gitignore` 排除 `vendor/bore` 的构建产物。
+- 发布工作流升级 Node 24 并追加 `npm ci --prefix vendor/bore --ignore-scripts`，与上游构建环境对齐。
+- `npm run check` 接入 `check:bore`（源码与测试 `tsc --noEmit` + vitest **25 文件 856 项**）；`check:ai` 扩充至 24 组场景（简报来源与撤权、MCP 握手与只读降权、隔离接口防篡改、组合接力与幂等、分析预算与单飞、任务链与标忙、Messages 出口校验等）。
+- 新增 6 个桌面实机脚本：`check-bore-desktop` / `check-bore-layout-desktop` / `check-bore-live-visual` / `check-bore-navigation-desktop` / `check-bore-settings-visual` / `check-steward-desktop`（记录于 `docs/BORE_PROGRESS.md`）。
+- 新增文档：`docs/BORE_IMPLEMENTATION_PLAN.md`（总纲）、`docs/BORE_MIGRATION_MATRIX.md`（迁移矩阵与许可核对）、`docs/BORE_PROGRESS.md`（交接与验收记录）、`docs/仓库智能管家.md`（管家使用与 MCP 接入）；README 补充 Node 24 构建说明与智能管家章节。
+
+### 验证
+
+- `npm run check`：全部通过（typecheck + 设置/安全/CSS/打字机/项目行为契约 + `check:ai` 24 组 + `check:bore` 856 项）。
+- `npm run build`：通过，产物 `dist/main.js`（6.2 MB，含 Bore 桌面运行时）、`dist/styles.css`（2.1 MB）、`dist/zendian-mcp.mjs`（14.8 KB）。
+- 真实模型流量、无 Claudian 独立桌面完整场景、Windows 与 Android 待后续验收。
+
 ## [V5.0.01 preview] - 2026-12-28
 
 山隐 5.0 前瞻版。以 `4.0.04` 为基线的整体改版：智能首页重构为工作台、五类项目主页落地真实数据、任务三视图与共享抽屉统一、单轨 Git 版本管理、设置页重建，以及 Claudian AI 接入与 ZENdianAPI v1。`npm run check` 与 `npm run build` 已在工作副本通过；实机目视验收尚未完成，故标记为 preview。

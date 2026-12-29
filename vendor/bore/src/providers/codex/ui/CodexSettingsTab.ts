@@ -1,0 +1,179 @@
+
+import type { ProviderCLIResolver } from '@/core/providers/types';
+import { OPENAI_PROVIDER_ICON } from '@/shared/icons';
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addCommittedChoices, addCommittedMenu } from '@/shared/settings/ChoiceSetting';
+import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
+import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
+import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
+
+import type { ProviderModelCatalog } from '../../../core/providers/models/ProviderModelCatalog';
+import type { ProviderSettingsTabRenderer } from '../../../core/providers/types';
+import { t } from '../../../i18n/i18n';
+import { renderEnvironmentSettingsSection } from '../../../shared/settings/EnvironmentSettingsSection';
+import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
+import { getCodexModelOptions } from '../modelOptions';
+import { inspectCodexInstallation } from '../runtime/CodexCLIInstallation';
+import { getCodexProviderSettings, updateCodexProviderSettings } from '../settings';
+
+export function createCodexSettingsTabRenderer(
+  codexWorkspace: { cliResolver: Pick<ProviderCLIResolver, 'reset'>; modelCatalog: ProviderModelCatalog; },
+): ProviderSettingsTabRenderer {
+  return {
+    render(container, context) {
+      const settingsBag = context.plugin.settings as unknown as Record<string, unknown>;
+      const hostnameKey = context.plugin.storage.installationKey;
+      const isWindowsHost = process.platform === 'win32';
+
+      // --- Setup ---
+
+      const installationContainer = container.createDiv();
+      const enablement = createProviderEnablement(container, context, {
+        getHasEnabledModels: () => getCodexModelOptions(getCodexProviderSettings(settingsBag)).length > 0,
+        getIsEnabled: () => getCodexProviderSettings(settingsBag).enabled,
+        providerId: 'codex',
+        providerName: 'Codex',
+      });
+
+      const getCliPathCopy = (): { placeholder: string } => {
+        if (!isWindowsHost) {
+          return {
+            placeholder: '/usr/local/bin/codex',
+          };
+        }
+
+        if (getCodexProviderSettings(settingsBag).installationMethod === 'wsl') {
+          return {
+            placeholder: 'codex',
+          };
+        }
+
+        return {
+          placeholder: 'C:\\Users\\you\\AppData\\Roaming\\npm\\codex.exe',
+        };
+      };
+
+      const cliPathControl = renderCLIInstallationSetting({
+        cliName: 'Codex CLI',
+        icon: OPENAI_PROVIDER_ICON,
+        inspect: () => inspectCodexInstallation(context.plugin.getRuntimeHost('codex')),
+        container: installationContainer,
+        renderEnablement: enablement.render,
+        getValue: () => {
+          const config = getCodexProviderSettings(settingsBag);
+          return config.cliPathsByHost[hostnameKey] ?? '';
+        },
+        name: t('settings.codex.cliPath.name'),
+        onChange: async (value) => {
+          const cliPathsByHost = {
+            ...getCodexProviderSettings(settingsBag).cliPathsByHost,
+          };
+          if (value) {
+            cliPathsByHost[hostnameKey] = value;
+          } else {
+            delete cliPathsByHost[hostnameKey];
+          }
+
+          await context.plugin.applyProviderRuntimeSettings(
+            ['codex'],
+            (settings) => {
+              updateCodexProviderSettings(settings, { cliPathsByHost });
+            },
+            () => codexWorkspace.cliResolver.reset(),
+          );
+        },
+        placeholder: getCliPathCopy().placeholder,
+        validate: value => validateExecutionTargetCLIPath(value, getCodexProviderSettings(settingsBag)),
+      });
+
+      const stopTarget = renderExecutionTargetSettings({
+        providerId: 'codex', textEdits: context.textEdits, controls: context.controls,
+        container, providerName: 'Codex',
+        getValue: () => getCodexProviderSettings(settingsBag),
+        onChange: async updates => {
+          await context.plugin.applyProviderRuntimeSettings(
+            ['codex'],
+            settings => { updateCodexProviderSettings(settings, updates); },
+            () => codexWorkspace.cliResolver.reset(),
+          );
+        },
+        onRefresh: () => {
+          cliPathControl.setPlaceholder(getCliPathCopy().placeholder);
+          cliPathControl.revalidate();
+          void cliPathControl.refresh();
+        },
+      });
+
+      // --- Models ---
+
+      new AccessibleSetting(container).setName(t('settings.models')).setHeading();
+
+      const modelPicker = renderProviderModelsSection(container, 'codex', 'Codex', codexWorkspace.modelCatalog, context.textEdits, () => enablement.refresh());
+
+      // --- Responses ---
+
+      new AccessibleSetting(container).setName(t('settings.responses')).setHeading();
+
+      const save = async (updates: Parameters<typeof updateCodexProviderSettings>[1]): Promise<void> => {
+        await context.plugin.mutateSettings(settings => { updateCodexProviderSettings(settings, updates); });
+      };
+      const styleSetting = new AccessibleSetting(container)
+        .setName(t('settings.codex.responseStyle.name'))
+        .setDesc(t('settings.codex.responseStyle.desc'));
+      addCommittedMenu(context.controls, styleSetting, [
+        ['none', t('settings.codex.responseStyle.neutral')],
+        ['pragmatic', t('settings.codex.responseStyle.pragmatic')],
+        ['friendly', t('settings.codex.responseStyle.friendly')],
+      ], () => getCodexProviderSettings(settingsBag).responseStyle, responseStyle => save({ responseStyle }));
+
+      const verbositySetting = new AccessibleSetting(container)
+        .setName(t('settings.codex.responseVerbosity.name'))
+        .setDesc(t('settings.codex.responseVerbosity.desc'));
+      addCommittedMenu(context.controls, verbositySetting, [
+        ['default', t('settings.codex.responseVerbosity.default')],
+        ['low', t('settings.codex.responseVerbosity.low')],
+        ['medium', t('settings.codex.responseVerbosity.medium')],
+        ['high', t('settings.codex.responseVerbosity.high')],
+      ], () => getCodexProviderSettings(settingsBag).responseVerbosity, responseVerbosity => save({ responseVerbosity }));
+
+      const summarySetting = new AccessibleSetting(container)
+        .setName(t('settings.codex.reasoningSummary.name'))
+        .setDesc(t('settings.codex.reasoningSummary.desc'));
+      addCommittedMenu(context.controls, summarySetting, [
+        ['none', t('settings.codex.reasoningSummary.off')],
+        ['auto', t('settings.codex.reasoningSummary.auto')],
+        ['concise', t('settings.codex.reasoningSummary.concise')],
+        ['detailed', t('settings.codex.reasoningSummary.detailed')],
+      ], () => getCodexProviderSettings(settingsBag).reasoningSummary, reasoningSummary => save({ reasoningSummary }));
+
+      // --- Safety ---
+
+      new AccessibleSetting(container).setName(t('settings.safety')).setHeading();
+
+      const sandboxSetting = new AccessibleSetting(container)
+        .setName(t('settings.codexSandbox.name'))
+        .setDesc(t('settings.codexSandbox.desc'));
+      addCommittedChoices(context.controls, sandboxSetting, [
+        ['read-only', t('settings.codex.safeMode.readOnly')],
+        ['workspace-write', t('settings.codex.safeMode.workspaceWrite')],
+      ], () => getCodexProviderSettings(settingsBag).safeMode, safeMode => save({ safeMode }));
+
+      // --- Environment ---
+
+      const stopEnvironment = renderEnvironmentSettingsSection({
+        textEdits: context.textEdits,
+        container,
+        plugin: context.plugin,
+        scope: 'provider:codex',
+        heading: t('settings.environment'),
+        name: t('settings.codex.environment.name'),
+        desc: t('settings.codex.environment.desc'),
+        placeholder: `OPENAI_API_KEY=your-key\nOPENAI_BASE_URL=https://api.openai.com/v1\nCODEX_SANDBOX=workspace-write`,
+      });
+      return {
+        refresh: () => modelPicker.refresh(),
+        dispose() { stopTarget(); stopEnvironment(); modelPicker.dispose(); },
+      };
+    },
+  };
+}

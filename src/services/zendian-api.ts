@@ -1,3 +1,7 @@
+import {projectRecords,type RecordLease,type RecordRequest} from "./project-records";
+import { taskChain, flowError, isTaskState, taskMarks, type FlowFields } from "./task-flow";
+import { isTaskScheduleValid } from "./task-schedule";
+import { validateNextAction, projectDecision, validateBrief, saveBrief, type BriefInput } from "./assistant-brief";
 /**
  * ZENdianAPI v1 — 面向 Claudian 与外部协作工具的版本化受控接口。
  *
@@ -8,6 +12,7 @@
  * 4. 所有查询结果均返回纯数据快照（不包含可变内部缓存引用）。
  */
 
+import { runNoteAction, type NoteAction, type NoteRequest } from "./vault-assistant";
 import type { App } from "obsidian";
 import type { AiBridgeScope, AiBridgeSettings } from "../types/settings.types";
 import type { Task, TaskPriority, TaskSyncService } from "./TaskSyncService";
@@ -34,11 +39,16 @@ export interface ApiResult<T = unknown> {
 }
 
 export interface ApiCapabilities {
+  stewardVersion: 1;
   version: 1;
   scope: AiBridgeScope;
   allowReadProject: boolean;
+  allowManageProject: boolean;
   allowManageTasks: boolean;
   allowMaintainTags: boolean;
+  confirmTaskWrites: boolean;
+  allowReadNotes: boolean;
+  allowEditNotes: boolean;
   deleteFilesAllowed: false;
   currentProjectPath: string | null;
   claudian: ClaudianBridgeProbe;
@@ -66,7 +76,12 @@ export interface ApiTaskQueryOptions {
   limit?: number;
 }
 
-export interface ApiTaskItem {
+export interface ApiTaskItem extends FlowFields {
+  subtasks?: Task["subtasks"];
+  chainLimit?: import("./task-flow").ChainLimit;
+  blockedBy?: string[];
+  successors?: string[];
+  progress?: number;
   id: string;
   projectPath: string;
   projectName: string;
@@ -81,7 +96,8 @@ export interface ApiTaskItem {
   notes?: string;
 }
 
-export interface ApiCreateTaskOptions {
+export interface ApiCreateTaskOptions extends FlowFields {
+  subtasks?: Task["subtasks"];
   projectPath: string;
   expectedProjectId?: string | null;
   text: string;
@@ -90,6 +106,7 @@ export interface ApiCreateTaskOptions {
   dueTime?: string;
   priority?: TaskPriority;
   tags?: string[];
+  notes?: string;
   requestId?: string;
 }
 
@@ -100,7 +117,8 @@ export interface ApiCompleteTaskOptions {
   completed?: boolean;
 }
 
-export interface ApiUpdateTaskOptions {
+export interface ApiUpdateTaskOptions extends FlowFields {
+  subtasks?: Task["subtasks"];
   projectPath: string;
   taskId: string;
   expectedProjectId?: string | null;
@@ -116,6 +134,15 @@ export interface ApiUpdateTaskOptions {
 export interface ZENdianAPIV1 {
   readonly version: 1;
   getCapabilities(): ApiCapabilities;
+  getStewardContext(input:Pick<RecordRequest,"projectPath"|"expectedProjectId">):Promise<ApiResult>;
+  getProjectSnapshot(input:RecordRequest):Promise<ApiResult>;
+  previewProjectChange(input:RecordRequest,lease?:RecordLease):Promise<ApiResult>;
+  commitProjectChange(input:RecordRequest,lease?:RecordLease):Promise<ApiResult>;
+  notes(action: NoteAction, options: NoteRequest): Promise<ApiResult>;
+  getTaskChain(options: { projectPath: string; taskId: string }): Promise<ApiResult>;
+  getAgenda(options?: { unavailable?: string[] }): Promise<ApiResult>;
+  publishBrief(options: BriefInput & { sourceMtime: number }): Promise<ApiResult>;
+  projectReport(options: { projectPath: string; report: string }): Promise<ApiResult>;
   listProjects(options?: { includeArchived?: boolean }): Promise<ApiResult<ApiProjectSummary[]>>;
   queryTasks(options?: ApiTaskQueryOptions): Promise<ApiResult<ApiTaskItem[]>>;
   getUnscheduledTasks(options?: { projectPath?: string; limit?: number }): Promise<ApiResult<ApiTaskItem[]>>;
@@ -132,14 +159,23 @@ export interface CreateZENdianAPIOptions {
   app: App;
   getAiSettings: () => AiBridgeSettings;
   getCurrentProjectPath?: () => string | null;
-  taskSyncService: Pick<TaskSyncService, "getTasks" | "addTask" | "toggleTask" | "updateTask">;
+  taskSyncService: Pick<TaskSyncService, "getTasks" | "addTask" | "toggleTask" | "updateTask"> & Partial<Pick<TaskSyncService,"logCompletion">>;
   listRawProjects?: () => Promise<ApiProjectSummary[]>;
   now?: () => Date;
+  onBrief?: (path: string) => void;
+  report?: (path: string, report: string) => Promise<unknown>;
+  isActive?: () => boolean;
+  confirmTaskWrite?: (title: string, message: string, signal?:AbortSignal) => Promise<boolean>;
 }
 
 const API_METHODS = Object.freeze([
-  "getCapabilities",
+  "getCapabilities", "getStewardContext", "getProjectSnapshot", "previewProjectChange", "commitProjectChange",
   "listProjects",
+  "notes",
+  "projectReport",
+  "getTaskChain",
+  "getAgenda",
+  "publishBrief",
   "queryTasks",
   "getUnscheduledTasks",
   "getStaleProjects",
@@ -192,12 +228,22 @@ async function runWithProjectLock<T>(projectPath: string, fn: () => Promise<T>):
 export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
   const getNow = () => (deps.now ? deps.now() : new Date());
 
-  const readProjectsInternal = async (): Promise<ApiProjectSummary[]> => {
+  const readProjectsInternal = async (writePath?: string): Promise<ApiProjectSummary[]> => {
     if (deps.listRawProjects) {
       const list = await deps.listRawProjects();
       return list.map((p) => ({ ...p }));
     }
     const discovery = await new ProjectRegistry(deps.app).discover();
+    if (writePath) {
+      const contains = (folder: string) => !!folder && folder !== "/" && writePath.startsWith(folder + "/");
+      const invalid = discovery.projects.some(p => contains(p.folderPath) && !["ready", "legacy"].includes(p.state));
+      const damaged = discovery.errors.some(home => {
+        const folder = home.split("/").slice(0, -1);
+        if (folder[folder.length - 1] === "00 控制台") folder.pop();
+        return contains(folder.join("/"));
+      });
+      if (invalid || damaged) throw Error("项目身份不明确或项目文件损坏");
+    }
     return discovery.projects
       .filter((p) => p.state === "ready" || p.state === "legacy")
       .map((p) => ({
@@ -211,7 +257,17 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
       }));
   };
 
+  const invalidScope = (): ApiResult<never> | null => {
+    if (deps.isActive && !deps.isActive()) return { ok: false, error: "插件已卸载，请重新连接" };
+    if (!["current-project", "all-projects", "readonly"].includes(deps.getAiSettings().scope)) {
+      return { ok: false, error: "授权范围无效" };
+    }
+    return null;
+  };
+
   const checkReadAllowed = (targetPath?: string): ApiResult<never> | null => {
+    const invalid = invalidScope();
+    if (invalid) return invalid;
     const s = deps.getAiSettings();
     if (!s.allowReadProject) {
       return { ok: false, error: "未开启「读取项目资料」权限" };
@@ -230,6 +286,8 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
 
   /** 当授权范围为 current-project 时，过滤可读取的项目集合 */
   const scopeReadableProjects = (projects: ApiProjectSummary[]): ApiResult<ApiProjectSummary[]> => {
+    const denied = checkReadAllowed();
+    if (denied) return denied;
     const s = deps.getAiSettings();
     if (s.scope !== "current-project") return { ok: true, data: projects };
     const current = normalizePath(deps.getCurrentProjectPath?.());
@@ -240,6 +298,8 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
   };
 
   const checkWriteScope = (targetPath: string, perm: "tasks" | "tags"): ApiResult<never> | null => {
+    const invalid = invalidScope();
+    if (invalid) return invalid;
     const s = deps.getAiSettings();
     if (s.scope === "readonly") {
       return { ok: false, error: "当前处于「只读模式」，已阻止写入操作" };
@@ -285,6 +345,52 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
     return { ok: true, data: project };
   };
 
+  const authorizeTask = async (
+    project: ApiProjectSummary, action: string,
+    options: ApiCreateTaskOptions | ApiUpdateTaskOptions | ApiCompleteTaskOptions,
+    task?: Task,
+  ): Promise<ApiResult<never> | null> => {
+    const denied = checkWriteScope(project.path, "tasks");
+    if (denied) return denied;
+    const patch = options as ApiUpdateTaskOptions;
+    if (patch.state !== undefined && !isTaskState(patch.state)) return { ok: false, error: "无效任务状态" };
+    if (patch.subtasks !== undefined && (!Array.isArray(patch.subtasks) || patch.subtasks.some(s =>
+      typeof s?.text !== "string" || !s.text.trim() || typeof s.completed !== "boolean"))) return { ok:false, error:"无效子任务" };
+    const all = await deps.taskSyncService.getTasks(project.path);
+    const issue = flowError(all, { id: task?.id, text: patch.text ?? task?.text ?? "",
+      completed: "completed" in options ? !!options.completed : !!task?.completed,
+      requires: patch.requires ?? task?.requires, subtasks: patch.subtasks ?? task?.subtasks });
+    if (issue) return { ok: false, error: issue };
+    if (!deps.confirmTaskWrite) return null;
+    const readDenied = checkReadAllowed(project.path);
+    if (readDenied) return readDenied;
+    const fields = [
+      ["text", "名称"], ["startDate", "开始"], ["due", "截止"], ["dueTime", "时间"],
+      ["priority", "优先级"], ["tags", "标签"], ["notes", "备注"],
+    ] as const;
+    const details = fields.flatMap(([key, label]) => {
+      if (!Object.prototype.hasOwnProperty.call(options, key)) return [];
+      const value = (options as ApiUpdateTaskOptions)[key];
+      return [label + "：" + (Array.isArray(value) ? value.join("、") : value || "清空")];
+    });
+    if (patch.state) details.push("状态：" + taskMarks[patch.state][1]);
+    if (patch.requires) details.push("前置任务：" + (patch.requires.map(id => all.find(t => t.id === id)?.text + " (" + id + ")").join("、") || "清空"));
+    if (patch.subtasks) details.push("替换子任务清单：" + (patch.subtasks.map(s => "\n" + (s.completed ? "☑ " : "☐ ") + s.text).join("") || "清空"));
+    const message = ["项目：" + project.path, ...(task ? ["任务：" + task.text, "ID：" + task.id] : []), ...details].join("\n");
+    if (!await deps.confirmTaskWrite(action, message)) return { ok: false, error: "用户取消了操作" };
+    const after = checkWriteScope(project.path, "tasks");
+    if (after) return after;
+    const checked = await resolveProjectOrError(project.path, project.projectId);
+    if (!checked.ok) return { ok: false, error: checked.error };
+    if (task) {
+      const latest = (await deps.taskSyncService.getTasks(project.path)).find(t => t.id === task.id);
+      if (!latest || latest.text !== task.text || latest.completed !== task.completed) {
+        return { ok: false, error: "确认期间任务已变化，请重新查询" };
+      }
+    }
+    return checkReadAllowed(project.path) ?? checkWriteScope(project.path, "tasks");
+  };
+
   const toApiTask = (task: Task, project: ApiProjectSummary): ApiTaskItem => ({
     id: task.id,
     projectPath: project.path,
@@ -292,6 +398,9 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
     projectId: project.projectId,
     text: task.text,
     completed: Boolean(task.completed),
+    state: task.state, requires: task.requires?.slice(), subtasks: structuredClone(task.subtasks),
+    chainLimit: task.chainLimit && { ...task.chainLimit },
+    blockedBy: task.blockedBy?.slice(), successors: task.successors?.slice(), progress: task.progress,
     startDate: task.startDate,
     due: task.due,
     dueTime: task.dueTime,
@@ -300,22 +409,107 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
     notes: task.notes,
   });
 
+  const records=projectRecords({
+    app:deps.app, tasks:path=>deps.taskSyncService.getTasks(path), confirm:deps.confirmTaskWrite,
+    manageTasks:path=>!!deps.confirmTaskWrite&&!checkWriteScope(path,"tasks"),
+    completed:(path,taskId,id)=>deps.taskSyncService.logCompletion?.(path,taskId,true,id),
+    notes:()=>deps.getAiSettings().allowReadNotes===true,
+    allowed:(path,write)=>!checkReadAllowed(path)&&(!write||(deps.getAiSettings().scope!=="readonly"&&deps.getAiSettings().allowManageProject===true)),
+    resolve:async(path,id)=>(await resolveProjectOrError(path,id)).ok,
+  });
   const api: ZENdianAPIV1 = {
+    getStewardContext:r=>records("context",r),
+    getProjectSnapshot:r=>records("read",r),
+    previewProjectChange:(r,lease)=>records("preview",r,lease),
+    commitProjectChange:(r,lease)=>records("commit",r,lease),
     version: 1,
 
     getCapabilities(): ApiCapabilities {
       const s = deps.getAiSettings();
+      const active = !invalidScope();
       return {
-        version: 1,
+        version: 1, stewardVersion: 1,
         scope: s.scope,
-        allowReadProject: Boolean(s.allowReadProject),
-        allowManageTasks: Boolean(s.allowManageTasks) && s.scope !== "readonly",
-        allowMaintainTags: Boolean(s.allowMaintainTags) && s.scope !== "readonly",
+        allowReadProject: active && Boolean(s.allowReadProject),
+        allowManageProject: active && s.allowReadProject && s.allowManageProject===true && s.scope!=="readonly" && !!deps.confirmTaskWrite,
+        allowManageTasks: active && Boolean(s.allowManageTasks) && s.scope !== "readonly",
+        allowMaintainTags: active && Boolean(s.allowMaintainTags) && s.scope !== "readonly",
+        allowReadNotes: active && s.allowReadNotes === true && s.allowReadProject,
+        allowEditNotes: active && s.allowEditNotes === true && s.allowReadNotes === true && s.allowReadProject && s.scope !== "readonly",
+        confirmTaskWrites: Boolean(deps.confirmTaskWrite),
         deleteFilesAllowed: false,
-        currentProjectPath: normalizePath(deps.getCurrentProjectPath?.()) || null,
+        currentProjectPath: active && s.allowReadProject ? normalizePath(deps.getCurrentProjectPath?.()) || null : null,
         claudian: probeClaudianBridge(deps.app),
         methods: API_METHODS,
       };
+    },
+
+    async notes(action, options) {
+      return runNoteAction({
+        app: deps.app, settings: deps.getAiSettings, current: deps.getCurrentProjectPath ?? (() => null),
+        active: () => !invalidScope(), projects: readProjectsInternal, confirm: deps.confirmTaskWrite,
+      }, action, structuredClone(options));
+    },
+
+    async getTaskChain({projectPath,taskId}) {
+      if (!normalizePath(projectPath) || !taskId) return {ok:false,error:"请指定项目路径和任务 ID"};
+      const result = await api.queryTasks({projectPath});
+      if (!result.ok || !result.data) return result;
+      const chain = taskChain(result.data, taskId);
+      return chain ? {ok:true,data:{projectPath,...chain}} : {ok:false,error:"未找到该任务"};
+    },
+
+    async getAgenda({ unavailable = [] } = {}) {
+      if (!Array.isArray(unavailable) || unavailable.length > 7 || unavailable.some(day => !day || !isValidYmd(day))) {
+        return { ok: false, error: "请提供最多七个有效的不可安排日期" };
+      }
+      const projects = await api.listProjects();
+      if (!projects.ok || !projects.data) return projects;
+      const active = new Set(projects.data.filter(p => !p.archived).map(p => p.path));
+      const result = await api.queryTasks({ completed: false });
+      if (!result.ok || !result.data) return result;
+      const today = formatDate(getNow());
+      const pending = result.data.filter(t => active.has(t.projectPath));
+      const { plan: { week, suggestions, overdue, risks }, task, why, coordinate } = projectDecision(pending, today, unavailable);
+      const decision = task ? {projectId:task.projectId,projectPath:task.projectPath,taskId:task.id,why,coordinate} : null;
+      return { ok: true, data: { today, pending: pending.length, decision, overdue, week, suggestions, riskCount: risks.length, risks: risks.slice(0,10) } };
+    },
+
+    async publishBrief(options) {
+      const input = structuredClone(options);
+      const path = input.projectPath;
+      const canSave = () => !checkReadAllowed(path) && deps.getAiSettings().scope !== "readonly" &&
+        deps.getAiSettings().allowReadNotes === true && !!deps.confirmTaskWrite;
+      if (!canSave()) return { ok: false, error: "请授权项目笔记读取并退出只读模式" };
+      const checked = await resolveProjectOrError(path, input.expectedProjectId);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      try {
+        const b = validateBrief(deps.app, input);
+        if (input.sourceMtime !== b.sourceMtime) return { ok: false, error: "请重新读取依据笔记并更新分析" };
+        validateNextAction(b,await deps.taskSyncService.getTasks(path),formatDate(getNow()));
+        const message = [path, "进展：" + b.progress, "问题：" + b.blocker, "下一步：" + b.next,
+          "理由：" + b.reason, "来源：" + b.source, "建议时间：" + (b.suggestedDate || "未指定"),
+          "仅在本机展示，不创建任务。"].join("\n");
+        if (!canSave() || !await deps.confirmTaskWrite!("保存项目简报", message)) return { ok: false, error: "未确认简报" };
+        const latest = await resolveProjectOrError(path, input.expectedProjectId);
+        if (!latest.ok || !canSave() || JSON.stringify(validateBrief(deps.app,input,b.acceptedAt))!==JSON.stringify(b)) {
+          return { ok: false, error: "依据、授权或项目已变化" };
+        }
+        saveBrief(deps.app, b.expectedProjectId, b);
+        deps.onBrief?.(path);
+        return { ok: true, data: { acceptedAt: b.acceptedAt } };
+      } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "无法保存简报" }; }
+    },
+
+    async projectReport({ projectPath, report }) {
+      const denied = checkReadAllowed(projectPath);
+      if (denied) return denied;
+      const list = await api.listProjects();
+      if (!deps.report || !list.data?.some(p => p.path === projectPath)) return { ok: false, error: "项目不可用" };
+      try {
+        const data = await deps.report(projectPath, report);
+        return checkReadAllowed(projectPath) ?? { ok: true, data: structuredClone(data) };
+      } catch { return { ok: false, error: "报告不可用" }; }
     },
 
     async listProjects(options) {
@@ -346,6 +540,8 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
       const results: ApiTaskItem[] = [];
       for (const project of scopedProjects) {
         const tasks = await deps.taskSyncService.getTasks(project.path);
+        const revoked = checkReadAllowed(project.path);
+        if (revoked) return revoked;
         for (const task of tasks) {
           if (options.completed !== undefined && Boolean(task.completed) !== options.completed) continue;
           if (options.priority && (task.priority || "medium") !== options.priority) continue;
@@ -424,6 +620,7 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
     },
 
     async createTask(options) {
+      options = structuredClone(options);
       const scopeErr = checkWriteScope(options.projectPath, "tasks");
       if (scopeErr) return scopeErr;
       const title = (options.text || "").trim();
@@ -439,6 +636,9 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
       if (!checked.ok || !checked.data) return { ok: false, error: checked.error };
       const project = checked.data;
 
+      if (!isTaskScheduleValid(options.due, options.dueTime, options.startDate)) {
+        return { ok: false, error: "截止时刻需搭配日期，格式为 HH:mm" };
+      }
       const reqId = options.requestId?.trim();
       if (reqId && inFlightCreateIds.has(reqId)) {
         return { ok: true, data: { created: false, duplicateSkipped: true, message: "相同请求正在执行，已跳过" } };
@@ -460,6 +660,8 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
               data: { created: false, duplicateSkipped: true, message: "已存在相同未完成任务，已幂等跳过" },
             };
           }
+          const revoked = await authorizeTask(project, "创建任务", options);
+          if (revoked) return revoked;
           const ok = await deps.taskSyncService.addTask(project.path, title, {
             expectedProjectId: project.projectId ?? null,
             created: formatDate(getNow()),
@@ -468,6 +670,7 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
             dueTime: options.dueTime,
             priority: options.priority || "medium",
             tags: options.tags,
+            notes: options.notes, state: options.state, requires: options.requires, subtasks: options.subtasks,
           });
           if (!ok) {
             return { ok: false, error: `创建任务失败：项目「${project.name}」可能已移动或发生冲突` };
@@ -483,6 +686,7 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
     },
 
     async completeTask(options) {
+      options = structuredClone(options);
       const scopeErr = checkWriteScope(options.projectPath, "tasks");
       if (scopeErr) return scopeErr;
       const checked = await resolveProjectOrError(options.projectPath, options.expectedProjectId);
@@ -497,6 +701,8 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
       if (Boolean(task.completed) === targetCompleted) {
         return { ok: true, data: { completed: targetCompleted, taskText: task.text } };
       }
+      const revoked = await authorizeTask(project, targetCompleted ? "完成任务" : "重新打开任务", options, task);
+      if (revoked) return revoked;
       const ok = await deps.taskSyncService.toggleTask(
         project.path,
         task.line,
@@ -509,6 +715,7 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
     },
 
     async updateTask(options) {
+      options = structuredClone(options);
       const scopeErr = checkWriteScope(options.projectPath, "tasks");
       if (scopeErr) return scopeErr;
       if (!isValidYmd(options.startDate) || !isValidYmd(options.due)) {
@@ -530,14 +737,23 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
         return { ok: false, error: "截止日期不能早于开始日期" };
       }
 
+      const nextTime = "dueTime" in options ? options.dueTime : task.dueTime;
+      if (!isTaskScheduleValid(nextDue, nextTime, nextStart)) {
+        return { ok: false, error: "任务日期或截止时刻无效" };
+      }
+      const revoked = await authorizeTask(project, "修改任务", options, task);
+      if (revoked) return revoked;
       const ok = await deps.taskSyncService.updateTask(
         project.path,
         task.id,
         {
           text: nextText,
+          ...("state" in options ? { state: options.state } : {}),
+          ...("requires" in options ? { requires: options.requires } : {}),
+          ...("subtasks" in options ? { subtasks: options.subtasks } : {}),
           startDate: nextStart,
           due: nextDue,
-          dueTime: "dueTime" in options ? options.dueTime : task.dueTime,
+          dueTime: nextTime,
           priority: options.priority ?? task.priority,
           tags: options.tags ?? task.tags,
           notes: "notes" in options ? options.notes : task.notes,

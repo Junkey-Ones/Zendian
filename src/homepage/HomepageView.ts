@@ -1,3 +1,7 @@
+import { completionHint, flowLabel } from "../services/task-flow";
+import { stateIcon, stateMark } from "./components/TaskFlow";
+import { mountHomeHint, type HomeSource } from "./components/HomeHint";
+import { Platform } from "obsidian";
 import { projectPins, projectVisits, toggleProjectPin } from "./utils/ProjectVisits";
 import { mastheadText } from "./masthead";
 import type { ReadingPositionService } from "../services/ReadingPositionService";
@@ -82,6 +86,7 @@ export const VIEW_TYPE_PROJECT_CREATE = "zendian-project-create";
 export const VIEW_TYPE_HOMEPAGE_TASK_CREATE = "zendian-homepage-task-create";
 
 export interface HomepageDependencies {
+  homeSource?: () => HomeSource | undefined;
   reading: ReadingPositionService;
   settingsManager: SettingsManager;
   events: EventBus;
@@ -641,7 +646,9 @@ export class HomepageView extends ItemView {
   private renderGeneration = 0;
 
   private tasksDirty = false;
+  private readonly expandedTasks = new Set<string>();
   private weekOffset = 0;
+  private stopHint?: () => void;
   private currentPage = "home";
   private lastTabPage = "home";
   private activeSearchQuery = "";
@@ -764,13 +771,15 @@ export class HomepageView extends ItemView {
     }
   }
 
+  refreshBrief(): void { this.showWeek(this.workbenchTasks); }
+
   private showWeek(tasks: Task[]): void {
     const host = this.containerEl.querySelector<HTMLElement>(".zd-week-host");
     if (!host) return;
     const refresh = async () => {
       await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
     };
-    const edit = (task: Task) => {
+    const edit = (task: Task, suggestedStart?: string) => {
       const projects = this.allProjects.map((p) => ({
         key: p.folderPath,
         name: p.name,
@@ -778,6 +787,7 @@ export class HomepageView extends ItemView {
       }));
       new TaskDrawerModal(this.app, {
         mode: "edit",
+        suggestion: { startDate: suggestedStart },
         task,
         projects,
         taskSyncService: this.dependencies.taskSyncService,
@@ -796,7 +806,14 @@ export class HomepageView extends ItemView {
         const row = focus.createDiv({ cls: "zd-focus-row" });
         const check = row.createEl("input", { attr: { type: "checkbox", "aria-label": "完成状态 · " + task.text } });
         check.checked = task.completed;
+        const mark = stateMark(task);
+        if (mark) {
+          const label = row.createEl("label", { cls:"zd-focus-mark", attr:{title:flowLabel(task)} });
+          label.append(check,stateIcon(row.ownerDocument,mark));
+        }
         check.onchange = async () => {
+          const hint = completionHint(task);
+          if (hint) { check.checked = false; new Notice(hint); edit(task); return; }
           check.disabled = true;
           try {
             const saved = await this.dependencies.taskSyncService.toggleTask(task.projectPath, task.line, task.raw, task.completed, task.projectId);
@@ -1013,6 +1030,14 @@ export class HomepageView extends ItemView {
             await refreshHub();
           })();
         },
+        expandedTasks: this.expandedTasks,
+        onToggleSubtask: async (task,index) => {
+          try {
+            if (!await this.dependencies.taskSyncService.toggleSubtask(task,index)) new Notice("子任务已变化，请核对后重试");
+            await Promise.all([this.loadTodos(), this.loadProjects()]);
+            await refreshHub();
+          } catch { new Notice("子任务更新异常，请刷新核对"); }
+        },
         onOpenTask: openEditor,
         onPrevMonth: () => shiftMonth(-1),
         onNextMonth: () => shiftMonth(1),
@@ -1156,6 +1181,8 @@ export class HomepageView extends ItemView {
 
   private renderDashboard(): void {
     const generation = ++this.renderGeneration;
+    this.stopHint?.();
+    this.stopHint = undefined;
     this.stopClock();
     this.animationObserver?.disconnect();
     this.animationObserver = null;
@@ -1210,6 +1237,9 @@ export class HomepageView extends ItemView {
       link.createSpan({ text: name });
       setIcon(link.createSpan(), "arrow-up-right");
       link.onclick = () => this.showPage(target);
+      if (cls === "zd-focus" && Platform?.isDesktopApp && !Platform.isMobile && this.dependencies.homeSource) {
+        this.stopHint = mountHomeHint(card, this.dependencies.homeSource);
+      }
       card.createDiv({ cls });
     }
     if (settings.heatmapEnabled) this.renderHeatmap(home);
@@ -1229,6 +1259,8 @@ export class HomepageView extends ItemView {
   async onClose(): Promise<void> {
     this.refreshPage = undefined;
     ++this.renderGeneration;
+    this.stopHint?.();
+    this.stopHint = undefined;
     this.stopClock();
     this.heatmapCleanup?.();
     this.heatmapCleanup = null;
@@ -1788,6 +1820,7 @@ export class HomepageView extends ItemView {
     const projects = await this.projectScanService.getProjects(categories, archiveFolder);
     if (generation !== this.renderGeneration || !section.isConnected) return;
     this.allProjects = projects;
+    this.refreshBrief();
     if (this.currentPage === "projects") this.refreshPage?.();
     if (!settings.homepage.projectBoardEnabled) return;
 

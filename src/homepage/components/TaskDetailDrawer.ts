@@ -1,3 +1,5 @@
+import { renderFlowControls } from "./TaskFlow";
+import type { FlowFields } from "../../services/task-flow";
 /**
  * TaskDetailDrawer — 山隐任务详情与新建抽屉（纯展示控件）
  *
@@ -14,10 +16,11 @@ export interface DrawerSubtask {
   title: string;
   completed: boolean;
   onToggle: (completed: boolean) => void;
+  onRename?: (name: string) => void;
   onRemove?: () => void;
 }
 
-export interface TaskDetailDraft {
+export interface TaskDetailDraft extends FlowFields {
   title: string;
   projectKey: string;
   startDate: string;
@@ -31,6 +34,7 @@ export interface TaskDetailDraft {
 export interface TaskDetailDrawerModel {
   mode: "create" | "edit";
   draft: TaskDetailDraft;
+  flow?: Parameters<typeof renderFlowControls>[1];
   projects: readonly { key: string; name: string }[];
   subtasks?: readonly DrawerSubtask[];
   durationHint?: string;
@@ -348,6 +352,7 @@ export function renderTaskDetailDrawer(
   priField.appendChild(priLbl);
   priField.appendChild(priSeg);
   form.appendChild(priField);
+  if (model.flow) renderFlowControls(form, model.flow);
 
   // 单关联文件
   if (model.draft.linkedFile || model.onPickLinkedFile) {
@@ -408,6 +413,12 @@ export function renderTaskDetailDrawer(
     subField.appendChild(subLbl);
 
     if (subtasks.length > 0) {
+      const progress = doc.createElement("progress");
+      progress.className = "zd-flow-progress";
+      progress.max = subtasks.length;
+      progress.value = doneCount;
+      progress.setAttribute("aria-label","子任务进度");
+      subField.appendChild(progress);
       const subList = doc.createElement("div");
       subList.className = "zd-task-drawer__subtasks";
       for (const sub of subtasks) {
@@ -418,11 +429,16 @@ export function renderTaskDetailDrawer(
         const cb = doc.createElement("input");
         cb.type = "checkbox";
         cb.checked = sub.completed;
+        cb.setAttribute("aria-label","完成子任务 " + sub.title);
         cb.addEventListener("change", () => sub.onToggle(cb.checked));
 
-        const txt = doc.createElement("span");
+        const txt = doc.createElement("input");
         txt.className = "zd-task-drawer__subtask-text";
-        txt.textContent = sub.title;
+        txt.type = "text";
+        txt.value = sub.title;
+        txt.readOnly = !sub.onRename;
+        txt.setAttribute("aria-label","子任务名称 " + sub.title);
+        txt.oninput = () => sub.onRename?.(txt.value);
 
         sRow.appendChild(cb);
         sRow.appendChild(txt);

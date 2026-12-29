@@ -1,3 +1,4 @@
+import { setCompletion, describeFlow, flowError, isTaskState, type FlowFields } from "./task-flow";
 /**
  * TaskSyncService — 项目主页结构化待办服务
  *
@@ -39,7 +40,10 @@ export function getNextSevenDaysRange(referenceDate = new Date()): { startDate: 
 
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 
-export interface Task {
+export interface Task extends FlowFields {
+  chainLimit?: import("./task-flow").ChainLimit;
+  blockedBy?: string[];
+  successors?: string[];
   projectId?: string | null;
   linkedFile?: string;
   id: string;
@@ -99,7 +103,7 @@ export class TaskSyncService {
   async getTasks(projectPath: string): Promise<Task[]> {
     const record = await loadProjectHome(this.app, projectPath);
     if (!record) return [];
-    return record.data.tasks.map((task, index) => this.toTask(task, index, projectPath, record.data.projectId ?? null));
+    return describeFlow(record.data.tasks.map((task, index) => this.toTask(task, index, projectPath, record.data.projectId ?? null)));
   }
 
   async getTaskStats(projectPath: string): Promise<TaskStats> {
@@ -126,22 +130,18 @@ export class TaskSyncService {
       if (index < 0) return false;
       const task = data.tasks[index];
       if (expectedCompleted !== undefined && task.completed !== expectedCompleted) return false;
-      task.completed = !task.completed;
-      task.completedAt = task.completed ? new Date().toISOString() : undefined;
-      task.updatedAt = new Date().toISOString();
-      (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: task.completed ? "task-completed" : "task-reopened", taskId: task.id!, text: task.text, timestamp: task.updatedAt });
+      if (!setCompletion(data, task, !task.completed)) return false;
       toggledTaskId = task.id ?? expectedRaw ?? null;
       nowCompleted = task.completed;
       resolvedProjectId = data.projectId;
     });
-    if (saved && toggledTaskId) {
-      this.activityLog?.logActivity(
-        nowCompleted ? "task_completed" : "task_reopened",
-        projectPath,
-        { taskId: toggledTaskId, ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}) },
-      );
-    }
+    if (saved && toggledTaskId) this.logCompletion(projectPath, toggledTaskId, nowCompleted, resolvedProjectId);
     return saved;
+  }
+
+  logCompletion(projectPath: string, taskId: string, completed: boolean, projectId?: string) {
+    this.activityLog?.logActivity(completed ? "task_completed" : "task_reopened",
+      projectPath, { taskId, ...(projectId ? { projectId } : {}) });
   }
 
   async addTask(
@@ -153,10 +153,17 @@ export class TaskSyncService {
       dueTime?: string;
       priority?: TaskPriority;
       created?: string;
+      state?: Task["state"];
+      requires?: string[];
+      subtasks?: Task["subtasks"];
       tags?: string[];
+      notes?: string;
       expectedProjectId?: string | null;
     },
   ): Promise<boolean> {
+    if (options?.state !== undefined || options?.requires !== undefined || options?.subtasks !== undefined) {
+      return (await this.createTaskWithDetails(projectPath, { ...options, text })).ok;
+    }
     const cleanText = text.trim();
     if (!cleanText || !isTaskScheduleValid(options?.due, options?.dueTime, options?.startDate)) return false;
     const now = new Date();
@@ -169,6 +176,7 @@ export class TaskSyncService {
       due: options?.due,
       dueTime: options?.dueTime,
       priority: options?.priority ? TO_STORAGE_PRIORITY[options.priority] : "P2",
+      notes: options?.notes?.trim() || undefined,
       tags: options?.tags?.map((tag) => tag.trim()).filter(Boolean),
       updatedAt: now.toISOString(),
     };
@@ -198,6 +206,8 @@ export class TaskSyncService {
       tags?: string[];
       linkedFile?: string;
       notes?: string;
+      state?: Task["state"];
+      requires?: string[];
       subtasks?: ProjectConsoleTask["subtasks"];
       expectedProjectId?: string | null;
       requestId?: string;
@@ -240,6 +250,8 @@ export class TaskSyncService {
       tags: [...new Set(input.tags?.map(t => t.trim()).filter(Boolean) || [])],
       linkedFile: linked || undefined,
       notes: cleanNotes || undefined,
+      state: input.state,
+      requires: input.requires?.slice(),
       subtasks: hasSubtasks ? cleanSubtasks : undefined,
       progress,
       updatedAt: now.toISOString(),
@@ -248,6 +260,7 @@ export class TaskSyncService {
     const saved = await mutateProjectHome(this.app, projectPath, (data) => {
       if (data.archived) return false;
       if (input.expectedProjectId !== undefined && (data.projectId ?? null) !== input.expectedProjectId) return false;
+      if ((task.state !== undefined && !isTaskState(task.state)) || flowError(data.tasks, task)) return false;
       data.tasks.push(task);
       (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: "task-created", taskId: id, text: task.text, timestamp: now.toISOString() });
       data.updatedAt = this.formatDate(now);
@@ -280,6 +293,7 @@ export class TaskSyncService {
       const index = this.resolveTaskIndex(data.tasks, lineNumber, expectedRaw);
       if (index < 0) return false;
       const task = data.tasks[index];
+      if (data.tasks.some(t => t.requires?.includes(task.id!))) return false;
       if (expected && expected.storageSnapshot !== JSON.stringify(task)) return false;
       // Assign the same identity that prepareWrite would generate for a legacy project.
       data.projectId ||= globalThis.crypto.randomUUID();
@@ -289,6 +303,14 @@ export class TaskSyncService {
       data.updatedAt = this.getToday();
     });
     return saved ? deleted : null;
+  }
+
+  async toggleSubtask(source: Task, index: number): Promise<boolean> {
+    if (source.completed || !source.subtasks?.[index]) return false;
+    const subtasks = source.subtasks.map((sub,i) => i === index ? { ...sub, completed: !sub.completed } : sub);
+    return this.updateTask(source.projectPath, source.id, {
+      text: source.text, due: source.due, dueTime: source.dueTime, priority: source.priority, subtasks,
+    }, source);
   }
 
   async updateTask(
@@ -303,6 +325,8 @@ export class TaskSyncService {
       tags?: string[];
       linkedFile?: string;
       notes?: string;
+      state?: Task["state"];
+      requires?: string[];
       subtasks?: ProjectConsoleTask["subtasks"];
     },
     expected?: Task,
@@ -330,13 +354,20 @@ export class TaskSyncService {
           value.priority || "medium",
           value.linkedFile || "",
           value.tags || [],
+          ...("state" in updates ? [value.state ?? "todo"] : []),
+          ...("requires" in updates ? [value.requires ?? []] : []),
           ...("notes" in updates ? [value.notes || ""] : []),
           ...("subtasks" in updates ? [value.subtasks || []] : []),
         ]);
         if (editable(current) !== editable(expected)) return false;
       }
+      if ("state" in updates) {
+        if (!isTaskState(updates.state)) return false;
+        task.state = updates.state;
+      }
+      if ("requires" in updates) task.requires = updates.requires?.slice();
       task.text = updates.text.trim();
-      task.linkedFile = linked || undefined;
+      if ("linkedFile" in updates) task.linkedFile = linked || undefined;
       task.startDate = startDate || undefined;
       task.due = updates.due || undefined;
       task.dueTime = updates.dueTime || undefined;
@@ -347,13 +378,15 @@ export class TaskSyncService {
         task.notes = cleanNotes || undefined;
       }
       if ("subtasks" in updates) {
+        const hadChildren = task.subtasks?.length;
         const cleanSubtasks = updates.subtasks?.map(sub => ({ text: sub.text.trim(), completed: Boolean(sub.completed) })).filter(sub => sub.text);
         task.subtasks = cleanSubtasks && cleanSubtasks.length > 0 ? cleanSubtasks : undefined;
         if (task.subtasks) {
           const done = task.subtasks.filter(sub => sub.completed).length;
           task.progress = Math.round((done / task.subtasks.length) * 100);
-        }
+        } else if (hadChildren) task.progress = undefined;
       }
+      if (flowError(data.tasks, task)) return false;
       task.updatedAt = new Date().toISOString();
       (data.activity ??= []).push({ id: globalThis.crypto.randomUUID(), kind: "task-updated", taskId: task.id!, text: task.text, timestamp: task.updatedAt });
       data.updatedAt = this.getToday();
@@ -374,10 +407,11 @@ export class TaskSyncService {
             completedAt: task.completedAt, created: task.created, startDate: task.startDate,
             due: task.due, dueTime: task.dueTime, tags: task.tags,
             priority: task.priority ? TO_STORAGE_PRIORITY[task.priority] : "P2",
-            progress: task.progress, subtasks: task.subtasks, notes: task.notes,
+            state: task.state, requires: task.requires, progress: task.progress, subtasks: task.subtasks, notes: task.notes,
           };
       if (restored.id !== task.id) return false;
       // A lossless undo must still work for historical rows with legacy deadline text.
+      if (flowError(data.tasks, restored)) return false;
       if (!task.storageSnapshot && !isTaskScheduleValid(restored.due, restored.dueTime, restored.startDate)) return false;
       restored.updatedAt = new Date().toISOString();
       // Keep the user's original task order when the snapshot still carries a
@@ -443,6 +477,8 @@ export class TaskSyncService {
       created: task.created,
       storageSnapshot: JSON.stringify(task),
       startDate: task.startDate,
+      state: isTaskState(task.state) ? task.state : "todo",
+      requires: Array.isArray(task.requires) ? task.requires.slice() : [],
       subtasks: structuredClone(task.subtasks),
       progress: task.progress,
       notes: task.notes,

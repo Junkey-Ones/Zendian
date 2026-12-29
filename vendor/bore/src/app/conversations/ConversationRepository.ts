@@ -1,0 +1,1588 @@
+import { hasBoreResumeTarget } from '@/core/types/BoreHistoryEntry';
+import { asError } from '@/utils/error';
+import { equalPlainData, trimmedString } from '@/utils/plainData';
+
+import type { ProviderSessionSnapshot } from '../../core/execution';
+import {
+  assertLinkedContentPath,
+  normalizeLinkedContentPath,
+} from '../../core/path/LinkedContentPath';
+import { conversationSelections, getChatSettingsSnapshot } from '../../core/providers/ChatSettings';
+import { normalizeProviderModelSelection } from '../../core/providers/conversationModel';
+import { createProviderHistoryPathContext } from '../../core/providers/historyPathContext';
+import type {
+  ProviderHistoryInput,
+  ProviderHistoryPathContext,
+  ProviderHistoryResult,
+} from '../../core/providers/types';
+import {
+  DEFAULT_CHAT_PROVIDER_ID,
+  type ProviderId,
+} from '../../core/providers/types';
+import {
+  type ChatMessage,
+  type Conversation,
+  type ConversationCreateInput,
+  type ConversationMatchFields,
+  type ConversationMeta,
+  type ConversationMetadataSnapshot,
+  type ConversationMutablePatch,
+  type ConversationPlacement,
+  type ConversationSummary,
+  type ProjectReader,
+  type SessionMetadata,
+} from '../../core/types';
+import { rewriteVaultPathAfterRename } from '../../utils/path';
+import type { ConversationPersistence } from '../storage/ConversationPersistenceStore';
+import type {
+  SessionMetadataAuthority,
+  SessionMetadataReadResult,
+  SessionMetadataRevalidation,
+} from '../storage/SessionStorage';
+import {
+  ConversationExecutionBindings,
+  type ExecutionBindingState,
+} from './ConversationExecutionBindings';
+import {
+  cloneModelRecoverySource,
+  ConversationModelRecovery,
+} from './ConversationModelRecovery';
+import type {
+  ConversationProviderCatalog,
+  ConversationProviderSettings,
+  ConversationRecordFence,
+} from './ConversationRecordFence';
+
+export interface ConversationRepositoryDeps {
+  ensureProviderWorkspace?: (providerId: ProviderId) => Promise<void>;
+  getSettings: () => Record<string, unknown>;
+  getVaultPath: () => string | null;
+  onConversationDeleted: (conversationId: string) => Promise<void>;
+  persistence: ConversationPersistence;
+  providers: ConversationProviderCatalog;
+  providerSettings: ConversationProviderSettings;
+  /** Membership writes accept only existing, unarchived projects. Without it no project is live. */
+  projects?: Pick<ProjectReader, 'get'>;
+}
+
+interface ConversationDeletionState {
+  readonly conversation: Conversation;
+  readonly generation: number;
+  readonly executionBinding: ExecutionBindingState | null;
+}
+
+/**
+ * A conversation deleted in this session: `removing` until its metadata removal commits (rollback
+ * forgets it), then `removed`. The retained projection is dropped when the record set is replaced.
+ */
+type ConversationDeletion =
+  | { readonly phase: 'removing'; state: ConversationDeletionState | null }
+  | { readonly phase: 'removed' };
+
+interface LinkedContentPathRename {
+  oldPath: string;
+  newPath: string;
+  includeDescendants: boolean;
+}
+
+const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
+  'id',
+  'providerId',
+  'createdAt',
+  'linkedContentPath',
+  'boreKind',
+  'boreArchive',
+  'boreTranscripts',
+  'projectId',
+  'profileId',
+  'origin',
+  'isPinned',
+  'isArchived',
+] as const;
+
+/** Only the repository's placement and archive operations may change these fields. */
+type ConversationMetadataPatch = ConversationMutablePatch & {
+  projectId?: string;
+  isPinned?: boolean;
+  isArchived?: boolean;
+};
+
+type MutableLinkedContentConversation = Omit<
+  Conversation,
+  'linkedContentPath'
+> & {
+  linkedContentPath?: string;
+};
+
+type PendingBindingCheck = {
+  phase: 'checking';
+  generation: number;
+  promise: Promise<Conversation | null>;
+  /** Whether a check is kept once this one settles: one kept before it, or by an owner that joined it. */
+  keep: boolean;
+};
+type BindingCheck = PendingBindingCheck | { phase: 'reconciled'; generation: number };
+
+export class ConversationRepository {
+  private conversations: Conversation[] = [];
+  private readonly recordsById = new Map<string, Conversation>();
+  /**
+   * Reconcile checks (model recovery for the current binding) by conversation, each valid only under the record
+   * generation it was made in, so a binding change invalidates it. `checking` is in flight and history loads wait for
+   * it; `reconciled` is a kept check, which also keeps stored provider state uncompacted. A check is kept only by
+   * callers that own it, a session load or a binding reader;
+   * an in-flight check remembers whether one was kept before it. History is independent: the record keeps no
+   * session's transcript.
+   */
+  private bindingChecks = new Map<string, BindingCheck>();
+  /**
+   * History no session has saved yet, such as a new fork's; providers read it as their input history. It is the
+   * only history the repository holds, never on the record: the session's first save or deletion drops it, and
+   * releasing a session keeps it.
+   */
+  private readonly historySeeds = new Map<string, ChatMessage[]>();
+  /** A session may join an ordinary read. It owns the binding until hydration fails or the session releases it. */
+  private readonly historyLoads = new Map<string, {
+    generation: number;
+    forSession: boolean;
+    promise: Promise<{ record: Conversation; messages: ChatMessage[] } | null>;
+  }>();
+  private conversationGenerations = new Map<string, number>();
+  private readonly deletedConversations = new Map<string, ConversationDeletion>();
+  /** Joins the whole operation, including rollback or cleanup. Removed records outlive this promise. */
+  private readonly deletions = new Map<string, Promise<void>>();
+  private readonly persistenceQueues = new Map<string, Promise<void>>();
+  private readonly linkedContentPathRenames: LinkedContentPathRename[] = [];
+  private readonly pendingLinkedContentPathCorrectionIds = new Set<string>();
+  private readonly metadataTargets = new Map<string, SessionMetadataAuthority>();
+  private readonly persistence: ConversationPersistence;
+  private readonly snapshots = new WeakMap<ConversationMetadataSnapshot, { record: Conversation; generation: number }>();
+  private readonly modelRecovery: ConversationModelRecovery;
+  private readonly executionBindings: ConversationExecutionBindings;
+
+  constructor(private readonly deps: ConversationRepositoryDeps) {
+    this.persistence = deps.persistence;
+    const fence: ConversationRecordFence = {
+      getRecord: id => this.#getRecord(id),
+      getGeneration: id => this.#getConversationGeneration(id),
+      isCurrent: (conversation, generation) => this.#isConversationCurrent(conversation, generation),
+      isRetained: conversation => this.#isConversationRetained(conversation),
+      canWrite: conversation => this.#canWriteConversation(conversation),
+      canAdopt: id => (
+        !this.#getRecord(id)
+        && !this.deletedConversations.has(id)
+      ),
+      enqueuePersistence: (id, operation) => this.#enqueuePersistence(id, operation),
+      writeMetadata: conversation => this.#writeMetadata(conversation),
+      getSettings: () => this.deps.getSettings(),
+      getVaultPath: () => this.deps.getVaultPath(),
+      getHistoryPathContext: (providerId, vaultPath) => this.#getHistoryPathContext(providerId, vaultPath),
+    };
+    this.modelRecovery = new ConversationModelRecovery(fence, deps.providers);
+    this.executionBindings = new ConversationExecutionBindings({
+      fence,
+      isTransientDeletionBinding: (conversationId, binding) => (
+        this.#deletionState(conversationId)?.executionBinding === binding
+      ),
+      discardModelRecovery: (conversation) => {
+        if (conversation.modelRecoverySource || this.modelRecovery.hasPendingRecovery(conversation.id)) {
+          conversation.modelRecoverySource = undefined;
+          this.#invalidateConversation(conversation.id);
+        }
+      },
+    });
+  }
+
+  replaceAll(conversations: Conversation[]): void {
+    conversations = structuredClone(conversations);
+    for (const conversation of this.conversations) {
+      this.#invalidateConversation(conversation.id);
+    }
+    for (const conversation of conversations) {
+      this.#applyLinkedContentPathRenamesToHydratedConversation(conversation);
+    }
+    this.conversations = conversations.filter(
+      ({ id }) => !this.deletedConversations.has(id),
+    );
+    this.recordsById.clear();
+    for (const record of this.conversations) this.recordsById.set(record.id, record);
+    this.metadataTargets.clear();
+    for (const conversation of this.conversations) {
+      this.metadataTargets.set(conversation.id, 'device');
+    }
+    for (const conversation of this.conversations) {
+      this.#normalizeLinkedContentPath(conversation);
+    }
+    this.bindingChecks.clear();
+    this.historySeeds.clear();
+    for (const conversation of this.conversations) this.#adoptSeed(conversation);
+    this.modelRecovery.clear();
+    this.executionBindings.clear();
+    for (const deletion of this.deletedConversations.values()) {
+      if (deletion.phase === 'removing') deletion.state = null;
+    }
+  }
+
+  #createShell(meta: SessionMetadata): Conversation {
+    return {
+      id: meta.id,
+      ...(typeof meta.boreTranscripts === 'string' ? { boreTranscripts: meta.boreTranscripts } : {}),
+      ...(typeof meta.boreArchive === 'string' ? { boreArchive: meta.boreArchive } : {}),
+      providerId: meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID,
+      title: meta.title,
+      createdAt: meta.createdAt,
+      lastActivityAt: meta.lastActivityAt,
+      sessionId: meta.sessionId !== undefined ? meta.sessionId : meta.id,
+      selectedModel: meta.selectedModel,
+      selectedReasoning: meta.selectedReasoning,
+      selectedPermissionMode: meta.selectedPermissionMode,
+      selectedServiceTier: meta.selectedServiceTier,
+      providerState: meta.providerState,
+      modelRecoverySource: meta.modelRecoverySource,
+      messages: [],
+      linkedContentPath: meta.linkedContentPath,
+      ...(meta.boreKind==='steward'&&!meta.projectId&&!meta.linkedContentPath?{boreKind:'steward' as const}:{}),
+      projectId: meta.projectId,
+      profileId: meta.profileId,
+      ...(meta.origin ? { origin: meta.origin } : {}),
+      isPinned: meta.isPinned,
+      isArchived: meta.isArchived,
+      usage: meta.usage,
+      // No title task survives a plugin reload; expose retry for interrupted work.
+      titleGenerationStatus: meta.titleGenerationStatus === 'pending' ? 'failed' : meta.titleGenerationStatus,
+      resumeAtMessageId: meta.resumeAtMessageId,
+    };
+  }
+
+  /** A scan owns only the unmodified records it published. Cached shells still honor confirmed removal. */
+  beginMetadataScan() {
+    const scanned = new Map<string, {
+      snapshot: ConversationMetadataSnapshot;
+      source: SessionMetadataAuthority;
+      provisional: boolean;
+    }>();
+    return {
+      publishBatch: (records: readonly SessionMetadataReadResult[]): void => {
+        const shells = records.map(({ metadata }) => this.#createShell(metadata))
+          .filter(shell => this.isSelectedModelPublicationSafe(shell));
+        const targets = new Map(records.map(({ metadata, source }) => [metadata.id, source]));
+        const added = this.mergeMetadataConversations(shells, targets);
+        this.registerHistoricalModelRecoverySources(shells);
+        const provisional = new Set(added.map(({ id }) => id));
+        for (const [id, source] of targets) {
+          // Registration can attach a recovery source. Compare against the complete published metadata.
+          const snapshot = this.getMetadataSync(id);
+          if (snapshot) scanned.set(id, { snapshot, source, provisional: provisional.has(id) });
+        }
+      },
+      finalize: async (checked: readonly SessionMetadataRevalidation[]) => {
+        const records: SessionMetadataReadResult[] = [];
+        let changed = false;
+        for (const result of checked) {
+          if ('record' in result) records.push(result.record);
+          if (result.status === 'unchanged') continue;
+          const id = 'record' in result ? result.record.metadata.id : result.id;
+          const shell = scanned.get(id);
+          if (!shell || (!shell.provisional && result.status !== 'absent')) continue;
+          const record = this.#resolveSnapshot(shell.snapshot);
+          // A pending write, explicit assignment or live session has taken ownership. This check and
+          // removal are synchronous, before any later mutation can enter the persistence queue.
+          const load = this.historyLoads.get(id);
+          if (!record || this.persistenceQueues.has(id) || this.metadataTargets.get(id) !== shell.source
+            || this.executionBindings.get(id) || this.historySeeds.has(id) || this.#isReconciled(id)
+            || (load?.forSession && load.generation === this.#getConversationGeneration(id))) continue;
+          const { messages: _messages, ...metadata } = record;
+          if (!equalPlainData(metadata, shell.snapshot)) continue;
+          this.discardUnresolvedMetadataShells([shell.snapshot]);
+          changed = true;
+        }
+        const added = await this.adoptStoredMetadata(records);
+        let count = added;
+        for (const { snapshot, provisional } of scanned.values()) {
+          if (provisional && this.isCurrentSnapshot(snapshot)) count++;
+        }
+        return { added: count, changed: changed || count > 0 };
+      },
+    };
+  }
+
+  async adoptStoredMetadata(records: readonly SessionMetadataReadResult[]): Promise<number> {
+    const entries = records.map(({ metadata, needsMigration, source }) => ({
+      conversation: this.#createShell(metadata), needsMigration, source,
+    }));
+    const added = await this.adoptMetadataConversations(entries);
+    this.registerHistoricalModelRecoverySources(entries.map(({ conversation }) => conversation));
+    return added;
+  }
+
+  async adoptMetadataConversations(
+    entries: ReadonlyArray<{
+      conversation: Conversation;
+      needsMigration: SessionMetadataReadResult['needsMigration'];
+      source: SessionMetadataReadResult['source'];
+    }>,
+  ): Promise<number> {
+    entries = structuredClone(entries);
+    for (const { conversation, source } of entries) {
+      if (!this.metadataTargets.has(conversation.id)) {
+        this.metadataTargets.set(conversation.id, source);
+      }
+    }
+    // Reconciliation can persist a model before publication, so it needs the corrected path too.
+    const appliedRenames = this.linkedContentPathRenames.length;
+    for (const { conversation } of entries) {
+      if (!this.#getRecord(conversation.id) && this.#applyLinkedContentPathRenamesToHydratedConversation(conversation)) {
+        this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
+      }
+    }
+    const registeredProviderIds = new Set(this.deps.providers.getRegisteredProviderIds());
+    for (const { conversation } of entries) {
+      if (
+        !this.#getRecord(conversation.id)
+        && registeredProviderIds.has(conversation.providerId)
+      ) {
+        await this.modelRecovery.reconcileIncoming(conversation);
+      }
+    }
+    const added = this.#publishMetadata(entries.map(({ conversation }) => conversation), null, appliedRenames);
+    const providerIds = new Set(entries
+      .map(({ conversation }) => conversation.providerId)
+      .filter(providerId => registeredProviderIds.has(providerId)));
+    for (const providerId of providerIds) {
+      await this.reconcileSelectedModels(providerId);
+    }
+    const migrations = entries
+      .filter(({ conversation, needsMigration }) =>
+        needsMigration || this.pendingLinkedContentPathCorrectionIds.has(conversation.id))
+      .map(({ conversation }) => this.#enqueuePersistence(
+        conversation.id,
+        async () => {
+          const current = this.#getRecord(conversation.id);
+          if (!current || !this.#canWriteConversation(current)) return;
+          await this.#writeMetadata(current);
+          this.pendingLinkedContentPathCorrectionIds.delete(current.id);
+        },
+      ));
+    await Promise.all(migrations);
+    return added.filter(record => this.#getRecord(record.id) === record).length;
+  }
+
+  mergeMetadataConversations(
+    conversations: Conversation[],
+    metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null = 'device',
+  ): Conversation[] {
+    // Only conversations without a record can be adopted; clone just those.
+    const incoming = conversations
+      .filter(({ id }) => !this.recordsById.has(id))
+      .map(conversation => structuredClone(conversation));
+    return this.#publishMetadata(incoming, metadataTarget, 0).map(record => this.#snapshot(record));
+  }
+
+  #publishMetadata(
+    incoming: Conversation[],
+    metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null,
+    appliedRenames: number,
+  ): Conversation[] {
+    const addedIds = new Set<string>();
+    const added = incoming.filter(({ id }) => {
+      if (this.recordsById.has(id) || addedIds.has(id) || this.deletedConversations.has(id)) return false;
+      addedIds.add(id);
+      return true;
+    });
+    if (added.length === 0) return [];
+
+    for (const conversation of added) {
+      if (this.#applyLinkedContentPathRenamesToHydratedConversation(conversation, appliedRenames)) {
+        this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
+      }
+      const target = typeof metadataTarget === 'string'
+        ? metadataTarget
+        : metadataTarget?.get(conversation.id);
+      if (target) this.metadataTargets.set(conversation.id, target);
+    }
+
+    this.conversations.push(...added);
+    for (const record of added) this.recordsById.set(record.id, record);
+    this.conversations.sort(
+      (left, right) =>
+        right.lastActivityAt - left.lastActivityAt,
+    );
+    for (const conversation of added) {
+      this.#normalizeLinkedContentPath(conversation);
+      this.#adoptSeed(conversation);
+    }
+    return added;
+  }
+
+  discardUnresolvedMetadataShells(
+    shells: readonly ConversationMetadataSnapshot[],
+  ): void {
+    for (const snapshot of shells) {
+      const shell = this.#resolveSnapshot(snapshot);
+      const ownership = this.snapshots.get(snapshot);
+      if (!shell || (ownership && ownership.generation !== this.#getConversationGeneration(shell.id))) continue;
+
+      const index = this.conversations.indexOf(shell);
+      if (index === -1) continue;
+      this.conversations.splice(index, 1);
+      this.recordsById.delete(shell.id);
+      this.bindingChecks.delete(shell.id);
+      this.historySeeds.delete(shell.id);
+      this.historyLoads.delete(shell.id);
+      this.executionBindings.delete(shell.id);
+      this.metadataTargets.delete(shell.id);
+      this.pendingLinkedContentPathCorrectionIds.delete(shell.id);
+      this.#invalidateConversation(shell.id);
+    }
+  }
+
+  async create(options?: ConversationCreateInput): Promise<Conversation> {
+    const settings = this.deps.getSettings();
+    const providerId = options?.providerId ?? DEFAULT_CHAT_PROVIDER_ID;
+    const id = this.generateId();
+    if (this.deletedConversations.has(id)) {
+      throw new Error(`Conversation was deleted in this session: ${id}`);
+    }
+    const providerSettings =
+      this.deps.providerSettings.getProviderSettingsSnapshot(
+        settings,
+        providerId,
+      );
+    const selectedModel = normalizeProviderModelSelection(
+      providerId,
+      settings,
+      options?.selectedModel ?? providerSettings.model,
+    ) ?? undefined;
+    if(options?.boreKind==='steward'&&(options.projectId!==undefined||options.linkedContentPath!==undefined||options.profileId||options.origin))throw Error('管家仅支持独立全库会话');
+    if (options?.projectId !== undefined && !this.#isLiveProject(options.projectId)) throw Error('项目已失效或未授权');
+    const conversation: Conversation = {
+      id,
+      providerId,
+      title: options?.boreKind==='steward'?'智能管家':this.#generateDefaultTitle(),
+      ...(options?.boreKind==='steward'?{boreKind:'steward' as const,isPinned:true}:{}),
+      createdAt: Date.now(),
+      lastActivityAt: Date.now(),
+      sessionId: null,
+      selectedModel,
+      ...conversationSelections(getChatSettingsSnapshot(settings, providerId, selectedModel, options)),
+      messages: [],
+      linkedContentPath: options?.linkedContentPath === undefined
+        ? undefined
+        : assertLinkedContentPath(options.linkedContentPath),
+      ...(options?.profileId ? { profileId: options.profileId } : {}),
+      ...(options?.projectId !== undefined && this.#isLiveProject(options.projectId)
+        ? { projectId: options.projectId }
+        : {}),
+      ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
+    };
+
+    options?.onIdAllocated?.(conversation.id);
+    this.metadataTargets.set(conversation.id, 'device');
+    this.conversations.unshift(conversation);
+    this.recordsById.set(conversation.id, conversation);
+    this.#normalizeLinkedContentPath(conversation);
+    this.#keepReconciled(conversation.id);
+    try {
+      await this.save(conversation);
+    } catch (error) {
+      this.discardUnresolvedMetadataShells([conversation]);
+      throw error;
+    }
+    return this.#snapshot(conversation);
+  }
+
+  async assignToCurrentDevice(id: string): Promise<boolean> {
+    const conversation = this.#getRecord(id);
+    if (!conversation) return false;
+
+    return this.#enqueuePersistence(id, async () => {
+      if (!this.#canWriteConversation(conversation)) return false;
+      const source = this.#requireMetadataTarget(id);
+      if (source === 'device') return false;
+
+      await this.#writeMetadata(conversation);
+      await this.persistence.assignMetadataToDevice(id);
+      this.metadataTargets.set(id, 'device');
+      return true;
+    });
+  }
+
+  delete(id: string): Promise<void> {
+    const inFlight = this.deletions.get(id);
+    if (inFlight) return inFlight;
+    const deletion = this.#delete(id).finally(() => this.deletions.delete(id));
+    this.deletions.set(id, deletion);
+    return deletion;
+  }
+
+  async #delete(id: string): Promise<void> {
+    const index = this.conversations.findIndex(
+      (conversation) => conversation.id === id,
+    );
+    if (index === -1) {
+      if (this.deletedConversations.get(id)?.phase === 'removed') {
+        await this.#finalizeDeletedConversation(id);
+      }
+      return;
+    }
+
+    const conversation = this.conversations[index];
+    const check = this.bindingChecks.get(id);
+    const pendingHydration = [check?.phase === 'checking' ? check.promise : undefined, this.historyLoads.get(id)?.promise]
+      .filter(load => load !== undefined);
+    const wasReconciled = this.#isReconciled(id);
+    const deletionState: ConversationDeletionState = {
+      conversation,
+      generation: this.#getConversationGeneration(id),
+      executionBinding: this.executionBindings.get(id),
+    };
+    this.deletedConversations.set(id, { phase: 'removing', state: deletionState });
+    this.conversations.splice(index, 1);
+    this.recordsById.delete(id);
+    this.bindingChecks.delete(id);
+    this.historyLoads.delete(id);
+    this.#invalidateConversation(id);
+
+    if (pendingHydration.length > 0) await Promise.allSettled(pendingHydration);
+
+    try {
+      await this.#enqueuePersistence(id, async () => {
+        const target = this.#requireMetadataTarget(id);
+        await (target === 'device'
+          ? this.persistence.deleteCurrentMetadata(id)
+          : this.persistence.deleteCurrentMetadata(id, target));
+        this.deletedConversations.set(id, { phase: 'removed' });
+        this.historySeeds.delete(id);
+        this.executionBindings.delete(id);
+      });
+    } catch (error) {
+      if (this.deletedConversations.get(id)?.phase === 'removing') {
+        this.deletedConversations.delete(id);
+        this.conversations.splice(
+          Math.min(index, this.conversations.length),
+          0,
+          conversation,
+        );
+        this.recordsById.set(id, conversation);
+        this.#invalidateConversation(id);
+        if (wasReconciled) this.#keepReconciled(id);
+        await this.executionBindings.replayAfterDeletionRollback(
+          id,
+          deletionState.executionBinding,
+          deletionState.conversation,
+        );
+      }
+      throw error;
+    }
+    await this.#finalizeDeletedConversation(id);
+  }
+
+  private readonly routeVersions = new WeakMap<Conversation, number>();
+  private readonly switchingRoutes = new Set<string>();
+
+  async switchBoreRoute(id: string, route: import('@/core/types/chat').BoreRoute): Promise<void> {
+    const { from, providerId, model, profileId, archive, selections } = route;
+    const record = this.#getRecord(id);
+    const messages = structuredClone(route.transcript ?? []);
+    const restoreIndex = route.restoreIndex;
+    const source = this.snapshots.get(route.expected);
+    if (!record || source?.record !== record || record.providerId !== from) throw Error('会话已改变');
+    const generation = source.generation;
+    await this.#enqueuePersistence(id, async () => {
+      if (!this.#isConversationCurrent(record, generation) || !this.#canWriteConversation(record)
+        || record.profileId !== route.expected.profileId || record.selectedModel !== route.expected.selectedModel
+        || this.executionBindings.get(id)?.closed === false) throw Error('执行会话已改变或尚未释放');
+      if (record.sessionId !== route.expected.sessionId || record.projectId !== route.expected.projectId
+        || record.boreTranscripts !== route.expected.boreTranscripts) throw Error('原生会话或项目已改变');
+      // Persist only the history adapter's on-disk state, never a runtime host or connection.
+      const old = this.toSessionMetadata(record);
+      const snapshot = messages.length || old.sessionId || old.providerState
+        ? JSON.stringify({ owner: id, project: old.projectId, kind: old.boreKind, provider: from,
+            model: old.selectedModel, profile: old.profileId, session: old.sessionId,
+            checkpoint: old.resumeAtMessageId, nativeState: old.providerState,
+            messages,
+          }) : undefined;
+      let binding: Pick<Conversation, 'sessionId' | 'providerState' | 'resumeAtMessageId'> =
+        { sessionId: null, providerState: undefined, resumeAtMessageId: undefined };
+      if (restoreIndex !== undefined) {
+        const line = record.boreTranscripts?.split('\n')[restoreIndex];
+        if (!line || !Number.isSafeInteger(restoreIndex)) throw Error('找不到原生历史');
+        const entry = JSON.parse(line);
+        if (entry.owner !== id || entry.project !== record.projectId || entry.kind !== record.boreKind
+          || entry.provider !== providerId || entry.model !== model || entry.profile !== profileId
+          || !hasBoreResumeTarget(entry.session, entry.nativeState)
+          || (entry.checkpoint !== undefined && typeof entry.checkpoint !== 'string')
+          || (entry.nativeState !== undefined && (!entry.nativeState || typeof entry.nativeState !== 'object' || Array.isArray(entry.nativeState)))) {
+          throw Error('原生历史与目标供应商、模型、配置档或项目不匹配');
+        }
+        binding = {sessionId: entry.session, providerState: entry.nativeState, resumeAtMessageId: entry.checkpoint};
+      }
+      const history = [record.boreArchive, archive].filter(Boolean).join('\n\n');
+
+      const next: Conversation = {
+        ...record, providerId, profileId, selectedModel: model,
+        selectedPermissionMode: selections.selectedPermissionMode, selectedServiceTier: selections.selectedServiceTier,
+        selectedReasoning: selections.selectedReasoning,
+        ...binding,
+        modelRecoverySource: undefined, usage: undefined, messages: [],
+        boreArchive: history,
+        boreTranscripts: [record.boreTranscripts, snapshot].filter(Boolean).join('\n'),
+      };
+      this.switchingRoutes.add(id);
+      try { await this.#writeMetadata(next); }
+      finally { this.switchingRoutes.delete(id); }
+      if (!this.#isConversationRetained(record)) throw Error('会话已删除');
+      this.modelRecovery.markSelectedModelMutation(record);
+      this.historySeeds.delete(id);
+      this.executionBindings.delete(id);
+      Object.assign(record, next);
+      this.routeVersions.set(record, (this.routeVersions.get(record) ?? 0) + 1);
+      this.#invalidateConversation(id);
+    });
+  }
+
+  async rename(id: string, title: string): Promise<void> {
+    await this.#mutateMetadata(id, () => ({
+      title: title.trim() || this.#generateDefaultTitle(),
+    }));
+  }
+
+  /** Commits the generated title and status without overwriting a manual rename. */
+  async completeTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void> {
+    await this.#mutateMetadata(id, conversation => {
+      if (conversation.title !== expectedTitle) return { titleGenerationStatus: undefined };
+      return title === null
+        ? { titleGenerationStatus: 'failed' }
+        : {
+          title: title.trim() || this.#generateDefaultTitle(),
+          titleGenerationStatus: 'success',
+        };
+    });
+  }
+
+  /** Resolves true when the update changed the conversation's `list()` projection. */
+  /**
+   * `messages` are a session's transcript: they only derive provider state and are neither copied nor kept.
+   * `retainHistory` keeps them instead as the seed history of a conversation no session has saved, such as a new
+   * fork, until its session's first save.
+   */
+  async update(id: string, updates: ConversationMutablePatch, options: { retainHistory?: boolean } = {}): Promise<boolean> {
+    const attemptedImmutableFields = IMMUTABLE_CONVERSATION_PATCH_FIELDS.filter(
+      field => Object.prototype.hasOwnProperty.call(updates, field),
+    );
+    if (attemptedImmutableFields.length > 0) {
+      throw new Error(
+        `Conversation update cannot change immutable fields: ${attemptedImmutableFields.join(', ')}`,
+      );
+    }
+    const conversation = this.#getRecord(id);
+    if (!conversation) return false;
+    const routeVersion = this.routeVersions.get(conversation);
+    const { messages: transcript, ...fields } = updates;
+    const safeUpdates: ConversationMutablePatch = structuredClone(fields);
+    // Carries the seed change to the commit. A session's save drops any seed: from then on the session owns the
+    // transcript.
+    if (transcript) safeUpdates.messages = options.retainHistory ? structuredClone(transcript) : [];
+    if ('selectedModel' in safeUpdates) {
+      const selectedModel = normalizeProviderModelSelection(
+        conversation.providerId,
+        this.deps.getSettings(),
+        safeUpdates.selectedModel,
+      );
+      if (selectedModel) {
+        safeUpdates.selectedModel = selectedModel;
+        // Explicit intent supersedes pending automatic model recovery immediately.
+        this.modelRecovery.markSelectedModelMutation(conversation);
+      } else {
+        delete safeUpdates.selectedModel;
+      }
+    }
+    if ('sessionId' in safeUpdates || 'providerState' in safeUpdates || 'resumeAtMessageId' in safeUpdates) {
+      // Fence native reads, and the reconcile check, as soon as a replacement binding is accepted.
+      this.#invalidateConversation(id);
+    }
+    // Read at the serialized write, so a mutation queued ahead of this one is not mistaken for this change.
+    let listed: ConversationMeta | null = null;
+    await this.#mutateMetadata(id, (current) => {
+      if (this.routeVersions.get(current) !== routeVersion) return null;
+      listed = this.#toMeta(current);
+      if (safeUpdates.selectedModel && safeUpdates.selectedModel !== current.selectedModel
+        && safeUpdates.selectedReasoning === undefined) {
+        safeUpdates.selectedReasoning = getChatSettingsSnapshot(
+          this.deps.getSettings(), current.providerId, safeUpdates.selectedModel,
+        ).reasoning ?? undefined;
+      }
+      return safeUpdates;
+    }, transcript);
+    return listed !== null && !equalPlainData(listed, this.#toMeta(conversation));
+  }
+
+  /** Resolves true when the archive state changed. */
+  async setArchived(id: string, isArchived: boolean): Promise<boolean> {
+    let archiveChanged = false;
+    await this.#mutateMetadata(id, (conversation) => {
+      if (conversation.isArchived === isArchived && (!isArchived || conversation.isPinned === false)) {
+        return null;
+      }
+      archiveChanged = !!conversation.isArchived !== isArchived;
+      return { isArchived, ...(isArchived ? { isPinned: false } : {}) };
+    });
+    return archiveChanged;
+  }
+
+  /** Archives only when `shouldArchive` still holds at the serialized write; returns whether it archived. */
+  async archiveIf(
+    id: string,
+    shouldArchive: (conversation: Readonly<Conversation>) => boolean,
+  ): Promise<boolean> {
+    let didArchive = false;
+    await this.#mutateMetadata(id, (conversation) => {
+      if (conversation.isArchived || !shouldArchive(conversation)) return null;
+      didArchive = true;
+      return { isArchived: true, isPinned: false };
+    });
+    return didArchive;
+  }
+
+  /**
+   * Joins, moves, or leaves a project and pins or unpins in one write; omitted fields stay. The project is checked
+   * at the serialized write, and pinning an archived conversation is ignored.
+   */
+  async setPlacement(id: string, placement: ConversationPlacement): Promise<void> {
+    const { projectId, isPinned } = placement;
+    await this.#mutateMetadata(id, (conversation) => {
+      if(conversation.boreKind==='steward'&&typeof projectId==='string')throw Error('管家会话固定为全库');
+      if (typeof projectId === 'string' && !this.#isLiveProject(projectId)) {
+        throw new Error(`Unknown project: ${projectId}`);
+      }
+      const patch: ConversationMetadataPatch = {};
+      const nextProjectId = projectId ?? undefined;
+      if (projectId !== undefined && conversation.projectId !== nextProjectId) patch.projectId = nextProjectId;
+      if (
+        isPinned !== undefined
+        && conversation.isPinned !== isPinned
+        && !(isPinned && conversation.isArchived)
+      ) {
+        patch.isPinned = isPinned;
+      }
+      return Object.keys(patch).length > 0 ? patch : null;
+    });
+  }
+
+  #isLiveProject(projectId: string): boolean {
+    const project = this.deps.projects?.get(projectId);
+    return project != null && !project.isArchived;
+  }
+
+  /**
+   * Serializes a metadata decision through persistence and committed publication.
+   * `createPatch` must return a repository-owned patch; it is committed without another copy.
+   * A `transcript` refreshes the provider state derived from it, against the binding this write commits.
+   */
+  #mutateMetadata(
+    id: string,
+    createPatch: (conversation: Conversation) => ConversationMetadataPatch | null,
+    transcript?: readonly ChatMessage[],
+  ): Promise<void> {
+    const conversation = this.#getRecord(id);
+    if (!conversation) return Promise.resolve();
+    const generation = this.#getConversationGeneration(id);
+    return this.#enqueuePersistence(id, async () => {
+      if (!this.#canWriteConversation(conversation)) return;
+      const patch = createPatch(conversation);
+      if (!patch) return;
+      const isSuperseded = (): boolean => {
+        const deletion = this.#deletionState(id);
+        return this.#getConversationGeneration(id) !== generation
+          && !(deletion?.conversation === conversation && deletion.generation === generation);
+      };
+      const discardSupersededSessionFields = (): void => {
+        if (!isSuperseded()) return;
+        delete patch.sessionId;
+        delete patch.providerState;
+        delete patch.resumeAtMessageId;
+        delete patch.messages;
+      };
+      discardSupersededSessionFields();
+      const next = { ...conversation, ...patch };
+      // Owned before the write, so the record publishes the projection the write persisted.
+      if (transcript && !isSuperseded()) next.providerState = structuredClone(this.#deriveTranscriptState(next, transcript));
+      await this.#writeMetadata(next);
+      if (!this.#isConversationRetained(conversation)) return;
+      // A binding superseded during the write drops its session fields but keeps an unrelated title or pin edit.
+      discardSupersededSessionFields();
+      // update() already cloned caller input and #writeMetadata keeps only its own projection.
+      const { messages: seed, ...recordPatch } = patch;
+      Object.assign(conversation, recordPatch);
+      if (seed?.length) this.historySeeds.set(id, seed);
+      else if (seed) this.historySeeds.delete(id);
+      // Derived state belongs to the binding it was derived against.
+      if (transcript && !isSuperseded()) conversation.providerState = next.providerState;
+      if ('sessionId' in patch || 'providerState' in patch || 'resumeAtMessageId' in patch) {
+        this.#invalidateConversation(id);
+      }
+    });
+  }
+
+  /**
+   * Rewrites unhydrated metadata whose provider state duplicates native history. Writes run one
+   * at a time through the persistence queue so this background pass never competes with startup.
+   */
+  async compactPersistedProviderState(isStopped: () => boolean): Promise<number> {
+    const vaultPath = this.deps.getVaultPath();
+    const checks = new Map<ProviderId, ((input: ProviderHistoryInput) => boolean) | null>();
+    const getCheck = (providerId: ProviderId): ((input: ProviderHistoryInput) => boolean) | null => {
+      if (!checks.has(providerId)) {
+        const historyService = this.deps.providers.getRegisteredProviderIds().includes(providerId)
+          ? this.deps.providers.getConversationHistoryService(providerId)
+          : null;
+        const pathContext = this.#getHistoryPathContext(providerId, vaultPath);
+        checks.set(providerId, historyService?.hasRedundantPersistedState
+          ? input => historyService.hasRedundantPersistedState!(input, vaultPath, pathContext)
+          : null);
+      }
+      return checks.get(providerId)!;
+    };
+    let compacted = 0;
+    for (const { id, providerId } of [...this.conversations]) {
+      if (isStopped()) break;
+      const current = this.#getRecord(id);
+      const isRedundant = current && !this.#isReconciled(id) ? getCheck(providerId) : null;
+      if (!current || !isRedundant || !(
+        isRedundant(current)
+        || (current.modelRecoverySource && isRedundant({ ...current.modelRecoverySource, messages: [] }))
+      )) continue;
+      try {
+        await this.#enqueuePersistence(id, async () => {
+          const record = this.#getRecord(id);
+          if (isStopped() || !record || this.#isReconciled(id)) return;
+          if (!this.#canWriteConversation(record)) return;
+          await this.#writeMetadata(record);
+          compacted += 1;
+        });
+      } catch {
+        // Best effort: the next save or launch retries.
+      }
+    }
+    return compacted;
+  }
+
+  async persistConversations(
+    conversations: readonly ConversationMetadataSnapshot[],
+  ): Promise<void> {
+    await Promise.all(
+      conversations.map((snapshot) => {
+        const record = this.#resolveSnapshot(snapshot);
+        return record ? this.save(record) : Promise.resolve();
+      }),
+    );
+  }
+
+  registerHistoricalModelRecoverySources(
+    conversations: readonly Conversation[],
+  ): void {
+    this.modelRecovery.registerSources(conversations);
+  }
+
+  async recoverMissingSelectedModels(): Promise<Conversation[]> {
+    const recovered = await this.modelRecovery.recoverMissing(this.conversations);
+    return recovered.map(record => this.#snapshot(record));
+  }
+
+  async rewriteLinkedContentPaths(
+    oldPath: string,
+    newPath: string,
+    options: { includeDescendants?: boolean } = {},
+  ): Promise<void> {
+    const normalizedOldPath = normalizeLinkedContentPath(oldPath);
+    const normalizedNewPath = normalizeLinkedContentPath(newPath);
+    if (
+      normalizedOldPath === null
+      || normalizedNewPath === null
+      || normalizedOldPath === normalizedNewPath
+    ) {
+      return;
+    }
+
+    const rename: LinkedContentPathRename = {
+      oldPath: normalizedOldPath,
+      newPath: normalizedNewPath,
+      includeDescendants: options.includeDescendants ?? false,
+    };
+    this.linkedContentPathRenames.push(rename);
+    const changed = this.conversations.filter(conversation => (
+      this.#applyLinkedContentPathRename(conversation, rename)
+    ));
+    await this.persistConversations(changed);
+  }
+
+  registerExecutionBinding(
+    conversationId: string,
+    bindingId: string,
+    providerGeneration: number,
+  ): void {
+    if (this.switchingRoutes.has(conversationId)) throw Error('会话正在切换');
+    this.executionBindings.register(conversationId, bindingId, providerGeneration);
+  }
+
+  persistExecutionSnapshot(
+    conversationId: string,
+    bindingId: string,
+    providerGeneration: number,
+    snapshot: ProviderSessionSnapshot,
+  ): Promise<boolean> {
+    return this.executionBindings.persistSnapshot(
+      conversationId,
+      bindingId,
+      providerGeneration,
+      snapshot,
+    );
+  }
+
+  releaseExecutionBinding(
+    conversationId: string,
+    bindingId: string,
+  ): void {
+    this.executionBindings.release(conversationId, bindingId);
+  }
+
+  assertConversationExecutionAuthority(
+    conversationId: string,
+    bindingId: string,
+    providerGeneration: number,
+  ): Promise<void> {
+    return this.executionBindings.assertAuthority(conversationId, bindingId, providerGeneration);
+  }
+
+  async recordConversationActivity(conversationId: string, timestamp: number): Promise<void> {
+    const conversation = this.#getRecord(conversationId);
+    if (!conversation) return;
+    conversation.lastActivityAt = Math.max(conversation.lastActivityAt, timestamp);
+    await this.save(conversation);
+  }
+
+  /**
+   * The provider's opaque revision of a conversation's live native history, compared by sessions to
+   * notice changes made outside Claudian. Null when the record is gone or the provider cannot tell.
+   */
+  async readNativeHistoryRevision(id: string): Promise<string | null> {
+    const conversation = this.#getRecord(id);
+    if (!conversation) return null;
+    const vaultPath = this.deps.getVaultPath();
+    try {
+      return await this.deps.providers.getConversationHistoryService(conversation.providerId).readNativeHistoryRevision(
+        {
+          sessionId: conversation.sessionId,
+          providerState: conversation.providerState,
+          resumeAtMessageId: conversation.resumeAtMessageId,
+          // Revisions describe the native store; cached messages play no part.
+          messages: [],
+        },
+        vaultPath,
+        this.#getHistoryPathContext(conversation.providerId, vaultPath),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Ends a session's hold on a conversation, after admitted writes and history reads settle: the next load checks
+   * the binding again and stored provider state shrinks to what native history lacks.
+   */
+  async releaseHistory(id: string, canRelease: () => boolean): Promise<boolean> {
+    // The reader owns hydration errors; cleanup still rechecks whether history may be released.
+    await this.#pendingCheck(id)?.catch(() => undefined);
+    await this.historyLoads.get(id)?.promise.catch(() => undefined);
+    return this.#enqueuePersistence(id, async () => {
+      const conversation = this.#getRecord(id);
+      // A deleted record retains no history, so its session can drop the model.
+      if (!conversation) return true;
+      if (!canRelease() || this.#pendingCheck(id) || this.historyLoads.has(id)) return false;
+      // Saves keep transcript-derived state whole; once no session holds the conversation, keep what storage keeps.
+      conversation.providerState = this.toSessionMetadata(conversation).providerState;
+      this.#invalidateConversation(id);
+      return true;
+    });
+  }
+
+  /**
+   * Check a prospective session without claiming its binding. Hydration reuses the recovery
+   * result even when no model was found. If admission fails, the next reader can retry.
+   * Run admission outside the persistence queue so it can write to the same conversation.
+   */
+  async withRecoveredModel<T>(id: string, accept: (summary: ConversationSummary | null) => Promise<T>): Promise<T> {
+    const record = await this.#ensureReconciledRecord(id);
+    if (!record) return accept(null);
+    try {
+      return await accept(this.getSummary(id));
+    } catch (error) {
+      this.modelRecovery.forgetUnresolved(id);
+      throw error;
+    }
+  }
+
+  /**
+   * Recovers the model without reading history, for readers of the binding. A kept check is not repeated until the
+   * binding changes.
+   */
+  async ensureReconciled(id: string): Promise<ConversationMetadataSnapshot | null> {
+    const generation = this.#getConversationGeneration(id);
+    const record = await this.#ensureReconciledRecord(id);
+    if (!record) return null;
+    this.#keepReconciled(id, generation);
+    return this.#metadataSnapshot(record);
+  }
+
+  /**
+   * Reads history from native storage, together with a seed no session has saved yet. The repository keeps no
+   * copy: the caller owns the returned messages. Only a load `forSession` keeps its reconcile check for later
+   * binding reads; another reader's check, and a model it could not recover, are not reused.
+   */
+  async loadHistory(id: string, options: { forSession?: boolean } = {}): Promise<Conversation | null> {
+    const generation = this.#getConversationGeneration(id);
+    let load = this.historyLoads.get(id);
+    const joined = load?.generation === generation;
+    if (!load || !joined) {
+      load = { generation, promise: this.#loadHistory(id), forSession: false };
+      this.historyLoads.set(id, load);
+    }
+    if (options.forSession) load.forSession = true;
+    try {
+      const loaded = await load.promise;
+      if (!loaded || this.#getRecord(id) !== loaded.record) return null;
+      if (load.forSession) this.#keepReconciled(id, generation);
+      // Callers joining a load get their own copy; the transcript is otherwise handed over as read.
+      return this.#snapshotWith(loaded.record, joined ? structuredClone(loaded.messages) : loaded.messages);
+    } finally {
+      if (this.historyLoads.get(id) === load) this.historyLoads.delete(id);
+      if (!options.forSession) this.modelRecovery.forgetUnresolved(id);
+    }
+  }
+
+  async #loadHistory(id: string): Promise<{ record: Conversation; messages: ChatMessage[] } | null> {
+    const record = await this.#ensureReconciledRecord(id);
+    if (!record) return null;
+    const generation = this.#getConversationGeneration(id);
+    const messages = await this.#hydrateProviderHistory(record);
+    return messages && this.#isConversationCurrent(record, generation) ? { record, messages } : null;
+  }
+
+  async #ensureReconciledRecord(id: string): Promise<Conversation | null> {
+    const conversation = this.#getRecord(id);
+    if (!conversation) {
+      return null;
+    }
+
+    const generation = this.#getConversationGeneration(id);
+    const existing = this.bindingChecks.get(id);
+    if (existing?.phase === 'checking' && existing.generation === generation) {
+      return existing.promise;
+    }
+
+    const wasReconciled = this.#isReconciled(id);
+    const promise = wasReconciled
+      ? this.#recoverReconciledModel(conversation, generation)
+      : this.#reconcileConversation(id, generation);
+    const check: PendingBindingCheck = { phase: 'checking', generation, promise, keep: wasReconciled };
+    this.bindingChecks.set(id, check);
+    try {
+      return await promise;
+    } finally {
+      if (this.bindingChecks.get(id) === check) {
+        if (check.keep) this.bindingChecks.set(id, { phase: 'reconciled', generation });
+        else this.bindingChecks.delete(id);
+      }
+    }
+  }
+
+  #isReconciled(id: string): boolean {
+    const check = this.bindingChecks.get(id);
+    const generation = this.#getConversationGeneration(id);
+    return check?.generation === generation && (check.phase === 'reconciled' || check.keep);
+  }
+
+  /**
+   * Keeps a check made under `generation` while that binding is current. A check still in flight for it is marked,
+   * and keeps itself when it settles.
+   */
+  #keepReconciled(id: string, generation = this.#getConversationGeneration(id)): void {
+    if (this.#getConversationGeneration(id) !== generation) return;
+    const check = this.bindingChecks.get(id);
+    if (check?.phase === 'checking' && check.generation === generation) check.keep = true;
+    else this.bindingChecks.set(id, { phase: 'reconciled', generation });
+  }
+
+  #pendingCheck(id: string): Promise<Conversation | null> | undefined {
+    const check = this.bindingChecks.get(id);
+    return check?.phase === 'checking' ? check.promise : undefined;
+  }
+
+  async #recoverReconciledModel(
+    conversation: Conversation,
+    generation: number,
+  ): Promise<Conversation | null> {
+    await this.modelRecovery.ensureSelectedModel(conversation);
+    return this.#isConversationCurrent(conversation, generation)
+      ? conversation
+      : null;
+  }
+
+  async #reconcileConversation(
+    id: string,
+    generation: number,
+  ): Promise<Conversation | null> {
+    const conversation = this.#getRecord(id);
+    if (!conversation) {
+      return null;
+    }
+
+    if (!this.#isConversationCurrent(conversation, generation)) return null;
+    // Callers that keep the check publish it; a transient reader's check is not reused.
+    return this.#recoverReconciledModel(conversation, generation);
+  }
+
+  getSummary(id: string): ConversationSummary | null {
+    const record = this.#getRecord(id);
+    return record ? {
+      id: record.id, providerId: record.providerId, title: record.title,
+      selectedModel: record.selectedModel,
+      selectedReasoning: record.selectedReasoning,
+      selectedPermissionMode: record.selectedPermissionMode,
+      selectedServiceTier: record.selectedServiceTier,
+      isPinned: record.isPinned,
+      ...(record.isArchived ? { isArchived: true } : {}),
+      ...(record.profileId ? { profileId: record.profileId } : {}),
+      ...(record.boreKind?{boreKind:record.boreKind}:{}),
+      ...(record.projectId ? { projectId: record.projectId } : {}),
+      ...(record.usage ? { usage: { model: record.usage.model } } : {}),
+    } : null;
+  }
+
+  /**
+   * A detached metadata projection, fenced like every snapshot; mutation authority stays inside the repository.
+   * History is read through `loadHistory`.
+   */
+  getMetadataSync(id: string): ConversationMetadataSnapshot | null {
+    const record = this.#getRecord(id);
+    return record ? this.#metadataSnapshot(record) : null;
+  }
+
+  #metadataSnapshot(record: Conversation): ConversationMetadataSnapshot {
+    const { messages: _messages, boreArchive, boreTranscripts, ...metadata } = record;
+    const snapshot = { ...structuredClone(metadata), boreArchive, boreTranscripts };
+    this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
+    return snapshot;
+  }
+
+  /** A snapshot carrying history the caller owns instead of a copy of the record's. */
+  #snapshotWith(record: Conversation, messages: ChatMessage[]): Conversation {
+    const { messages: _messages, ...metadata } = record;
+    const snapshot: Conversation = { ...structuredClone(metadata), messages };
+    this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
+    return snapshot;
+  }
+
+  #snapshot(record: Conversation): Conversation {
+    const snapshot = structuredClone(record);
+    this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
+    return snapshot;
+  }
+
+  isCurrentSnapshot(snapshot: ConversationMetadataSnapshot): boolean {
+    return this.#resolveSnapshot(snapshot) !== null;
+  }
+
+  #resolveSnapshot(snapshot: ConversationMetadataSnapshot): Conversation | null {
+    const current = this.#getRecord(snapshot.id);
+    return current && current === (this.snapshots.get(snapshot)?.record ?? snapshot) ? current : null;
+  }
+
+  #getRecord(id: string): Conversation | null {
+    return this.recordsById.get(id) ?? null;
+  }
+
+  list(): ConversationMeta[] {
+    return this.conversations.map(conversation => this.#toMeta(conversation));
+  }
+
+  /** The listed conversations that match, copying only those. */
+  find(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[] {
+    return this.conversations.filter(matches).map(conversation => this.#toMeta(conversation));
+  }
+
+  #toMeta(conversation: Conversation): ConversationMeta {
+    return {
+      id: conversation.id,
+      providerId: conversation.providerId,
+      selectedModel: conversation.selectedModel,
+      title: conversation.title,
+      createdAt: conversation.createdAt,
+      lastActivityAt: conversation.lastActivityAt,
+      linkedContentPath: conversation.linkedContentPath,
+      ...(conversation.boreKind?{boreKind:conversation.boreKind}:{}),
+      projectId: conversation.projectId,
+      profileId: conversation.profileId,
+      ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
+      isPinned: conversation.isPinned,
+      isArchived: conversation.isArchived,
+      titleGenerationStatus: conversation.titleGenerationStatus,
+      isLegacySession: this.#isLegacyMetadataTarget(conversation.id),
+      hasSessionReference: Boolean(conversation.sessionId),
+    };
+  }
+
+  isSelectedModelPublicationSafe(conversation: Conversation): boolean {
+    return this.modelRecovery.isPublicationSafe(conversation);
+  }
+
+  async reconcileSelectedModels(providerId: ProviderId): Promise<Conversation[]> {
+    const changed = await this.modelRecovery.reconcileProvider(this.conversations, providerId);
+    return changed.map(record => this.#snapshot(record));
+  }
+
+  #applyLinkedContentPathRenamesToHydratedConversation(
+    conversation: Conversation,
+    appliedRenames = 0,
+  ): boolean {
+    const originalPath = conversation.linkedContentPath;
+    let currentPath = normalizeLinkedContentPath(originalPath) ?? undefined;
+    for (let index = appliedRenames; currentPath && index < this.linkedContentPathRenames.length; index++) {
+      currentPath = this.#rewriteLinkedContentPath(currentPath, this.linkedContentPathRenames[index]) ?? currentPath;
+    }
+    if (currentPath === originalPath) return false;
+
+    this.#assignLinkedContentPath(conversation, currentPath);
+    return true;
+  }
+
+  #applyLinkedContentPathRename(
+    conversation: Conversation,
+    rename: LinkedContentPathRename,
+  ): boolean {
+    const currentPath = normalizeLinkedContentPath(conversation.linkedContentPath) ?? undefined;
+    if (!currentPath) return false;
+    const rewrittenPath = this.#rewriteLinkedContentPath(currentPath, rename);
+    if (!rewrittenPath || rewrittenPath === currentPath) return false;
+
+    this.#assignLinkedContentPath(conversation, rewrittenPath);
+    return true;
+  }
+
+  #rewriteLinkedContentPath(
+    contentPath: string,
+    rename: LinkedContentPathRename,
+  ): string | null {
+    return rewriteVaultPathAfterRename(
+      contentPath,
+      rename.oldPath,
+      rename.newPath,
+      rename.includeDescendants,
+    );
+  }
+
+  #normalizeLinkedContentPath(conversation: Conversation): void {
+    const path = normalizeLinkedContentPath(conversation.linkedContentPath)
+      ?? undefined;
+    this.#assignLinkedContentPath(conversation, path);
+  }
+
+  #assignLinkedContentPath(
+    conversation: Conversation,
+    path: string | undefined,
+  ): void {
+    const mutableConversation = conversation as MutableLinkedContentConversation;
+    if (path === undefined) {
+      delete mutableConversation.linkedContentPath;
+      return;
+    }
+    mutableConversation.linkedContentPath = path;
+  }
+
+  /** The record's history; null when superseded. */
+  async #hydrateProviderHistory(
+    conversation: Conversation,
+  ): Promise<ChatMessage[] | null> {
+    const vaultPath = this.deps.getVaultPath();
+    let messages: ChatMessage[] = [];
+    const outcome = await this.#readProviderHistory(conversation, async (input) => {
+      const { messages: history, ...changes } = await this.deps.providers
+        .getConversationHistoryService(conversation.providerId)
+        .hydrateConversationHistory(input, vaultPath, this.#getHistoryPathContext(conversation.providerId, vaultPath)) ?? {};
+      // Without newer history, the seed (the input's own copy) is the history.
+      messages = history ?? [...input.messages];
+      return { outcome: undefined, changes };
+    });
+    // Stored provider state stays as read: an incomplete read must not derive it from missing messages.
+    return outcome.current ? messages : null;
+  }
+
+  /** History a record arrives with is a seed: no session has saved it, and the record keeps none. */
+  #adoptSeed(conversation: Conversation): void {
+    if (conversation.messages.length === 0) return;
+    this.historySeeds.set(conversation.id, conversation.messages);
+    this.#keepReconciled(conversation.id);
+    this.#adoptTranscriptState(conversation, conversation.messages);
+    conversation.messages = [];
+  }
+
+  /** Keeps transcript-derived provider state current, since the record keeps no session's transcript. */
+  #adoptTranscriptState(conversation: Conversation, messages: readonly ChatMessage[]): void {
+    conversation.providerState = structuredClone(this.#deriveTranscriptState(conversation, messages));
+  }
+
+  /** Provider state with what the provider derives from `messages`; the result may share their objects. */
+  #deriveTranscriptState(
+    conversation: Conversation,
+    messages: readonly ChatMessage[],
+  ): Conversation['providerState'] {
+    const historyService = this.deps.providers.getConversationHistoryService(conversation.providerId);
+    if (!historyService.deriveTranscriptProviderState) return conversation.providerState;
+    const vaultPath = this.deps.getVaultPath();
+    return historyService.deriveTranscriptProviderState({
+      sessionId: conversation.sessionId,
+      providerState: conversation.providerState,
+      resumeAtMessageId: conversation.resumeAtMessageId,
+      messages: messages as ChatMessage[],
+      createdAt: conversation.createdAt,
+      lastActivityAt: conversation.lastActivityAt,
+    }, { getNativeHistory: () => ({ vaultPath, pathContext: this.#getHistoryPathContext(conversation.providerId, vaultPath) }) });
+  }
+
+  /** Publish explicit native-history updates only while their captured binding remains current. */
+  async #readProviderHistory<T>(
+    conversation: Conversation,
+    read: (input: ProviderHistoryInput) => Promise<ProviderHistoryResult<T>>,
+    shouldPersist: (value: T) => boolean = () => false,
+  ): Promise<{ current: false } | { current: true; value: T }> {
+    const generation = this.#getConversationGeneration(conversation.id);
+    // Reads must not decide against a binding whose replacement is still committing.
+    const pendingWrite = this.persistenceQueues.get(conversation.id);
+    if (pendingWrite) await pendingWrite;
+    if (!this.#isConversationCurrent(conversation, generation)) return { current: false };
+    const fields = ['sessionId', 'providerState', 'resumeAtMessageId'] as const;
+    const before = fields.map(field => conversation[field]);
+    const seed = this.historySeeds.get(conversation.id);
+    const input: ProviderHistoryInput = structuredClone({
+      sessionId: conversation.sessionId,
+      providerState: conversation.providerState,
+      resumeAtMessageId: conversation.resumeAtMessageId,
+      messages: seed ?? [],
+      createdAt: conversation.createdAt,
+      lastActivityAt: conversation.lastActivityAt,
+    });
+    const { outcome: value, changes } = await read(input);
+    // A transcript in a patch belongs to the caller that asked for history, never to the record.
+    const { messages: _messages, ...patch } = changes ?? {};
+    const isCurrent = (): boolean => (
+      this.#isConversationCurrent(conversation, generation)
+      && fields.every((field, index) => conversation[field] === before[index])
+      && this.historySeeds.get(conversation.id) === seed
+    );
+    if (!isCurrent()) return { current: false };
+    if (shouldPersist(value)) {
+      const persisted = await this.#enqueuePersistence(conversation.id, async () => {
+        if (!this.#canWriteConversation(conversation) || !isCurrent()) return false;
+        await this.#writeMetadata({ ...conversation, ...patch });
+        return true;
+      });
+      if (!persisted || !isCurrent()) return { current: false };
+    }
+    // Readers hand over freshly built changes; copying a hydrated transcript again would double its memory.
+    Object.assign(conversation, patch);
+    return { current: true, value };
+  }
+
+  private save(conversation: Conversation): Promise<void> {
+    return this.#enqueuePersistence(conversation.id, async () => {
+      // Flush the current projection; a binding change does not cancel its metadata.
+      if (!this.#canWriteConversation(conversation)) return;
+      await this.#writeMetadata(conversation);
+    });
+  }
+
+  /** A committed write also belongs in the projection retained for deletion rollback. */
+  #isConversationRetained(conversation: Conversation): boolean {
+    return this.#getRecord(conversation.id) === conversation
+      || this.#deletionState(conversation.id)?.conversation === conversation;
+  }
+
+  /** The projection retained while a deletion's metadata removal is in flight. */
+  #deletionState(id: string): ConversationDeletionState | null {
+    const deletion = this.deletedConversations.get(id);
+    return deletion?.phase === 'removing' ? deletion.state : null;
+  }
+
+  #canWriteConversation(
+    conversation: Conversation,
+  ): boolean {
+    return (
+      this.#getRecord(conversation.id) === conversation
+      && !this.deletedConversations.has(conversation.id)
+    );
+  }
+
+  #writeMetadata(conversation: Conversation): Promise<void> {
+    // Metadata excludes message history: snapshot the projection, not the whole conversation.
+    // The shallow copy keeps projection-time repairs off the caller's record.
+    const metadata = structuredClone(this.toSessionMetadata({ ...conversation }));
+    const target = this.#requireMetadataTarget(conversation.id);
+    return target === 'device'
+      ? this.persistence.saveMetadata(metadata)
+      : this.persistence.saveMetadata(metadata, target);
+  }
+
+  #requireMetadataTarget(conversationId: string): SessionMetadataAuthority {
+    const authority = this.metadataTargets.get(conversationId);
+    if (!authority) {
+      throw new Error(`Conversation metadata ownership is unresolved: ${conversationId}`);
+    }
+    return authority;
+  }
+
+  #isLegacyMetadataTarget(conversationId: string): boolean {
+    return this.metadataTargets.get(conversationId) === 'unscoped';
+  }
+
+  private toSessionMetadata(conversation: Conversation): SessionMetadata {
+    const linkedContentPath = normalizeLinkedContentPath(conversation.linkedContentPath) ?? undefined;
+    const historyService = this.deps.providers.getConversationHistoryService(
+      conversation.providerId,
+    );
+    const getNativeHistory = () => {
+      const vaultPath = this.deps.getVaultPath();
+      return { vaultPath, pathContext: this.#getHistoryPathContext(conversation.providerId, vaultPath) };
+    };
+    const providerState = historyService.buildPersistedProviderState
+      ? historyService.buildPersistedProviderState(conversation, { getNativeHistory })
+      : conversation.providerState;
+    const modelRecoverySource = !trimmedString(conversation.selectedModel)
+      && conversation.modelRecoverySource
+      ? cloneModelRecoverySource(conversation.modelRecoverySource)
+      : undefined;
+    if (modelRecoverySource && historyService.buildPersistedProviderState) {
+      modelRecoverySource.providerState = historyService.buildPersistedProviderState(
+        modelRecoverySource,
+        { getNativeHistory },
+      );
+    }
+    return {
+      id: conversation.id,
+      providerId: conversation.providerId,
+      title: conversation.title,
+      titleGenerationStatus: conversation.titleGenerationStatus,
+      createdAt: conversation.createdAt,
+      lastActivityAt: conversation.lastActivityAt,
+      sessionId: conversation.sessionId,
+      selectedModel: conversation.selectedModel,
+      selectedReasoning: conversation.selectedReasoning,
+      selectedPermissionMode: conversation.selectedPermissionMode,
+      selectedServiceTier: conversation.selectedServiceTier,
+      providerState:
+        providerState && Object.keys(providerState).length > 0
+          ? providerState
+          : undefined,
+      ...(modelRecoverySource ? { modelRecoverySource } : {}),
+      linkedContentPath,
+      ...(conversation.boreTranscripts ? { boreTranscripts: conversation.boreTranscripts } : {}),
+      ...(conversation.boreArchive ? { boreArchive: conversation.boreArchive } : {}),
+      ...(conversation.boreKind?{boreKind:conversation.boreKind}:{}),
+      projectId: conversation.projectId,
+      profileId: conversation.profileId,
+      ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
+      isPinned: conversation.isPinned,
+      isArchived: conversation.isArchived,
+      usage: conversation.usage,
+      resumeAtMessageId: conversation.resumeAtMessageId,
+    };
+  }
+
+  /**
+   * Runs after the durable removal leaves the persistence queue: feature cleanup can await
+   * session work that writes or releases this record through the same queue. `delete()`
+   * joins concurrent callers, so one cleanup runs at a time.
+   */
+  async #finalizeDeletedConversation(id: string): Promise<void> {
+    let callbackError: unknown;
+    try {
+      await this.deps.onConversationDeleted(id);
+    } catch (error) {
+      callbackError = error;
+    }
+
+    if (callbackError !== undefined) {
+      throw asError(callbackError);
+    }
+    this.metadataTargets.delete(id);
+  }
+
+  #enqueuePersistence<T>(
+    conversationId: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.persistenceQueues.get(conversationId)
+      ?? Promise.resolve();
+    const result = previous
+      .catch(() => undefined)
+      .then(operation);
+    const barrier = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.persistenceQueues.set(conversationId, barrier);
+    void barrier.finally(() => {
+      if (this.persistenceQueues.get(conversationId) === barrier) {
+        this.persistenceQueues.delete(conversationId);
+      }
+    });
+    return result;
+  }
+
+  #getHistoryPathContext(
+    providerId: ProviderId,
+    vaultPath: string | null = this.deps.getVaultPath(),
+  ): ProviderHistoryPathContext {
+    return {
+      ...createProviderHistoryPathContext(this.deps.getSettings(), providerId, vaultPath),
+      ensureWorkspace: this.deps.ensureProviderWorkspace
+        ? () => this.deps.ensureProviderWorkspace!(providerId)
+        : undefined,
+    };
+  }
+
+  #getConversationGeneration(id: string): number {
+    return this.conversationGenerations.get(id) ?? 0;
+  }
+
+  #invalidateConversation(id: string): void {
+    this.modelRecovery.forget(id);
+    this.conversationGenerations.set(
+      id,
+      this.#getConversationGeneration(id) + 1,
+    );
+  }
+
+  #isConversationCurrent(
+    conversation: Conversation,
+    generation: number,
+  ): boolean {
+    return (
+      this.#getRecord(conversation.id) === conversation
+      && this.#getConversationGeneration(conversation.id) === generation
+    );
+  }
+
+  private generateId(): string {
+    return `conv-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
+  }
+
+  #generateDefaultTitle(): string {
+    const now = new Date();
+    return now.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+}

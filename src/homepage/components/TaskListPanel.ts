@@ -1,3 +1,5 @@
+import { stateIcon, stateMark } from "./TaskFlow";
+import { completionHint, flowLabel, type FlowSummary } from "../../services/task-flow";
 /**
  * TaskListPanel — 山隐任务列表面板（纯展示控件）
  *
@@ -9,6 +11,9 @@ export type TaskListPriority = "urgent" | "high" | "normal" | "low";
 export interface TaskListRow {
   id: string;
   title: string;
+  flow?: FlowSummary;
+  expandedTasks?: Set<string>;
+  onToggleSubtask?: (index: number) => Promise<void>;
   completed: boolean;
   dateLabel?: string;
   priority: TaskListPriority;
@@ -394,10 +399,22 @@ export function renderTaskListPanel(
         "aria-label",
         row.completed ? `取消完成：${row.title}` : `标记完成：${row.title}`,
       );
-      checkbox.addEventListener("change", () => {
-        row.onToggle(checkbox.checked);
-      });
+      const mark = stateMark(row.flow);
+      const hint = row.flow && completionHint(row.flow);
       checkWrap.appendChild(checkbox);
+      if (mark) {
+        checkWrap.dataset.marked = "true";
+        checkWrap.appendChild(stateIcon(doc,mark));
+      }
+      if (hint) {
+        checkWrap.title = hint;
+        checkbox.setAttribute("aria-label", row.title + "，" + hint + "，查看详情");
+      }
+      checkbox.addEventListener("change", () => {
+        checkbox.checked = row.completed;
+        if (hint) row.onOpen();
+        else row.onToggle(!row.completed);
+      });
 
       const openBtn = doc.createElement("button");
       openBtn.type = "button";
@@ -410,7 +427,18 @@ export function renderTaskListPanel(
       const titleSpan = doc.createElement("span");
       titleSpan.className = "zd-task-list__row-title";
       titleSpan.textContent = row.title.trim() || "未命名任务";
-      openBtn.appendChild(titleSpan);
+      const summary = row.flow && flowLabel(row.flow);
+      if (summary) {
+        const stack = doc.createElement("span");
+        stack.className = "zd-flow-stack";
+        const info = doc.createElement("span");
+        info.className = "zd-flow-meta";
+        info.textContent = summary;
+        stack.append(titleSpan,info);
+        openBtn.appendChild(stack);
+        openBtn.title = description + " · " + summary;
+        openBtn.setAttribute("aria-label",openBtn.title);
+      } else openBtn.appendChild(titleSpan);
 
       const meta = doc.createElement("span");
       meta.className = "zd-task-list__row-meta";
@@ -453,11 +481,51 @@ export function renderTaskListPanel(
 
       rowEl.appendChild(checkWrap);
       rowEl.appendChild(openBtn);
+      if (row.flow?.subtasks?.length && row.onToggleSubtask) {
+        rowEl.classList.add("has-subtasks");
+        const expand = doc.createElement("button");
+        expand.type = "button";
+        expand.className = "zd-flow-expand";
+        expand.setAttribute("aria-label","子任务 · " + row.title);
+        const children = doc.createElement("div");
+        children.className = "zd-flow-children";
+        const disclose = (open: boolean) => {
+          expand.setAttribute("aria-expanded",String(open));
+          expand.textContent = open ? "⌄" : "›";
+          children.hidden = !open;
+          if (open) row.expandedTasks?.add(row.id);
+          else row.expandedTasks?.delete(row.id);
+        };
+        expand.onclick = () => disclose(children.hidden);
+        disclose(!!row.expandedTasks?.has(row.id));
+        row.flow.subtasks.forEach((sub,index) => {
+          const line = doc.createElement("label");
+          const box = doc.createElement("input");
+          box.type = "checkbox";
+          box.checked = sub.completed;
+          box.disabled = row.completed;
+          if (row.completed) line.title = "请先重开主任务";
+          const text = doc.createElement("span");
+          text.textContent = sub.text;
+          line.append(box,text);
+          children.appendChild(line);
+          box.onchange = async () => {
+            const boxes = children.querySelectorAll("input");
+            boxes.forEach(input => input.disabled = true);
+            try { await row.onToggleSubtask?.(index); }
+            finally {
+              box.checked = sub.completed;
+              boxes.forEach(input => input.disabled = row.completed);
+            }
+          };
+        });
+        rowEl.append(expand,children);
+      }
       rowsWrap.appendChild(rowEl);
 
       searchRows.push({
         el: rowEl,
-        haystack: `${group.name} ${row.title} ${row.dateLabel ?? ""} ${PRIORITY_LABEL[row.priority]}`.toLowerCase(),
+        haystack: `${group.name} ${row.title} ${row.flow?.subtasks?.map(s => s.text).join(" ") ?? ""} ${row.dateLabel ?? ""} ${PRIORITY_LABEL[row.priority]}`.toLowerCase(),
       });
     }
 
