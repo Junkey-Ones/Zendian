@@ -71,6 +71,10 @@ export class ConversationService {
     this.notifyConversationListChanged();
   }
 
+  findBoreResume(id:string,provider:string,model:string,profile?:string) {
+    return this.deps.repository.findBoreResume(id,provider,model,profile);
+  }
+
   switchBoreRoute(id: string, route: import('@/core/types/chat').BoreRoute): Promise<void> {
     return this.deps.repository.switchBoreRoute(id, route).then(() => this.notifyConversationListChanged());
   }

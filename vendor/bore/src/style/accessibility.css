@@ -15,7 +15,7 @@
 .claudian-context-chip-main:focus-visible,
 .claudian-context-chip-remove:focus-visible,
 .claudian-context-more:focus-visible,
-.claudian-image-modal-close:focus-visible,
+.zd-image-viewer .zd-panel-actions button:focus-visible,
 .claudian-cancel-btn:focus-visible,
 .claudian-save-btn:focus-visible,
 .claudian-code-lang-label:focus-visible,

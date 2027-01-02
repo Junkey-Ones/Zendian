@@ -2,9 +2,9 @@ import type { StewardPatrol } from '@/app/projects/StewardPatrol';
 import type { OpenEvidence,OverviewSource } from './Overview';
 
 const labels={changed:'日程有变化',cancelled:'已取消',failed:'检查失败',denied:'未授权',stale:'来源变化',missed:'错过执行窗口',unchanged:'无变化'};
-const reasons={stale:'来源已变化',off:'后台分析关闭',cached:'无新增价值',budget:'今日预算已用完',backoff:'暂停重试',failed:'分析失败',ranked:'模型排序',cancelled:'分析已取消'};
+const reasons={stale:'来源已变化',off:'后台分析关闭',cached:'无新增价值',budget:'今日预算已用完',backoff:'暂停重试',failed:'分析失败',advised:'巡检短建议',ranked:'模型排序',cancelled:'分析已取消'};
 
-// Project the local journal into the native transcript. Never serialize these rows
+// Project the local journal into the dashboard. Never serialize these rows
 // as assistant turns (which would include them in provider history and exports).
 export function mountStewardHistory(messages:HTMLElement,patrol:StewardPatrol,open:OpenEvidence,source?:OverviewSource,botId?:string){
   const nodes=new Map<string,HTMLDetailsElement>();
@@ -95,6 +95,19 @@ export function mountStewardHistory(messages:HTMLElement,patrol:StewardPatrol,op
             body.replaceChildren();return;
           }
           if(!live())return;
+          const shared=overview?.actions&&patrol.reportFor(overview.actions);
+          if(shared?.ai&&shared.revision===revision&&overview?.actions){
+            note('AI 建议 · '+shared.provider+' · '+new Date(shared.at).toLocaleString());
+            for(const {index,text} of shared.lines){
+              const task=overview.actions[index];
+              note(task.title+' · '+text+'。'+task.reason+' · '+task.projectId+' / '+task.taskId+' · 来源 '+task.version);
+              button('专聊 · '+task.project,()=>open({...task,validate:async()=>{
+                const check=await task.validate();
+                return ()=>snapshot.valid()&&check()&&shared.lines===patrol.reportFor(overview.actions!)?.lines;
+              }}));
+            }
+            return;
+          }
           const extra=overview?.actions?.filter(a=>a.version!==undefined&&
             (a.projectId!==item?.focus.projectId||a.taskId!==item.focus.taskId)).slice(0,2)??[];
           if(!item&&!extra.length)note('暂无可操作建议');

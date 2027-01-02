@@ -73,7 +73,8 @@ export class ExportService {
   async exportToFile(
     projectPath: string,
     outputPath: string,
-    options: ExportOptions = { format: "markdown" }
+    options: ExportOptions = { format: "markdown" },
+    isCurrent: () => boolean = () => true,
   ): Promise<void> {
     if (!isPortableProjectPath(outputPath) || !outputPath.startsWith(projectPath + "/")) throw new Error("报告输出路径必须位于项目内且名称有效");
     const content = await this.exportProjectReport(projectPath, options);
@@ -81,6 +82,7 @@ export class ExportService {
     // 确保输出目录存在
     const dir = outputPath.substring(0, outputPath.lastIndexOf("/"));
     if (!(await this.app.vault.adapter.exists(dir))) {
+      if (!isCurrent()) throw new Error("项目已变化，已停止导出");
       await this.app.vault.adapter.mkdir(dir);
     }
 
@@ -89,6 +91,7 @@ export class ExportService {
     const extension = outputPath.slice(stem.length);
     let target = outputPath, suffix = 1;
     while (await this.app.vault.adapter.exists(target)) target = `${stem}_${suffix++}${extension}`;
+    if (!isCurrent()) throw new Error("项目已变化，已停止导出");
     await this.app.vault.create(target, content);
     new Notice(`报告已导出到: ${target}`);
   }

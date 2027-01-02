@@ -198,8 +198,8 @@ export function renderAiBridgePanel(container: HTMLElement, options: AiBridgePan
         onToggle: v=>{ settings={...settings,reviewReminder:v};void options.onUpdateSettings(settings);render(); },
       },
       {
-        label: "管理项目记录",
-        hint: "阶段、里程碑、研究问题及工作记忆，每次修改都需预览并确认",
+        label: "管理项目和记录",
+        hint: "般若可按模式新建、编辑属性和维护记录。登记和归档需确认，新建和登记仅限全项目授权的全局或管家会话",
         checked: !!settings.allowManageProject && settings.scope !== "readonly" && settings.allowReadProject,
         disabled: settings.scope === "readonly" || !settings.allowReadProject,
         onToggle: v => {

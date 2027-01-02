@@ -1,44 +1,21 @@
-/*
- * The scheduled prompt editor, drawn as a letter: an address block with a postage stamp, then ruled paper. Its own
- * opaque paper color also keeps it readable over translucent themes.
- */
-.modal.claudian-letter {
-  --claudian-letter-paper: #232323;
-  --claudian-letter-raised: #2a2a2a;
-  --claudian-letter-ink: #d8d4cc;
-  --claudian-letter-rule: 28px;
-  width: min(560px, 92vw);
-  min-height: 0;
-  padding: 0;
-  overflow: visible;
-  border-radius: 12px;
-  background: var(--claudian-letter-paper);
+.zd-panel.claudian-letter {
+  --claudian-letter-ink: var(--text-normal);
+  --claudian-letter-raised: var(--background-primary);
+  container-type: inline-size;
 }
 
-.theme-light .modal.claudian-letter {
-  --claudian-letter-paper: #fdfcf9;
-  --claudian-letter-raised: #fff;
-  --claudian-letter-ink: #4a4458;
-  --background-modifier-border: #e4e0d8;
-  --background-modifier-border-hover: #d5d0c6;
-  --text-faint: #8d8798;
-}
-
-/* Cancel and Escape close the letter; the host's corner button would sit on the stamp. */
-.claudian-letter > :is(.modal-close-button, .modal-header-button, .modal-header) {
-  display: none;
-}
-
-.claudian-letter .modal-content {
-  margin: 0;
-  padding: 0;
-  overflow: visible;
+.claudian-letter .zd-panel-main {
+  position: relative;
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zd-space-4);
 }
 
 .claudian-letter-head {
   display: flex;
-  gap: 18px;
-  padding: 18px 24px 0;
+  gap: var(--zd-space-3);
 }
 
 .claudian-letter-fields {
@@ -50,7 +27,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 34px;
+  min-height: 36px;
   border-bottom: 1px solid var(--background-modifier-border);
   font-size: var(--font-ui-small);
 }
@@ -58,7 +35,7 @@
 .claudian-letter-label {
   flex: 0 0 auto;
   min-width: 52px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 /* Fields read as handwriting on the letter until pointed at. */
@@ -254,59 +231,41 @@
   }
 }
 
-/* Ruled paper that scrolls with the text. */
-.claudian-letter .claudian-letter-body,
-.claudian-letter .claudian-letter-body:is(:hover, :focus, :focus-visible, :active) {
-  display: block;
+.zd-panel.claudian-letter textarea.claudian-letter-body {
+  flex: 1 0 108px;
   width: 100%;
-  min-height: calc(var(--claudian-letter-rule) * 6 + 14px);
-  padding: 14px 24px 0;
-  border: 0;
-  border-radius: 0;
-  background: repeating-linear-gradient(
-    transparent 0 calc(var(--claudian-letter-rule) - 1px),
-    color-mix(in srgb, var(--text-normal) 6%, transparent) calc(var(--claudian-letter-rule) - 1px) var(--claudian-letter-rule)
-  ) 0 10px / 100% calc(var(--claudian-letter-rule) * 200) no-repeat local;
-  background-clip: content-box;
-  box-shadow: none;
-  color: var(--text-normal);
-  font-size: var(--font-text-size);
-  line-height: var(--claudian-letter-rule);
+  min-height: 108px;
+  margin: 0;
+  padding: var(--zd-space-3);
+  border: var(--panel-rule);
+  border-radius: var(--zd-ui-radius-card);
+  background: var(--background-primary);
+  font-size: var(--zd-text-base);
+  line-height: var(--zd-leading-normal);
   resize: none;
 }
 
-.claudian-letter-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 18px 16px 24px;
+.claudian-letter .zd-panel-actions { gap: var(--zd-space-2); }
+.claudian-letter-status {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--zd-text-sm);
+  line-height: var(--zd-leading-normal);
 }
 
-.claudian-letter-status {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--text-faint);
-  font-size: var(--font-ui-smaller);
+@container (max-width: 460px) {
+  .claudian-letter-stamp-host { flex-basis: 0; height: 0; margin: 0; }
+  .claudian-letter-stamp-host .claudian-letter-stamp { display: none; }
+  .claudian-letter-head { gap: 0; }
+  .claudian-letter-status { flex-basis: 100%; }
+  .claudian-letter .claudian-letter-picker .claudian-toolbar-popover {
+    max-width: calc(100cqw - 100px);
+  }
 }
 
 .claudian-letter-error {
   color: var(--text-error);
-}
-
-.claudian-letter .claudian-letter-cancel,
-.claudian-letter .claudian-letter-cancel:is(:hover, :focus, :active) {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-}
-
-.claudian-letter .claudian-letter-cancel:is(:hover, :focus-visible) {
-  color: var(--text-normal);
-}
-
-.claudian-letter .claudian-letter-cancel:focus-visible {
-  outline: 2px solid var(--interactive-accent);
 }
 
 .claudian-letter-save {

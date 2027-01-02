@@ -1,6 +1,7 @@
 import { parseEnvironmentVariables } from '@/core/process/env';
 import { getClaudeProviderSettings } from '../settings';
-import { resolveConnection } from '../runtime/connection';
+import { getSharedEnvironmentVariables } from '@/core/providers/providerEnvironment';
+import { connectionFingerprint, resolveConnection } from '../runtime/connection';
 import type { ProviderChatUIConfig } from '../../../core/providers/types';
 import { CLAUDE_PROVIDER_ICON } from '../../../shared/icons';
 import { claudeModelPolicy } from '../ClaudeModelPolicy';
@@ -8,6 +9,16 @@ import { getClaudePermissionModeOptions } from '../permissionModes';
 
 export const claudeChatUIConfig: ProviderChatUIConfig = {
   ...claudeModelPolicy,
+  getBoreConnectionStamp(settings) {
+    const config = getClaudeProviderSettings(settings);
+    if (config.installationMethod === 'wsl') return undefined;
+    try {
+      const env = resolveConnection(process.env, parseEnvironmentVariables(config.environmentVariables),
+        config.loadUserSettings, parseEnvironmentVariables(getSharedEnvironmentVariables(settings)));
+      if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN && !env.CLAUDE_CODE_OAUTH_TOKEN) return undefined;
+      return connectionFingerprint(env);
+    } catch { return undefined; }
+  },
   getModelOptions(settings) {
     const options = claudeModelPolicy.getModelOptions(settings);
     if (!options.length) return options;

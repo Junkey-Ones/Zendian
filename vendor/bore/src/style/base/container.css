@@ -41,3 +41,8 @@ body.theme-dark .claudian-provider-icon-variant--light {
 body.theme-dark .claudian-provider-icon-variant--dark {
   display: inline;
 }
+
+/* The right dock already sits above the workspace status bar. */
+.workspace-split.mod-right-split .view-content.claudian-container {
+  padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+}

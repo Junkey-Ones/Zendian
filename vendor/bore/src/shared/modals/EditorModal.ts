@@ -1,33 +1,4 @@
-import { type App, Notice } from 'obsidian';
-
-import { t } from '@/i18n/i18n';
-import { AccessibleModal, setModalAccessibility } from '@/shared/modals/AccessibleModal';
-
-/** A dialog that looks like the thing it edits, so its title is only announced. */
-export abstract class EditorModal extends AccessibleModal {
-  protected constructor(app: App, title: string, cls: string) {
-    super(app);
-    setModalAccessibility(this.modalEl, title);
-    if (cls === 'claudian-profile-modal') {
-      this.setTitle(title);
-    } else {
-      for (const name of ['claudian-editor-modal', 'claudian-fields', cls]) this.modalEl.addClass(name);
-    }
-  }
-
-  /** The bottom row, with room for a note before its buttons. */
-  protected addFooter(save: () => void): { note: HTMLElement; saveButton: HTMLButtonElement } {
-    const footer = this.contentEl.createDiv({ cls: 'claudian-editor-footer' });
-    const note = footer.createDiv({ cls: 'claudian-editor-note' });
-    const cancel = footer.createEl('button', { cls: 'mod-quiet', text: t('common.cancel'), attr: { type: 'button' } });
-    cancel.addEventListener('click', () => this.close());
-    const saveButton = footer.createEl('button', {
-      cls: 'mod-cta', text: t('common.save'), attr: { type: 'button' },
-    });
-    saveButton.addEventListener('click', save);
-    return { note, saveButton };
-  }
-}
+import { Notice } from 'obsidian';
 
 /** Shows what is wrong with a field right after it, until the field is edited. */
 export class FieldError {

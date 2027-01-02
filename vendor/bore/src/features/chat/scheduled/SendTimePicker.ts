@@ -1,4 +1,4 @@
-import { type Keymap, Scope, setIcon } from 'obsidian';
+import { setIcon } from 'obsidian';
 
 import { type DailyRule, dayOf, type IntervalRule, isRepeatMinutes, MAX_REPEAT_MINUTES, nextRun, type RepeatRule, timeOfDay, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
 import { drawPostageStamp } from '@/features/chat/scheduled/postageStamp';
@@ -57,12 +57,10 @@ interface OpenPopover extends ModeHosts {
 export class SendTimePicker {
   private open: OpenPopover | null = null;
   private sendTime: SendTime;
-  private readonly scope = new Scope();
   private readonly textButton: HTMLButtonElement;
   private readonly stampButton: HTMLButtonElement;
 
   constructor(private readonly options: {
-    readonly keymap: Keymap;
     /** The letter's row for the written time, labelled by `labelEl`. */
     readonly rowEl: HTMLElement;
     readonly labelEl: HTMLElement;
@@ -89,10 +87,6 @@ export class SendTimePicker {
       trigger.setAttribute('aria-expanded', 'false');
       trigger.addEventListener('click', () => (this.open ? this.close(true) : this.show(trigger)));
     }
-    this.scope.register([], 'Escape', () => {
-      this.close(true);
-      return false;
-    });
     this.present(false);
   }
 
@@ -111,20 +105,20 @@ export class SendTimePicker {
     else this.textButton.removeAttribute('aria-describedby');
   }
 
-  close(restoreFocus: boolean): void {
+  close(restoreFocus: boolean): boolean {
     const { open } = this;
-    if (!open) return;
+    if (!open) return false;
     this.open = null;
-    this.options.keymap.popScope(this.scope);
     open.removeOutsideListener();
     open.el.remove();
     this.textButton.setAttribute('aria-expanded', 'false');
     this.stampButton.setAttribute('aria-expanded', 'false');
     if (restoreFocus) open.trigger.focus();
+    return true;
   }
 
   private show(trigger: HTMLElement): void {
-    const { labelEl, stampHostEl, keymap } = this.options;
+    const { labelEl, stampHostEl } = this.options;
     const nameId = `${labelEl.id}-popover`;
     const el = stampHostEl.createDiv({ cls: 'claudian-letter-popover', attr: { role: 'dialog', 'aria-labelledby': nameId } });
     // Hidden, since Obsidian would show an `aria-label` as a tooltip over the popover.
@@ -170,7 +164,6 @@ export class SendTimePicker {
       el, modes, stripEl, slider, time, dateRowEl, trigger, controls: this.buildControls({ stripEl, dateRowEl }),
       removeOutsideListener: () => doc.removeEventListener('pointerdown', onPointerDown, true),
     };
-    keymap.pushScope(this.scope);
     trigger.setAttribute('aria-expanded', 'true');
     this.presentPopover();
     const chosen = this.open.controls.days.find(day => day.isChosen())?.button;

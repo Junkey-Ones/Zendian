@@ -4,7 +4,7 @@ import type {
   PermissionMode as SDKPermissionMode,
 } from '@anthropic-ai/claude-agent-sdk';
 
-import { BORE_PROJECT_TOOLS } from '@/core/execution/borePolicy';
+import { allowsSessionTool, BORE_PROJECT_TOOLS } from '@/core/execution/borePolicy';
 import { CLAUDE_SESSION_TOOL_PREFIX } from '../normalization/claudeSessionToolNames';
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
@@ -220,6 +220,7 @@ export class ClaudeExecutionRequestEncoder {
         sessionTools: Boolean(sessionConfig.sessionTools),
         tools: policy.tools,
         hooks: Boolean(policy.hooks),
+        rights:request.toolPolicy.kind==='provider-default'?request.toolPolicy.rights:undefined,
         bore:guarded && request.toolPolicy.kind==='provider-default'?request.toolPolicy.bore:undefined,
         cliPath,
         target,
@@ -309,11 +310,10 @@ export function resolveToolPolicy(request: ProviderExecutionRequest): {
     }
     case 'provider-default':
       if(request.toolPolicy.bore){
-        const reads=new Set(request.toolPolicy.bore==='vault'?['Read','Grep','Glob','LS']:[]);
-        const tools=['AskUserQuestion','TodoWrite',...reads];
-        const allowedTools=new Set([...tools,...Array.from(BORE_PROJECT_TOOLS,t=>CLAUDE_SESSION_TOOL_PREFIX+t)]);
+        const tools=['AskUserQuestion','TodoWrite'];
+        const allowedTools=new Set([...tools,...[...BORE_PROJECT_TOOLS].filter(name=>allowsSessionTool(request.toolPolicy,name)).map(t=>CLAUDE_SESSION_TOOL_PREFIX+t)]);
         return {tools,allowedTools,loadsUserMCP:false,hooks:{
-          PreToolUse:[createToolGateHook(name=>allowedTools.has(name),'般若',reads)],
+          PreToolUse:[createToolGateHook(name=>allowedTools.has(name),'般若')],
         }};
       }
       return {
@@ -323,16 +323,12 @@ export function resolveToolPolicy(request: ProviderExecutionRequest): {
   }
 }
 
-function createToolGateHook(isAllowed: (toolName: string) => boolean, policyLabel: string, ask?:ReadonlySet<string>): HookCallbackMatcher {
+function createToolGateHook(isAllowed: (toolName: string) => boolean, policyLabel: string): HookCallbackMatcher {
   return {
     hooks: [async (hookInput) => {
       const toolName = hookInput.hook_event_name === 'PreToolUse'
         ? hookInput.tool_name
         : '';
-      if (ask?.has(toolName)) return {hookSpecificOutput:{
-        hookEventName:'PreToolUse' as const,permissionDecision:'ask' as const,
-        permissionDecisionReason:'请核对本次读取的文件、范围和发送内容。',
-      }};
       if (isAllowed(toolName)) {
         return { continue: true };
       }

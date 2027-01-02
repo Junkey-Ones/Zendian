@@ -95,7 +95,7 @@ export function renderSnapshot(host: HTMLElement, o: Options) {
       Number.isFinite(item.sourceMtime) && o.app.vault.getFileByPath(item.source)?.stat.mtime===item.sourceMtime);
     const line=panel.createDiv("zd-snapshot-memory");
     line.createEl("strong",{text:state==="decision"?"已决定":"待决定"});
-    line.createSpan({text:live?item.text:"依据待核对，请查看工作记忆"});
+    line.createSpan({text:live?item.text:"来源已变化，依据待核对"});
     line.createSpan({cls:"zd-brief-hint",text:"工作记忆 · "+item.updatedAt.slice(0,10)});
   }
   if (s.lastDone) {

@@ -109,8 +109,9 @@ export class ProjectDataService {
   async mutateProjectConsoleData(
     projectPath: string,
     mutator: (data: ProjectConsoleData) => boolean | void | Promise<boolean | void>,
+    beforeCommit?: () => boolean,
   ): Promise<boolean> {
-    const saved = await mutateProjectHome(this.app, projectPath, mutator);
+    const saved = await mutateProjectHome(this.app, projectPath, mutator, beforeCommit);
     if (saved) {
       this.cache.invalidate(`console:${projectPath}`);
       this.cache.invalidatePattern(`stats:${projectPath}*`);

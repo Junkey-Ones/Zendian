@@ -53,6 +53,7 @@ export class HistoryDropdown {
     | { readonly phase: 'home' }
     | { readonly phase: 'lent'; readonly home: { parentEl: HTMLElement | null; nextSibling: Node | null } }
     = { phase: 'home' };
+  private inlineHost?:HTMLElement;
   private readonly list = new SessionListRender();
   private readonly collapse: SessionGroupCollapse;
 
@@ -82,12 +83,17 @@ export class HistoryDropdown {
       return button;
     };
     const scheduledButton = createButton('claudian-scheduled-btn', 'calendar-clock', t('chat.scheduled.title'), true);
-    const historyButton = createButton('claudian-history-btn', 'history', 'Chat history', false);
+    const historyButton = createButton('claudian-history-btn', 'history', t('chat.sessions.history'), false);
 
     const menuEl = historyContainer.createDiv({
       cls: 'claudian-history-menu claudian-nav-dropup-menu',
       attr: { id: menuId },
     });
+    const header=menuEl.createDiv({cls:'bore-browser-heading'});
+    const back=header.createEl('button',{cls:'claudian-input-nav-btn',attr:{type:'button','aria-label':t('chat.sessions.back')}});
+    setIcon(back,'arrow-left');
+    back.onclick=()=>this.handleBack();
+    header.createSpan({cls:'bore-browser-title'});
     const search = new SessionListSearch(menuEl, () => {
       this.list.invalidate();
       this.render();
@@ -187,7 +193,16 @@ export class HistoryDropdown {
     }
     const { menuEl, search } = this.view;
     this.discardSearch();
-    this.fitToView(menuEl);
+    const host=this.view.containerEl.closest<HTMLElement>('.claudian-chat-panel');
+    if(host&&!this.isLent&&!this.deps.isWide()){
+      if(!this.inlineHost){
+        this.inlineHost=host;
+        host.prepend(menuEl);
+        host.addClass('bore-browser-open');
+        host.addEventListener('input',this.onComposer,true);
+        host.addEventListener('compositionstart',this.onComposer,true);
+      }
+    }else this.fitToView(menuEl);
     this.setVisible(true);
     this.render();
     // A list kept from an outside dismissal skips the render, so clear its keyboard choice here.
@@ -249,6 +264,16 @@ export class HistoryDropdown {
     menuEl.setCssProps({ '--claudian-history-menu-max-height': `${maxHeight}px` });
   }
 
+  private readonly onComposer=(event:Event)=>{
+    if((event.target as Element)?.closest?.('.claudian-input-wrapper'))this.close();
+  };
+
+  private handleBack(){
+    const button=this.isScheduled?this.view?.scheduledButton:this.view?.historyButton;
+    this.close();
+    button?.focus();
+  }
+
   /** Hides the menu and abandons its in-flight render. */
   close(): void {
     this.setVisible(false);
@@ -257,6 +282,11 @@ export class HistoryDropdown {
 
   /** Hides the menu for a press outside it, keeping its rendered list. */
   private dismissFor(event: Event): void {
+    if(this.inlineHost){
+      const target=event.target as Element;
+      if(target.closest?.('.claudian-input-wrapper,.claudian-tab-badge,.claudian-input-nav-actions button:not(.claudian-history-btn,.claudian-scheduled-btn)')&&this.inlineHost.contains(target))this.close();
+      return;
+    }
     if (this.view && event.composedPath().includes(this.view.containerEl)) return;
     this.setVisible(false);
   }
@@ -267,6 +297,7 @@ export class HistoryDropdown {
    */
   private dismissForFocusMove(event: FocusEvent): void {
     // Pop-out nodes come from another realm, so no `instanceof` check.
+    if(this.inlineHost)return;
     const next = event.relatedTarget as Node | null;
     if (!next || this.view?.containerEl.contains(next)) return;
     const element = next.nodeType === Node.ELEMENT_NODE ? next as Element : next.parentElement;
@@ -275,7 +306,7 @@ export class HistoryDropdown {
   }
 
   dispose(): void {
-    this.list.cancel();
+    this.close();
     this.view?.unbindOutsidePress();
     this.view = null;
   }
@@ -286,6 +317,13 @@ export class HistoryDropdown {
 
   private setVisible(visible: boolean): void {
     if (!this.view) return;
+    if(!visible&&this.inlineHost){
+      this.inlineHost.removeEventListener('input',this.onComposer,true);
+      this.inlineHost.removeEventListener('compositionstart',this.onComposer,true);
+      this.inlineHost.removeClass('bore-browser-open');
+      this.view.containerEl.appendChild(this.view.menuEl);
+      this.inlineHost=undefined;
+    }
     this.view.menuEl.toggleClass('visible', visible);
     this.syncButtons();
   }
@@ -293,6 +331,9 @@ export class HistoryDropdown {
   private syncButtons(): void {
     if (!this.view) return;
     const visible = this.isVisible();
+    const title=this.view.menuEl.querySelector('.bore-browser-title');
+    if(title)title.textContent=this.isScheduled?t('chat.scheduled.title'):
+      t(this.deps.shared.getView()==='archived'?'chat.sessionTools.archived':'chat.sessions.history');
     this.view.historyButton.setAttribute('aria-expanded', String(visible && !this.isScheduled));
     this.view.scheduledButton.setAttribute('aria-expanded', String(visible && this.isScheduled));
   }
@@ -353,6 +394,7 @@ export class HistoryDropdown {
         reveal: () => this.setVisible(true),
       }),
       ...archiveScopeOptions(isArchiveView),
+      historyHeaderLabel: t(isArchiveView ? 'chat.sessionTools.archived' : 'chat.sessions.title'),
       searchQuery: search.query,
       onAssignConversationToDevice: async (id: string) => {
         await plugin.assignConversationToCurrentDevice(id);
@@ -372,7 +414,9 @@ export class HistoryDropdown {
     conversationId: string,
     options?: { preferNewTab: true; activate: boolean },
   ): Promise<void> {
+    const host=this.inlineHost;
     await this.deps.navigation.openConversation(conversationId, options);
+    if(options?.activate!==false&&host===this.inlineHost)host?.dispatchEvent(new Event('bore-show-chat'));
     const menuEl = this.view?.menuEl;
     const focusWasInMenu = menuEl?.contains(menuEl.ownerDocument.activeElement) ?? false;
     this.close();

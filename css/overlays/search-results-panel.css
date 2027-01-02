@@ -215,7 +215,8 @@ body.theme-dark section.zd-search-panel {
   min-height: 0;
   padding: 12px 14px;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--zd-sp-border) 72%, transparent);
+  min-width: 0;
+  flex: 1 1 0;
   border-radius: 0;
   background-color: transparent;
   color: inherit;
@@ -226,15 +227,21 @@ body.theme-dark section.zd-search-panel {
   transition: background-color 120ms ease;
 }
 
-.zd-search-panel button.zd-search-panel__hit:first-child {
-  border-top: none;
+.zd-search-panel .zd-search-panel__row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.zd-search-panel__row + .zd-search-panel__row {
+  border-top: 1px solid color-mix(in srgb, var(--zd-sp-border) 72%, transparent);
 }
 
 .zd-search-panel button.zd-search-panel__hit:hover {
   background-color: var(--zd-sp-hover);
 }
 
-.zd-search-panel button.zd-search-panel__hit[data-selected="true"] {
+.zd-search-panel button.zd-search-panel__hit[aria-current="true"] {
   background-color: color-mix(in srgb, var(--zd-sp-accent) 10%, var(--zd-sp-surface));
 }
 
@@ -362,44 +369,14 @@ body.theme-dark section.zd-search-panel {
   overflow-wrap: anywhere;
 }
 
-.zd-search-panel__preview-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--zd-sp-border);
-}
-
-.zd-search-panel button.zd-search-panel__primary-btn,
 .zd-search-panel button.zd-search-panel__secondary-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 120px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
+  flex: none;
+  height: 30px;
+  margin-inline-end: 10px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
   cursor: pointer;
-}
-
-.zd-search-panel button.zd-search-panel__primary-btn {
-  border: 1px solid transparent;
-  background-color: var(--zd-shanyin-fill);
-  background-image: none;
-  color: var(--zd-sp-btn-text);
-}
-
-.zd-search-panel button.zd-search-panel__primary-btn:hover {
-  background-color: var(--zd-sp-accent-hover);
-  filter: none;
-}
-
-.zd-search-panel button.zd-search-panel__secondary-btn {
   border: 1px solid var(--zd-sp-border-strong);
   background-color: var(--zd-sp-surface);
   background-image: none;

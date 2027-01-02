@@ -350,7 +350,11 @@ export interface HomepageSettings {
 /** AI 接口（Claudian）受控协作设置 */
 export type AiBridgeScope = "current-project" | "all-projects" | "readonly";
 
+export type BoreMode = "readonly" | "limited" | "review" | "unrestricted";
 export interface AiBridgeSettings {
+  /** Absence retains legacy per-share prompts. */
+  boreMode?: BoreMode;
+  stewardMode?: BoreMode;
   /** 授权范围：仅当前项目 / 全部项目 / 只读模式 */
   scope: AiBridgeScope;
   /** 允许读取项目资料摘要用于对话上下文 */
@@ -695,6 +699,8 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     gitDefaultIgnore: ".DS_Store, Thumbs.db, desktop.ini, *.zip, *.tmp, *.swp, ~$*",
   },
   aiBridge: {
+    boreMode:undefined,
+    stewardMode:undefined,
     scope: "all-projects",
     allowReadProject: true,
     allowReadNotes: false,

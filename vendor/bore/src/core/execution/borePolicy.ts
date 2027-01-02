@@ -3,6 +3,7 @@ import type { ProviderExecutionRequest } from './ProviderExecutionRequest';
 /** The host sets the ceiling. Neither provider settings nor tool arguments can widen it. */
 export function applyBorePolicy(
   request: ProviderExecutionRequest, provider: string, scope: 'project'|'vault'|'steward'|undefined,
+  rights?: import('../types/project').BoreRights,
 ): ProviderExecutionRequest {
   if (!scope || request.toolPolicy.kind === 'read-only') return request;
   if (!['claude','codex','pi','opencode','deepseek','grok','antigravity'].includes(provider))
@@ -11,7 +12,7 @@ export function applyBorePolicy(
   return {
     ...request,
     configuration: {...request.configuration,permissionMode:provider==='claude'?'manual':'normal'},
-    toolPolicy:nativeGate ? {kind:'provider-default',bore:scope} : {kind:'passive',bore:scope},
+    toolPolicy:nativeGate ? {kind:'provider-default',bore:scope,...(rights?{rights}:{})} : {kind:'passive',bore:scope},
   };
 }
 
@@ -20,7 +21,7 @@ export function supportsBoreTools(provider:string){
 }
 
 export const BORE_PROJECT_TOOLS = new Set([
-  'zendian_get_steward_context','zendian_preview_project_change','zendian_commit_project_change',
+  'zendian_workspace','zendian_get_steward_context','zendian_preview_project_change','zendian_commit_project_change',
   'claudian_list_destinations','claudian_read_session',
 ]);
 
@@ -29,7 +30,8 @@ export function allowsSessionTool(policy: ProviderExecutionRequest['toolPolicy']
   if (policy?.kind !== 'provider-default') return false;
   if (!policy.bore) return true;
   if (!BORE_PROJECT_TOOLS.has(name)) return false;
-  if (name === 'zendian_get_steward_context') return true;
+  if (name === 'zendian_get_steward_context' || name === 'zendian_workspace') return true;
+  if (name.startsWith('zendian_') && policy.rights && (policy.rights.mode==='readonly' || !policy.rights.records)) return false;
   if (policy.bore === 'steward') return false;
   return policy.bore === 'project' || !name.startsWith('zendian_');
 }

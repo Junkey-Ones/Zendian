@@ -79,8 +79,6 @@ body {
 }
 
 .zendian-homepage .homepage-card,
-.zendian-homepage .hp-detail-panel,
-.zendian-homepage .hp-all-panel,
 .zendian-homepage .homepage-weather-card {
     background: var(--zd-ui-control);
     border: 1px solid var(--zd-ui-divider);
@@ -88,17 +86,13 @@ body {
     box-shadow: var(--zd-ui-shadow-card);
 }
 
-.zendian-homepage .homepage-card:hover,
-.zendian-homepage .hp-all-project-card:hover,
-.zendian-homepage .hp-detail-panel:hover {
+.zendian-homepage .homepage-card:hover {
     border-color: var(--zd-ui-divider-strong);
     box-shadow: var(--zd-ui-shadow-hover);
 }
 
 .zendian-homepage :is(
     .homepage-search-input,
-    .hp-all-project-search-input,
-    .hp-all-project-filter-wrap .homepage-filter-select,
     .homepage-card-icon-btn,
     .homepage-todo-tab,
     .homepage-project-type-tag
@@ -107,9 +101,7 @@ body {
 }
 
 .zendian-homepage :is(
-    .homepage-search-input,
-    .hp-all-project-search-input,
-    .hp-all-project-filter-wrap .homepage-filter-select
+    .homepage-search-input
 ) {
     border-color: var(--zd-ui-divider);
     background: var(--zd-ui-page);
@@ -118,8 +110,6 @@ body {
 
 .zendian-homepage :is(
     .homepage-search-input,
-    .hp-all-project-search-input,
-    .hp-all-project-filter-wrap .homepage-filter-select,
     .homepage-card-icon-btn,
     .homepage-todo-tab
 ):focus-visible {
@@ -229,22 +219,7 @@ body {
     border-color: var(--zd-ui-divider);
 }
 
-/* Focus clock and graph controls ---------------------------- */
-.zendian-focus-clock-panel,
-.zendian-focus-clock-workspace,
-.zendian-popout-form.zendian-focus-clock-popout {
-    --zd-focus-panel-surface: var(--zd-ui-page);
-    --zd-focus-panel-surface-raised: var(--zd-ui-control);
-    --zd-focus-panel-border: var(--zd-ui-divider);
-    --zd-focus-panel-radius-card: var(--zd-ui-radius-card);
-    --zd-focus-panel-radius-control: var(--zd-ui-radius-control);
-    --zd-focus-panel-shadow: var(--zd-ui-shadow-dialog);
-}
-
-.zendian-popout-form.zendian-focus-clock-popout {
-    background: var(--zd-ui-page);
-}
-
+/* Graph controls */
 .zendian-graph .graph-controls,
 .zendian-graph .graph-controls.is-close {
     border-color: var(--zd-ui-divider);
@@ -323,9 +298,7 @@ body {
 
 /* Shared compact geometry for touch targets. */
 .zendian-popout-form :is(button, input, select, textarea),
-.modal.zendian-shared-modal :is(button, input, select, textarea),
-.zendian-focus-clock-panel :is(button, input, select, textarea),
-.zendian-focus-clock-workspace :is(button, input, select, textarea) {
+.modal.zendian-shared-modal :is(button, input, select, textarea) {
     font-family: var(--font-interface, var(--zd-font-sans, sans-serif));
 }
 
@@ -387,25 +360,25 @@ body {
 
 /* Secondary surfaces share the same compact scale. The focus clock keeps its
    own layout; inputs with native selection controls keep their native sizing. */
-.zendian-popout-form:not(.zendian-focus-clock-popout) {
+.zendian-popout-form {
     --zd-ui-control-height: 30px;
     padding: var(--zd-space-3);
     font-size: var(--zd-text-base);
     line-height: var(--zd-leading-normal);
 }
 
-.zendian-popout-form.zendian-homepage:not(.zendian-focus-clock-popout) {
+.zendian-popout-form.zendian-homepage {
     padding: 0;
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) h2 {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) h2 {
     margin: 0 0 var(--zd-space-2);
     font-size: var(--zd-text-lg);
     line-height: var(--zd-leading-tight);
     font-weight: var(--zd-font-semibold);
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) .setting-item {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) .setting-item {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -418,28 +391,28 @@ body {
     background: transparent;
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) .setting-item-info {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) .setting-item-info {
     flex: 1 1 120px;
     min-width: 0;
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) .setting-item-control {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) .setting-item-control {
     flex: 1 1 180px;
     min-width: 0;
     gap: var(--zd-space-2);
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) .setting-item-name {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) .setting-item-name {
     font-size: var(--zd-text-base);
     font-weight: var(--zd-font-medium);
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) .setting-item-description {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) .setting-item-description {
     font-size: var(--zd-text-sm);
     line-height: var(--zd-leading-normal);
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
     max-width: 100%;
     min-height: var(--zd-ui-control-height);
     border: 1px solid var(--zd-ui-divider);
@@ -449,12 +422,12 @@ body {
     font: inherit;
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) textarea {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) textarea {
     min-height: calc(var(--zd-space-16) + var(--zd-space-4));
     line-height: var(--zd-leading-normal);
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) :is(.zendian-popout-form-actions, .zendian-confirm-actions, .zc-release-modal-actions, .zc-checkpoint-confirm-actions) {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) :is(.zendian-popout-form-actions, .zendian-confirm-actions) {
     gap: var(--zd-space-2);
     margin-top: var(--zd-space-3);
     padding-top: var(--zd-space-2);
@@ -462,7 +435,7 @@ body {
     background: var(--zd-ui-page);
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) :is(.zendian-popout-form-actions, .zendian-confirm-actions, .zc-release-modal-actions, .zc-checkpoint-confirm-actions) button {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) :is(.zendian-popout-form-actions, .zendian-confirm-actions) button {
     min-height: var(--zd-ui-control-height);
     padding: 0 var(--zd-space-3);
     border-radius: var(--zd-ui-radius-control);
@@ -470,69 +443,14 @@ body {
     font-weight: var(--zd-font-medium);
 }
 
-:is(.zendian-popout-form:not(.zendian-focus-clock-popout), .modal.zendian-shared-modal) :is(button, input, select, textarea):focus-visible {
+:is(.zendian-popout-form, .modal.zendian-shared-modal) :is(button, input, select, textarea):focus-visible {
     outline: var(--zd-ui-focus-ring);
     outline-offset: 2px;
 }
 
-/* List panels use the same type scale and rhythm in popouts and fallbacks. */
-.hp-detail-overlay,
-.hp-detail-overlay.zendian-homepage {
-    --zd-ui-control-height: 30px;
-    background: rgb(0 0 0 / 16%);
-    backdrop-filter: blur(3px);
-}
-
-.modal.zendian-shared-modal:not(.zendian-donation-modal) .modal-content {
+.modal.zendian-shared-modal .modal-content {
     padding: var(--zd-space-3);
 }
-
-.hp-detail-overlay.zendian-homepage .hp-all-projects-panel {
-    width: min(720px, calc(100vw - var(--zd-space-8)));
-}
-
-/* Each list has a stable portrait canvas, even before any entries exist. */
-.hp-detail-overlay > .hp-detail-panel {
-    width: min(480px, calc(100vw - 24px));
-    height: min(610px, calc(100vh - 24px));
-    max-height: calc(100vh - 24px);
-}
-.hp-detail-overlay.zendian-homepage > .hp-all-projects-panel {
-    width: min(620px, calc(100vw - 24px));
-    height: min(660px, calc(100vh - 24px));
-    max-height: calc(100vh - 24px);
-}
-.hp-detail-overlay.zendian-homepage > .hp-all-todo-panel {
-    width: min(500px, calc(100vw - 24px));
-    height: min(610px, calc(100vh - 24px));
-    max-height: calc(100vh - 24px);
-}
-.hp-detail-overlay.zendian-homepage > .hp-all-sticky-panel {
-    width: min(540px, calc(100vw - 24px));
-    height: min(630px, calc(100vh - 24px));
-    max-height: calc(100vh - 24px);
-}
-.hp-detail-overlay :is(.hp-detail-body, .hp-all-body, .hp-all-project-body) {
-    min-height: 0;
-    flex: 1 1 auto;
-    overflow-y: auto;
-}
-.hp-detail-overlay.zendian-homepage .hp-all-project-tools { grid-template-columns: minmax(0, 1fr); }
-.hp-detail-overlay.zendian-homepage .hp-all-project-grid,
-.zendian-popout-form.zendian-homepage .hp-all-project-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-.modal.zendian-shared-modal[data-zd-panel-size] {
-    box-sizing: border-box;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100vh - 24px);
-    overflow-y: auto;
-}
-.modal.zendian-shared-modal[data-zd-panel-size="project"] { width: 540px; height: auto; }
-.modal.zendian-shared-modal[data-zd-panel-size="task"] { width: 500px; height: auto; }
-.modal.zendian-shared-modal[data-zd-panel-size="note"] { width: 500px; height: auto; }
-.modal.zendian-shared-modal[data-zd-panel-size="delivery"] { width: 580px; height: auto; }
-.modal.zendian-shared-modal[data-zd-panel-size="picker"] { width: 560px; height: 720px; }
-.modal.zendian-shared-modal[data-zd-panel-size="history"] { width: 680px; height: 800px; }
-.modal.zendian-shared-modal[data-zd-panel-size="checkpoint"] { width: 460px; height: auto; }
 /* The host modal supplies its own surface, border and shadow. */
 .modal.zendian-shared-modal .modal-content {
     height: auto;
@@ -541,240 +459,16 @@ body {
     background: transparent;
     box-shadow: none;
 }
-@media (max-width: 480px) {
-    .hp-detail-overlay > :is(.hp-detail-panel, .hp-all-panel) { position: relative; left: auto; top: auto; }
-}
 
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-detail-header,
-.zendian-popout-form.zendian-homepage .hp-all-projects-panel .hp-detail-header {
-    gap: var(--zd-space-2);
-    padding: var(--zd-space-2) var(--zd-space-3);
-    border-bottom: 1px solid var(--zd-ui-divider);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-detail-icon {
-    width: calc(var(--zd-space-6) + var(--zd-space-1));
-    height: calc(var(--zd-space-6) + var(--zd-space-1));
-    border-radius: var(--zd-ui-radius-control);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-detail-icon svg {
-    width: var(--zd-space-4);
-    height: var(--zd-space-4);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-detail-title {
-    margin: 0;
-    font-size: var(--zd-text-md);
-    line-height: var(--zd-leading-tight);
-    font-weight: var(--zd-font-semibold);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-detail-meta-text, .hp-all-project-stat-label, .hp-all-project-path, .hp-all-project-group-count) {
-    font-size: var(--zd-text-sm);
-    line-height: var(--zd-leading-normal);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-all-project-overview, .hp-all-project-tools, .hp-all-project-body, .hp-all-todo-body, .hp-all-sticky-body) {
-    gap: var(--zd-space-2);
-    padding: var(--zd-space-2) var(--zd-space-3);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-overview {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-all-project-stat, .hp-all-project-card) {
-    min-height: 0;
-    padding: var(--zd-space-1) var(--zd-space-2);
-    border: 1px solid var(--zd-ui-divider);
-    border-radius: var(--zd-ui-radius-card);
-    background: var(--zd-ui-control);
-    box-shadow: var(--zd-ui-shadow-card);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-stat-value {
-    font-size: var(--zd-text-md);
-    line-height: var(--zd-leading-tight);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
-    gap: var(--zd-space-2);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-card {
-    height: auto;
-    min-height: var(--zd-space-16);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-tools {
-    grid-template-columns: minmax(150px, 1fr) minmax(0, 1.5fr);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap :is(.homepage-filter-item, .homepage-sort-group, .homepage-project-filter-bar) {
-    min-height: var(--zd-ui-control-height);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap .homepage-filter-select {
-    height: var(--zd-ui-control-height);
-    min-height: var(--zd-ui-control-height);
-    padding: var(--zd-space-1) var(--zd-space-2);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-all-project-card-top, .hp-all-project-meta-row) {
-    gap: var(--zd-space-2);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-all-project-name, .hp-all-project-group-label, .homepage-todo-text) {
+.zendian-popout-form.zendian-homepage .homepage-todo-text {
     font-size: var(--zd-text-base);
     line-height: var(--zd-leading-normal);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-progress {
-    padding-top: var(--zd-space-2);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-all-project-search-input, .homepage-filter-select) {
-    height: var(--zd-ui-control-height);
-    min-height: var(--zd-ui-control-height);
-    border-radius: var(--zd-ui-radius-control);
-    font-size: var(--zd-text-base);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-detail-body, .hp-detail-actions) {
-    padding: var(--zd-space-2) var(--zd-space-3);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-detail-stats, .hp-detail-section, .hp-detail-desc, .hp-detail-progress) {
-    margin-bottom: var(--zd-space-2);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-detail-stats-grid, .hp-detail-actions, .hp-detail-task-row, .hp-detail-file-row) {
-    gap: var(--zd-space-2);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-detail-stat-card {
-    padding: var(--zd-space-2);
-    border-color: var(--zd-ui-divider);
-    border-radius: var(--zd-ui-radius-card);
-    background: var(--zd-ui-control);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-detail-desc, .hp-detail-task-text, .hp-detail-file-name, .hp-detail-timeline-title, .hp-detail-open-btn) {
-    font-size: var(--zd-text-base);
-    line-height: var(--zd-leading-normal);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-detail-stat-label, .hp-detail-section-title, .hp-detail-timeline-time, .hp-detail-timeline-desc, .hp-detail-task-due, .hp-detail-file-time) {
-    font-size: var(--zd-text-sm);
-    line-height: var(--zd-leading-normal);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-sticky-body .homepage-sticky-note {
-    min-height: calc(var(--zd-space-16) + var(--zd-space-4));
-    padding: var(--zd-space-3);
-    border-radius: var(--zd-ui-radius-card);
-    font-size: var(--zd-text-base);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-todo-body .homepage-todo-item {
-    min-height: var(--zd-ui-control-height);
-    gap: var(--zd-space-2);
-    padding: var(--zd-space-2);
-    border: 0;
-    border-bottom: 1px solid var(--zd-ui-divider);
-    border-radius: var(--zd-ui-radius-control);
-    background: transparent;
-    box-shadow: none;
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-todo-body .homepage-todo-item:hover {
-    background: var(--zd-ui-control-hover);
-}
-
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) :is(.hp-all-project-card, .hp-detail-close):focus-visible {
-    outline: var(--zd-ui-focus-ring);
-    outline-offset: 2px;
 }
 
 @media (max-width: 640px) {
-    .zendian-popout-form:not(.zendian-focus-clock-popout),
-    .hp-detail-overlay {
+    .zendian-popout-form {
         --zd-ui-control-height: 34px;
     }
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-overview {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-tools,
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-sticky-body {
-        grid-template-columns: minmax(0, 1fr);
-    }
-}
-
-/* Secondary lists adapt to their panel, which can be much narrower than the
-   desktop viewport. Keep the filters together and give project names room. */
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-panel {
-    container-type: inline-size;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-tools {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    align-items: stretch;
-    padding-top: 10px;
-    padding-bottom: 12px;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-search,
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap {
-    width: 100%;
-    min-width: 0;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap.homepage-project-filter-bar {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap .homepage-filter-group { display: contents; }
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap :is(.homepage-filter-item, .homepage-sort-group) {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    width: 100%;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap .homepage-filter-select {
-    flex: 1 1 auto;
-    width: 100%;
-    min-width: 0;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-card {
-    min-width: 0;
-    padding: 10px 12px;
-}
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-card-top { align-items: center; }
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-title-wrap { flex: 1 1 auto; min-width: 0; }
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-meta-row { flex: 0 0 auto; max-width: 45%; }
-:is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-sticky-body {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-    align-content: start;
-}
-@container (min-width: 760px) {
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@container (max-width: 440px) {
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap.homepage-project-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-project-filter-wrap .homepage-sort-group { grid-column: 1 / -1; }
-    :is(.zendian-popout-form.zendian-homepage, .hp-detail-overlay.zendian-homepage) .hp-all-sticky-body { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ============================================================
@@ -821,7 +515,7 @@ body.theme-dark,
         radial-gradient(circle at 10% 100%, color-mix(in srgb, var(--zd-primary) 5%, transparent), transparent 38%);
 }
 
-.zendian-homepage :is(.homepage-btn, .homepage-action-btn, .hp-all-action-btn) {
+.zendian-homepage :is(.homepage-btn, .homepage-action-btn) {
     border-radius: var(--zd-radius-full, 9999px);
     font-weight: var(--zd-font-medium, 500);
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
@@ -843,7 +537,7 @@ body.theme-dark,
     letter-spacing: -0.01em;
 }
 
-.zendian-homepage :is(.homepage-stat-value, .hp-detail-stat-value, .homepage-todo-date) {
+.zendian-homepage :is(.homepage-stat-value, .homepage-todo-date) {
     font-variant-numeric: tabular-nums;
 }
 
@@ -918,14 +612,13 @@ body.theme-dark,
     box-shadow: var(--zd-ui-shadow-dialog);
 }
 
-.zendian-focus-clock-panel,
-.zendian-focus-clock-popout {
+.zd-clock {
     font-variant-numeric: tabular-nums;
 }
 
 /* 7. 尊重减少动态效果偏好 */
 @media (prefers-reduced-motion: reduce) {
-    .zendian-homepage :is(.homepage-btn, .homepage-action-btn, .hp-all-action-btn),
+    .zendian-homepage :is(.homepage-btn, .homepage-action-btn),
     .zc-root :is(.zc-card, .zc-panel, .zc-section, .zc-task-card, .zc-milestone-card, .zc-deliverable-card, .zc-btn, .zc-tab, .zc-filter-btn, .zc-chip, .zc-badge),
     .zendian-settings-wrapper .zendian-nav-item {
         transition: none;
@@ -984,7 +677,6 @@ body.theme-dark,
     .zd-task-list__create-btn,
     .zd-dir-tree__create-btn,
     .zd-ver-panel__primary-btn,
-    .zd-search-panel__primary-btn,
     .zd-review-panel__primary-btn,
     .zd-stats-panel__retry-btn,
     .zd-proj-overview__primary-btn,
@@ -1004,7 +696,6 @@ body.theme-dark,
     .zd-task-list__create-btn,
     .zd-dir-tree__create-btn,
     .zd-ver-panel__primary-btn,
-    .zd-search-panel__primary-btn,
     .zd-review-panel__primary-btn,
     .zd-stats-panel__retry-btn,
     .zd-proj-overview__primary-btn,
@@ -1021,7 +712,6 @@ body.theme-dark,
     .zd-task-list__create-btn,
     .zd-dir-tree__create-btn,
     .zd-ver-panel__primary-btn,
-    .zd-search-panel__primary-btn,
     .zd-review-panel__primary-btn,
     .zd-stats-panel__retry-btn,
     .zd-proj-overview__primary-btn,
@@ -1036,7 +726,6 @@ body.theme-dark,
     .zd-task-list__create-btn,
     .zd-dir-tree__create-btn,
     .zd-ver-panel__primary-btn,
-    .zd-search-panel__primary-btn,
     .zd-review-panel__primary-btn,
     .zd-stats-panel__retry-btn,
     .zd-proj-overview__primary-btn,
@@ -1281,7 +970,6 @@ body.theme-dark,
 
 :is(
     .zd-resume-panel__btn,
-    .zd-search-panel__primary-btn,
     .zd-search-panel__secondary-btn,
     .zd-task-drawer__primary-btn,
     .zd-task-drawer__secondary-btn,
@@ -1409,3 +1097,797 @@ body.theme-dark,
   .zd-workspace .zd-work-drawer { grid-row: 1; position: static; scroll-margin-top: 72px; }
 }
 .zd-workspace .zd-task-project-filter { width: min(220px,100%); margin-inline-end: auto; }
+
+/* Shared content surface for native dialogs and secondary windows. */
+.modal.zd-content-modal {
+    width: min(var(--zd-content-width, 760px), 96vw);
+    height: min(var(--zd-content-height, 560px), 94dvh);
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--zd-ui-radius-panel, 12px);
+}
+.modal.zd-content-modal .modal-header { display: none; }
+.modal.zd-content-modal .modal-content.zendian-homepage {
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+}
+.zd-content-panel {
+    flex: 1;
+    min-height: 0;
+    background: var(--zd-ui-surface, var(--background-primary));
+    font-size: 13px;
+    color: var(--zd-ui-text);
+}
+.zd-content-panel {
+    container: zd-panel / inline-size;
+    font-variant-numeric: tabular-nums;
+    background: var(--zd-shanyin-paper);
+    color: var(--zd-shanyin-ink);
+    font-size: var(--zd-text-base);
+}
+.zd-panel {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    flex-direction: column;
+    --panel-pad: var(--zd-space-5);
+    --panel-rule: 1px solid var(--zd-shanyin-line-soft);
+}
+.zd-panel-head, .zd-panel-tools, .zd-panel-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--zd-space-3);
+    padding: var(--zd-space-4) var(--panel-pad);
+    border-bottom: var(--panel-rule);
+}
+.zd-panel-head { padding-inline-end: var(--zd-space-12); }
+.zd-panel-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--zd-space-10);
+    height: var(--zd-space-10);
+    color: var(--zd-shanyin-pine);
+    background: var(--zd-shanyin-wash);
+    border-radius: var(--zd-ui-radius-card);
+}
+.zd-panel-icon:empty { display: none; }
+.zd-panel-icon svg { width: var(--zd-space-6); height: var(--zd-space-6); }
+.zd-panel-heading { flex: 1; min-width: 0; }
+.zd-panel .zd-panel-heading h2, .zd-panel-section h3 {
+    margin: 0;
+    color: var(--zd-shanyin-ink);
+    font-size: var(--zd-text-lg);
+    font-weight: var(--zd-font-semibold);
+    line-height: var(--zd-leading-normal);
+}
+.zd-panel-heading :is(h2,.zd-panel-caption) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zd-panel-caption, .zd-panel-row small, .zd-preview-facts dt {
+    color: var(--zd-shanyin-muted);
+    font-size: var(--zd-text-sm);
+    line-height: var(--zd-leading-normal);
+}
+.zd-panel-scroll {
+    display: flex;
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+}
+.zd-panel-side {
+    flex: 0 0 30%;
+    min-width: 0;
+    background: var(--zd-shanyin-wash);
+    border-inline-end: var(--panel-rule);
+    padding: var(--panel-pad);
+}
+.zd-panel-main { min-width: 0; flex: 1; padding: var(--panel-pad); }
+.zd-panel-main > * + * { margin-block-start: var(--zd-space-5); }
+.zd-panel-section h3 {
+    display: flex;
+    align-items: center;
+    gap: var(--zd-space-2);
+    font-size: var(--zd-text-md);
+    margin-bottom: var(--zd-space-2);
+}
+.zd-panel-section svg, .zd-panel-actions svg {
+    width: var(--zd-space-4);
+    height: var(--zd-space-4);
+    display: block;
+}
+.zd-panel-section h3 svg, .zd-panel-kicker { color: var(--zd-shanyin-pine); }
+.zd-panel .zd-panel-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    width: 100%;
+    min-height: var(--zd-space-10);
+    height: auto;
+    align-items: center;
+    text-align: start;
+    padding: var(--zd-space-2) var(--zd-space-1);
+    gap: var(--zd-space-2);
+    background: transparent;
+    border: none;
+    border-bottom: var(--panel-rule);
+    border-radius: 0;
+    box-shadow: none;
+    color: inherit;
+    font-size: var(--zd-text-base);
+    font-weight: var(--zd-font-normal);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.zd-panel-row svg { color: var(--zd-shanyin-muted); }
+.zd-panel .zd-panel-row:hover { background: var(--zd-shanyin-wash); }
+.zd-panel :is(input, select, button):focus-visible { outline: var(--zd-ui-focus-ring); outline-offset: -2px; }
+.zd-panel-actions, .zd-panel-tools { flex-wrap: wrap; }
+.zd-panel-actions {
+    border-top: var(--panel-rule);
+    border-bottom: 0;
+    justify-content: flex-end;
+    padding-block: var(--zd-space-3);
+}
+.zd-panel :is(input:not([type=checkbox],[type=radio]),select,button:not(.zd-panel-row)) {
+    min-height: var(--zd-ui-control-height, 34px);
+    border-radius: var(--zd-ui-radius-control);
+}
+.zd-panel-actions button.mod-cta { gap: var(--zd-space-2); background: var(--zd-shanyin-fill); }
+@container zd-panel (max-width: 630px) {
+    .zd-panel { --panel-pad: var(--zd-space-4); }
+    .zd-panel-scroll { display: block; }
+    .zd-panel-side { border-inline-end: none; border-bottom: var(--panel-rule); }
+}
+@container zd-panel (max-width: 420px) {
+    .zd-panel .zd-panel-row { grid-template-columns: auto minmax(0,1fr); }
+    .zd-panel-row small { grid-column: 2; }
+    .zd-panel-head { gap: var(--zd-space-2); }
+}
+@media (max-width: 480px) {
+    .modal.zd-content-modal { width: 100%; height: 100dvh; max-height: 100dvh; }
+}
+
+/* 项目快览沿用山隐项目页的分类题图、书体标题和工作台列表。 */
+.zd-preview {
+    --book: "Songti SC", "Noto Serif CJK SC", serif;
+    --tone: var(--zd-shanyin-pine);
+    --rule: color-mix(in srgb, var(--zd-shanyin-ink) 14%, transparent);
+    --zd-kind-color: var(--tone);
+    --zd-po-text: var(--zd-shanyin-ink);
+    background: var(--zd-shanyin-page);
+}
+.zd-preview .zd-panel-head {
+    position: relative;
+    isolation: isolate;
+    border: none;
+    padding: var(--panel-pad) var(--panel-pad) var(--zd-space-3);
+}
+.zd-preview .zd-panel-head::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: var(--zd-space-2) var(--zd-space-8) 0 auto;
+    width: 41%;
+    background: var(--tone);
+    mask-image: linear-gradient(90deg, transparent, black 40%, black 94%, transparent), var(--project-art);
+    mask-mode: alpha, luminance;
+    mask-composite: subtract;
+    mask-size: 100% 100%;
+    mask-repeat: no-repeat;
+    opacity: .74;
+}
+.zd-preview .zd-panel-heading { max-width: 60%; }
+.zd-preview .zd-panel-heading h2 {
+    margin: var(--zd-space-2) 0 var(--zd-space-1);
+    font: var(--zd-font-semibold) var(--zd-text-3xl)/1.3 var(--book);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.zd-preview .zd-panel-icon, .zd-preview .zd-panel-icon svg {
+    width: var(--zd-space-4);
+    height: var(--zd-space-4);
+    background: transparent;
+}
+.zd-preview-stage { width: 92px; }
+.zd-preview-stage .zd-project-progress-value { display: none; }
+.zd-preview-stage .zd-project-progress-node { box-shadow: none; }
+.zd-preview .zd-panel-main { padding-block: var(--zd-space-1) var(--zd-space-4); }
+.zd-preview .zd-panel-main > * + * { margin-top: var(--zd-space-3); }
+.zd-preview-description { line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.zd-preview-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: var(--zd-space-3);
+}
+.zd-preview .zd-panel-section {
+    background: var(--zd-shanyin-paper);
+    border: 1px solid var(--rule);
+    border-radius: var(--zd-ui-radius-card);
+    padding: var(--zd-space-4);
+}
+.zd-preview .zd-panel-section h3 { font: 650 var(--zd-text-xl)/1.4 var(--book); }
+.zd-preview .zd-panel-row {
+    min-height: var(--zd-space-8);
+    line-height: 1.5;
+    padding: calc(var(--zd-space-3) / 2) 0;
+    border-bottom: 0;
+    gap: var(--zd-space-2);
+}
+.zd-preview .zd-panel-row small { font-size: var(--zd-text-xs); }
+.zd-preview .zd-panel-row svg { width: var(--zd-text-md); height: var(--zd-text-md); color: var(--tone); }
+.zd-preview-meter {
+    display: flex;
+    align-items: center;
+    gap: var(--zd-space-2);
+    font-size: var(--zd-text-sm);
+    color: var(--zd-shanyin-muted);
+    margin-bottom: var(--zd-space-2);
+}
+.zd-preview-facts dl {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--zd-space-2);
+    margin: 0;
+    padding: var(--zd-space-1) 0;
+}
+.zd-preview-facts dl div { display: flex; align-items: baseline; gap: var(--zd-space-2); }
+.zd-preview-facts dd { margin: 0; color: var(--tone); font-weight: var(--zd-font-semibold); }
+.zd-preview .zd-panel-actions { padding-block: var(--zd-space-2); }
+.zd-preview .zd-panel-actions button { box-shadow: none; font-size: var(--zd-text-base); }
+@container zd-panel (max-width: 650px) {
+    .zd-preview-columns { grid-template-columns: minmax(0,1fr); }
+    .zd-preview .zd-panel-heading { max-width: calc(100% - var(--zd-space-6)); }
+    .zd-preview .zd-panel-head::before { opacity: .18; width: 50%; inset-inline-end: 0; }
+    .zd-preview .zd-panel-heading h2 { font-size: var(--zd-text-2xl); }
+    .zd-preview .zd-panel-section { padding: var(--zd-space-3); }
+    .zd-preview .zd-panel-row { row-gap: 0; }
+}
+
+/* 项目登记、检查、迁移包共用项目表单的字阶和分组。 */
+.zd-project-tool .zd-panel-heading h2 {
+    font: var(--zd-font-semibold) var(--zd-text-3xl)/1.3 "Songti SC", "Noto Serif CJK SC", serif;
+    margin-bottom: var(--zd-space-1);
+}
+.zd-project-tool .zd-panel-caption { white-space: normal; }
+.zd-project-tool .zd-panel-main { overflow-wrap: anywhere; }
+.zd-project-tool .zd-tool-group {
+    padding: var(--zd-space-4);
+    border: var(--panel-rule);
+    border-radius: var(--zd-ui-radius-card);
+}
+.zd-project-tool :is(.zd-tool-group:empty, [role=alert]:empty) { display: none; }
+.zd-project-tool [role=alert] { color: var(--text-error); }
+.zd-project-tool h3 {
+    font-size: var(--zd-text-md);
+    margin: 0 0 var(--zd-space-2);
+    color: var(--zd-shanyin-ink);
+}
+.zd-project-tool p {
+    font-size: var(--zd-text-sm);
+    color: var(--zd-shanyin-muted);
+    line-height: 1.6;
+    margin: var(--zd-space-2) 0 0;
+}
+.zd-project-tool .setting-item {
+    margin-block-start: 0;
+    padding: var(--zd-space-3) 0;
+    gap: var(--zd-space-2);
+    flex-wrap: wrap;
+}
+.zd-project-tool .setting-item-info { min-width: 0; flex: 1 1 45%; }
+.zd-project-tool .setting-item-control { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.zd-project-tool :is(input,select) { min-width: 0; max-width: 100%; }
+.zd-project-tool input:is([type=file],[type=search]) { width: 100%; }
+.zd-project-tool .zd-panel-main:has(.zd-folder-list) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+.zd-project-tool .zd-folder-list { overflow: auto; min-height: 0; margin-top: var(--zd-space-2); }
+.zd-project-tool .zd-panel-row { white-space: normal; overflow-wrap: anywhere; }
+.zd-project-tool .zd-panel-row[aria-pressed=true] {
+    color: var(--zd-shanyin-pine);
+    background: var(--zd-shanyin-wash);
+    font-weight: var(--zd-font-semibold);
+}
+@container zd-panel (max-width: 520px) {
+    .zd-project-tool .zd-panel-heading h2 { font-size: var(--zd-text-2xl); }
+    .zd-project-tool .setting-item-info { flex-basis: 100%; }
+    .zd-project-tool .setting-item-control:empty { display: none; }
+    .zd-project-tool .setting-item-control { justify-content: flex-start; }
+}
+.zd-project-tool details { margin-block: var(--zd-space-3); }
+.zd-project-tool summary {
+    padding: var(--zd-space-2) var(--zd-space-3);
+    background: var(--zd-shanyin-wash);
+    border-radius: var(--zd-ui-radius-control);
+    color: var(--zd-shanyin-pine);
+    cursor: pointer;
+}
+.zd-project-tool .zd-folder-choice {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    color: var(--zd-shanyin-muted);
+    font-size: var(--zd-text-sm);
+}
+
+/* 顶部快速任务，独立窗与弹窗使用同一套字段。 */
+.zendian-popout-form:has(.zd-quick-task) {
+    padding: 0;
+    max-width: none;
+    overflow: hidden;
+    height: 100%;
+}
+.zd-quick-task .zd-panel-main {
+    width: 100%;
+    max-width: 38rem;
+    margin-inline: auto;
+}
+.zd-quick-task .zd-panel-main > * { min-width: 0; }
+.zd-quick-task-fields {
+    display: grid;
+    gap: var(--zd-space-3);
+    grid-template-columns: minmax(0, 1fr) minmax(7.5em, 38%);
+}
+.zd-quick-task-fields label { min-width: 0; }
+.zd-quick-task-fields label:has(textarea), .zd-quick-task [role=alert] { grid-column: 1 / -1; }
+.zd-quick-task-fields label span, .zd-quick-task-dates .setting-item-name {
+    font-size: var(--zd-text-base);
+    font-weight: var(--zd-font-semibold);
+}
+.zd-quick-task-fields :is(select,textarea), .zd-quick-task-dates input[type=date] {
+    display: block;
+    width: 100%;
+    margin-top: var(--zd-space-2);
+    font-size: var(--zd-text-base);
+}
+.zd-quick-task-fields textarea { height: 7em; line-height: 1.6; resize: vertical; }
+.zd-quick-task .zd-quick-task-dates {
+    margin-top: var(--zd-space-4);
+    padding-top: var(--zd-space-4);
+    border-top: var(--panel-rule);
+}
+.zd-quick-task .zd-quick-task-dates .setting-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 62%);
+    align-items: center;
+    padding: 0;
+    border: 0;
+}
+.zd-quick-task .zd-quick-task-dates .setting-item + .setting-item { margin-top: var(--zd-space-3); }
+.zd-quick-task-dates .setting-item-info { margin: 0; }
+.zd-quick-task .zd-quick-task-dates input[type=date] { margin: 0; }
+.zd-quick-task .zendian-task-schedule-controls {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+}
+@container zd-panel (max-width: 460px) {
+    .zd-quick-task .zd-quick-task-dates .setting-item { grid-template-columns: minmax(0, 1fr); }
+    .zd-quick-task-fields textarea { height: 6em; }
+}
+@container zd-panel (max-width: 355px) {
+    .zd-quick-task-fields, .zd-quick-task .zendian-task-schedule-controls { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 单项任务保留原有编辑控件，宿主负责外框和关闭。 */
+.zd-content-panel .zd-task-drawer {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    overflow: hidden;
+    background: var(--zd-shanyin-paper);
+}
+.zd-content-panel .zd-task-drawer .zd-task-drawer__header,
+.zd-content-panel .zd-task-drawer .zd-task-drawer__footer {
+    flex: none;
+    padding: var(--zd-space-3) var(--zd-space-5);
+    border-radius: 0;
+}
+.zd-content-panel .zd-task-drawer .zd-task-drawer__title {
+    font-size: var(--zd-text-2xl);
+    color: var(--zd-shanyin-ink);
+}
+.zd-content-panel .zd-task-drawer .zd-task-drawer__close-btn { display: none; }
+.zd-content-panel .zd-task-drawer .zd-task-drawer__body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    gap: var(--zd-space-3);
+    padding: var(--zd-space-4) var(--zd-space-5);
+}
+.zd-content-panel .zd-task-drawer__body > * { flex: none; }
+.zd-content-panel .zd-task-drawer .zd-task-drawer__label {
+    color: var(--zd-shanyin-ink);
+    font-weight: var(--zd-font-semibold);
+}
+.zd-content-panel .zd-task-drawer :is(.zd-task-drawer__input,.zd-task-drawer__textarea,.zd-select-menu__trigger,select) {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    border-radius: var(--zd-ui-radius-control);
+}
+.zd-content-panel .zd-task-drawer .zd-task-drawer__primary-btn {
+    background: var(--zd-shanyin-fill);
+    color: var(--text-on-accent);
+}
+.zd-content-panel .zd-task-drawer .zd-task-drawer__footer { padding-bottom: max(var(--zd-space-3), env(safe-area-inset-bottom)); }
+.zd-content-panel .zd-task-drawer button.zd-task-drawer__date-clear[hidden] { display: none; }
+.zd-content-panel .zd-task-drawer .zd-flow-states input[type="checkbox"].zd-flow-icon {
+    width: var(--zd-space-4);
+    height: var(--zd-space-4);
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+}
+.zd-fixed-task .zc-tag-container { min-width: 0; }
+.zd-fixed-task .zc-tag-container input {
+    width: 100%;
+    margin-top: var(--zd-space-2);
+}
+.zd-fixed-task .zc-tag-list:empty { display: none; }
+.zd-fixed-task .zc-tag-list .zc-tag {
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--zd-shanyin-wash);
+    color: var(--zd-shanyin-pine);
+}
+.zd-fixed-task .zd-panel-caption {
+    max-height: 3em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.zd-project-tool .zd-panel-main:has(.zd-folder-list) { min-height: 0; }
+
+/* 速记列表与创建表单，编辑保留在卡片内。 */
+.zd-sticky-form .setting-item {
+    display: block;
+    padding: 0 0 var(--zd-space-4);
+    border: none;
+}
+.zd-sticky-form .setting-item-control, .zd-sticky-form .setting-item input {
+    width: 100%;
+    min-width: 0;
+}
+.zd-sticky-form .setting-item-control { margin-top: var(--zd-space-2); }
+.zd-sticky-form .zendian-quicknote-folder-suggestions {
+    position: static;
+    max-height: 9rem;
+    box-shadow: none;
+    width: 100%;
+}
+.zd-sticky-form .zendian-quicknote-path-preview { margin-top: 0; }
+.zd-sticky-form .zendian-quicknote-path-preview-value { overflow-wrap: anywhere; }
+.zd-sticky-list .zd-panel-main { padding-block: var(--zd-space-3); }
+.zd-sticky-list .zd-panel-main .homepage-sticky-note {
+    padding: var(--zd-space-4);
+    margin-top: var(--zd-space-3);
+    border: var(--panel-rule);
+    border-radius: var(--zd-ui-radius-card);
+    background: var(--zd-shanyin-paper);
+    box-shadow: none;
+    color: var(--zd-shanyin-ink);
+}
+.zd-sticky-list .zd-panel-main .homepage-sticky-note:first-child { margin: 0; }
+.zd-sticky-list .homepage-sticky-label { padding-right: var(--zd-space-6); overflow-wrap: anywhere; }
+.zd-sticky-list .homepage-sticky-note:focus-within .homepage-sticky-delete { opacity: 1; }
+.zd-sticky-list .homepage-sticky-note .homepage-sticky-delete { min-height: 0; }
+.zd-sticky-list .homepage-sticky-editor { height: 9em; }
+@media (pointer: coarse) {
+    .zd-sticky-list .homepage-sticky-note .homepage-sticky-delete { opacity: 1; }
+}
+
+/* 项目内搜索和本机目录，仅作用于二级内容宿主 */
+.zd-project-search .zd-panel-tools { padding-block: var(--zd-space-3); }
+.zd-project-search .zd-panel-tools input, .zd-local-fields input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+.zd-project-search .zd-panel-main { padding-top: var(--zd-space-3); }
+.zd-project-search section.zd-search-panel { padding: 0; border: none; }
+.zd-project-search .zd-search-panel__meta-bar { margin-top: 0; flex-wrap: wrap; }
+.zd-project-search .zd-search-panel__preview { overflow-wrap: anywhere; }
+@container zd-panel (min-width: 590px) {
+    .zd-project-search .zd-search-panel__workspace {
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        align-items: start;
+    }
+    .zd-project-search .zd-search-panel__preview { position: sticky; top: 0; }
+}
+.zd-local-folders .zd-panel-caption { white-space: nowrap; }
+.zd-local-fields label {
+    display: grid;
+    gap: var(--zd-space-2);
+    margin-bottom: var(--zd-space-3);
+}
+.zd-local-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--zd-space-2);
+    align-items: center;
+    padding-block: var(--zd-space-2);
+    border-bottom: var(--panel-rule);
+}
+.zd-local-row small { color: var(--zd-shanyin-muted); margin-inline-start: var(--zd-space-2); }
+.zd-local-row p { margin: 0; overflow-wrap: anywhere; }
+@container zd-panel (max-width: 420px) {
+    .zd-local-row { grid-template-columns: auto auto; justify-content: start; }
+    .zd-local-row div { grid-column: 1 / -1; }
+}
+
+/* 项目概览的日期、问题、备忘与阶段，共用原生表单及固定操作栏 */
+.zd-overview-editor .zd-panel-caption { white-space: nowrap; }
+.zd-overview-editor .zd-panel-main { padding-block: var(--zd-space-4); }
+.zd-overview-editor .zd-panel-main > * + * { margin-top: var(--zd-space-3); }
+.zd-overview-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--zd-space-2);
+    font-weight: var(--zd-font-medium);
+}
+.zd-overview-field :is(input, textarea, select), .zd-route-row :is(input, select) {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    font-weight: var(--zd-font-normal);
+}
+.zd-overview-field textarea {
+    background: var(--zd-ui-page);
+    border: var(--panel-rule);
+    border-radius: var(--zd-ui-radius-control);
+    color: var(--zd-ui-text);
+    line-height: var(--zd-leading-normal);
+    padding: var(--zd-space-2) var(--zd-space-3);
+    resize: vertical;
+}
+.zd-overview-editor [role=alert] {
+    order: -1;
+    flex-basis: 100%;
+    font-size: var(--zd-text-sm);
+    overflow-wrap: anywhere;
+}
+.zd-overview-editor .zd-overview-secondary { margin-inline-end: auto; }
+.zd-route-head, .zd-route-commit, .zd-route-row {
+    display: grid;
+    align-items: center;
+    gap: var(--zd-space-2);
+}
+.zd-route-head { grid-template-columns: 1fr auto; }
+.zd-route-head h3 { margin: 0; }
+.zd-route-row { grid-template-columns: auto minmax(0, 1fr) 7em auto; }
+.zd-route-row + .zd-route-row { margin-top: var(--zd-space-2); }
+.zd-route-row button { padding-inline: var(--zd-space-2); }
+.zd-route-row svg { width: 1em; height: 1em; }
+.zd-route-git { border-top: var(--panel-rule); padding-top: var(--zd-space-4); }
+.zd-route-commit {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding-block: var(--zd-space-2);
+    border-bottom: var(--panel-rule);
+}
+.zd-route-commit small, .zd-route-row span { color: var(--zd-shanyin-muted); }
+@container zd-panel (max-width: 400px) {
+    .zd-route-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .zd-route-row input { grid-column: 2 / -1; }
+    .zd-route-row select { grid-column: 2; }
+    .zd-route-commit small { grid-column: 2; }
+}
+@media (max-height: 500px) {
+    .zd-overview-editor :is(.zd-panel-head, .zd-panel-actions, .zd-panel-main) { padding-block: var(--zd-space-2); }
+    .zd-overview-editor .zd-panel-main > * + * { margin-top: var(--zd-space-2); }
+    .zd-overview-editor[data-editor="memo"] textarea { height: 8em; }
+    .zd-overview-editor[data-editor="question"] textarea { height: 4.5em; }
+}
+
+/* 迁移和归档共用路径预览，长目录只在正文内换行。 */
+.zd-transfer .zd-panel-caption { white-space: nowrap; }
+.zd-transfer .zd-panel-main { padding-block: var(--zd-space-4); }
+.zd-transfer dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--zd-space-3) var(--zd-space-4);
+    margin: 0;
+    padding-bottom: var(--zd-space-4);
+    border-bottom: var(--panel-rule);
+    line-height: var(--zd-leading-normal);
+}
+.zd-transfer dt { color: var(--zd-shanyin-muted); }
+.zd-transfer dd { margin: 0; overflow-wrap: anywhere; }
+.zd-transfer .zd-panel-main :is(p,label,[role=alert]) { margin-top: var(--zd-space-3); }
+.zd-transfer label { display: flex; align-items: center; gap: var(--zd-space-2); }
+.zd-transfer [role=alert] { font-size: var(--zd-text-sm); }
+.zendian-popout-form .zd-transfer .zd-panel-main input[type=checkbox] {
+    flex: none;
+    width: var(--zd-space-4);
+    height: var(--zd-space-4);
+    min-height: 0;
+    margin: 0;
+    border-radius: var(--zd-space-1);
+    box-shadow: none;
+}
+.zendian-popout-form .zd-transfer input[type=checkbox]:checked {
+    background-color: var(--zd-shanyin-fill);
+    border-color: var(--zd-shanyin-fill);
+}
+@media (max-height: 400px) {
+    .zd-transfer :is(.zd-panel-head, .zd-panel-actions, .zd-panel-main) { padding-block: var(--zd-space-2); }
+    .zd-transfer dl { row-gap: var(--zd-space-2); padding-bottom: var(--zd-space-2); }
+    .zd-transfer .zd-panel-main :is(p,label) { margin-top: var(--zd-space-2); }
+}
+
+.zd-delivery .zd-overview-field textarea { height: 4.4em; }
+.zd-delivery .zd-panel-tools input { width: 100%; min-width: 0; }
+.zd-delivery-note { color: var(--text-muted); line-height: var(--zd-leading-normal); }
+.zd-delivery-row {
+    display: flex;
+    align-items: center;
+    gap: var(--zd-space-2);
+    padding-block: var(--zd-space-1);
+    min-height: 32px;
+}
+.zd-delivery-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.zd-delivery-list .zd-delivery-row + .zd-delivery-row { border-top: var(--panel-rule); }
+.zd-delivery-list label:hover { background: var(--background-modifier-hover); }
+.zendian-popout-form .zd-delivery .zd-panel-main input[type=checkbox] {
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    min-height: 16px;
+    margin: 0;
+    padding: 0;
+}
+
+.zd-version-action .zd-panel-main { overflow-wrap: anywhere; }
+.zd-version-action .zd-overview-field textarea { height: 5em; }
+.zd-version-action[data-action="rules"] textarea { height: 9em; }
+.zd-version-action .zd-version-note, .zd-version-action details div {
+    color: var(--text-muted);
+    line-height: var(--zd-leading-normal);
+}
+.zd-version-action details { border-top: var(--panel-rule); padding-block: var(--zd-space-2); }
+.zd-version-action summary { cursor: pointer; font-weight: var(--zd-font-medium); }
+.zd-version-action details div { padding: var(--zd-space-1) var(--zd-space-3); }
+
+/* 图标选择和赞赏沿用设置页的轻边框与内容面板的固定操作栏。 */
+.zd-icon-picker .zd-panel-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 34%);
+    padding-block: var(--zd-space-3);
+}
+.zd-icon-picker .zd-panel-tools :is(select, input) { min-width: 0; width: 100%; }
+.zd-icon-picker .zd-panel-main { padding-block: var(--zd-space-3); }
+.zd-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+    gap: var(--zd-space-1);
+}
+.zendian-popout-form .zd-icon-picker button.zd-icon-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--zd-space-1);
+    height: 60px;
+    width: 100%;
+    min-width: 0;
+    padding: var(--zd-space-1);
+    border: 1px solid transparent;
+    border-radius: var(--zd-ui-radius-control);
+    box-shadow: none;
+    background: transparent;
+    color: var(--text-normal);
+}
+.zendian-popout-form .zd-icon-picker button.zd-icon-option:hover { background: var(--background-modifier-hover); }
+.zendian-popout-form .zd-icon-picker button.zd-icon-option[aria-pressed="true"] {
+    background: var(--zd-shanyin-wash);
+    border-color: var(--interactive-accent);
+}
+.zd-icon-grid .zd-icon-option svg { width: 20px; height: 20px; flex-shrink: 0; }
+.zd-icon-option span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-size: var(--zd-text-xs);
+}
+.zd-icon-empty { grid-column: 1 / -1; padding: var(--zd-space-5); text-align: center; color: var(--text-muted); }
+.zd-icon-picker .zd-panel-actions [role=status] { margin-inline-end: auto; color: var(--text-muted); }
+.zd-donation .zd-panel-main { padding-block: var(--zd-space-3); }
+.zd-donation .zendian-donation-image-frame {
+    display: flex;
+    justify-content: center;
+    border: var(--panel-rule);
+    border-radius: var(--zd-ui-radius-control);
+    overflow: hidden;
+    background: #fff;
+}
+.zd-donation .zendian-donation-image {
+    display: block;
+    width: 100%;
+    height: 326px;
+    object-fit: contain;
+}
+.zd-donation .zendian-donation-footnote {
+    margin: var(--zd-space-3) 0 0;
+    font-size: var(--zd-text-sm);
+    line-height: var(--zd-leading-normal);
+    color: var(--text-muted);
+}
+@media (max-height: 600px) {
+    :is(.zd-donation, .zd-icon-picker) :is(.zd-panel-head, .zd-panel-actions) { padding-block: var(--zd-space-2); }
+    .zd-donation .zendian-donation-image { height: clamp(210px, 55vh, 304px); }
+}
+
+.zd-clock .zd-panel-main {
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+    padding-block: var(--zd-space-3);
+}
+.zd-clock .zendian-focus-clock-dial {
+    width: 188px;
+    height: 188px;
+    flex: none;
+    margin: 0 auto var(--zd-space-4);
+    box-shadow: none;
+}
+.zd-clock .is-setup-session .zendian-focus-clock-dial { width: 136px; height: 136px; }
+.zd-clock .zendian-focus-clock-controls { min-width: 0; }
+.zd-clock .zendian-focus-clock-field label { font-size: var(--zd-text-sm); }
+.zd-clock .zendian-focus-clock-field :is(input,select) { min-width: 0; height: 34px; }
+.zd-clock .zendian-focus-clock-break-row { margin-bottom: 0; }
+.zendian-popout-form .zd-clock input[type=checkbox] {
+    width: 16px;
+    height: 16px;
+    min-height: 16px;
+    flex: none;
+    margin: 0;
+    padding: 0;
+}
+.zendian-popout-form .zd-clock .zendian-focus-clock-break-row input[type=number] { width: 60px; }
+.zd-clock .zendian-focus-clock-action-stage { width: 100%; grid-template-columns: 1fr 1.35fr 1fr; }
+.zd-clock .zendian-focus-clock-action-stage button { padding-inline: var(--zd-space-1); }
+.zd-clock .zendian-focus-clock-target {
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: var(--zd-text-base);
+}
+@media (max-height: 600px) {
+    .zd-clock :is(.zd-panel-head, .zd-panel-main, .zd-panel-actions) { padding-block: var(--zd-space-2); }
+    .zd-clock .is-setup-session .zendian-focus-clock-dial { width: 120px; height: 120px; margin-bottom: var(--zd-space-2); }
+}
+
+.zd-analysis .zd-panel-main { overflow-wrap: anywhere; line-height: var(--zd-leading-normal); }
+.zd-analysis .zd-panel-main > * + * { margin-block-start: var(--zd-space-3); }
+.zd-analysis .zd-panel-section { display: grid; gap: var(--zd-space-2); grid-template-columns: minmax(0, 1fr); }
+.zd-analysis details {
+    padding: var(--zd-space-3);
+    border: var(--panel-rule);
+    border-radius: var(--zd-ui-radius-card);
+}
+.zd-analysis summary { cursor: pointer; font-weight: var(--zd-font-semibold); }
+.zd-analysis :is(pre, .zd-analysis-excerpt) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: var(--zd-text-sm);
+    user-select: text;
+}
+.zd-analysis details[open] summary { margin-bottom: var(--zd-space-2); }
+.zd-analysis .zd-analysis-actions { display: flex; flex-wrap: wrap; gap: var(--zd-space-2); }
+.zd-analysis .zd-analysis-actions button { max-width: 100%; height: auto; min-height: 32px; white-space: normal; }

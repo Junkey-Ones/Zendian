@@ -193,7 +193,7 @@ export class ServiceManager {
             this.editSessions.delete(sessionId);
           }
         }
-        this.scheduleGlobalGitStage(eventProjectPath);
+        if (eventRecord) this.scheduleGlobalGitStage(eventProjectPath, eventRecord.file, eventRecord.data.projectId);
         this.clearProjectCache(eventProjectPath);
       };
       this.snapshotCallbacks.set(projectPath, callback);
@@ -225,7 +225,7 @@ export class ServiceManager {
     }
   }
 
-  private scheduleGlobalGitStage(projectPath: string): void {
+  private scheduleGlobalGitStage(projectPath: string, file: import("obsidian").TFile, projectId?: string): void {
     const opts = this.getGitOptions();
     if (!opts.enabled || !opts.autoStage) return;
     const delayMs = Math.min(Math.max(Number(opts.autoStageDelaySeconds) || 2, 1), 30) * 1000;
@@ -238,8 +238,15 @@ export class ServiceManager {
       if (!latestOpts.enabled || !latestOpts.autoStage) return;
       void (async () => {
         const record = await loadProjectHome(this.app, projectPath).catch(() => null);
-        if (this.destroyed || record?.data.archived) return;
+        if (this.destroyed || !record || record.file !== file || record.data.projectId !== projectId || record.data.archived) return;
         await this.gitService.stageProjectChanges(projectPath, {
+          guard: async () => {
+            const latest = await loadProjectHome(this.app, projectPath);
+            const options = this.getGitOptions();
+            return !this.destroyed && options.enabled && options.autoStage && latest?.file === file &&
+              !latest.data.archived && latest.data.status !== "archived" && latest.data.projectId === projectId &&
+              JSON.stringify(latest.data.gitIgnore ?? []) === JSON.stringify(record.data.gitIgnore ?? []);
+          },
           archived: false,
           gitIgnore: record?.data.gitIgnore,
           defaultIgnore: latestOpts.defaultIgnore,

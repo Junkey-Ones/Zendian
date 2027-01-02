@@ -10,7 +10,7 @@ const request:ProviderExecutionRequest={
   configuration:{permissionMode:'yolo',systemInstructions:{kind:'main-agent',instructions:''}},
 };
 
-it('only exposes bound tools to Claude and requests approval for vault reads',async()=>{
+it('only exposes bound tools to Claude and routes vault reads through scope-checked tools',async()=>{
   for(const scope of ['project','vault'] as const){
     const payload=applyBorePolicy(request,'claude',scope);
     const policy=resolveToolPolicy(payload);
@@ -22,8 +22,8 @@ it('only exposes bound tools to Claude and requests approval for vault reads',as
     for(const name of ['Bash','Edit','Write','Agent','WebFetch','WebSearch','mcp__outside__send',CLAUDE_SESSION_TOOL_PREFIX+'claudian_create_session']){
       expect(await call(name)).toMatchObject({hookSpecificOutput:{permissionDecision:'deny'}});
     }
-    expect(await call('Read')).toMatchObject({hookSpecificOutput:{permissionDecision:scope==='project'?'deny':'ask'}});
-    for(const name of ['zendian_get_steward_context','zendian_preview_project_change','zendian_commit_project_change'])
+    expect(await call('Read')).toMatchObject({hookSpecificOutput:{permissionDecision:'deny'}});
+    for(const name of ['zendian_workspace','zendian_get_steward_context',...(scope==='project'?['zendian_preview_project_change','zendian_commit_project_change']:[])])
       expect(await call(CLAUDE_SESSION_TOOL_PREFIX+name)).toEqual({continue:true});
   }
 });

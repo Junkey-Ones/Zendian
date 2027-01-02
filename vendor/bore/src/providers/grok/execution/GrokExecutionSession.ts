@@ -494,6 +494,8 @@ GrokSessionLeaseHolder {
       await this.#applyConfiguration(native, sessionId, active.request, active);
       if (this.#isCancellationRequested(active)) return;
       assertGrokModelAvailable(this.host, active.request.configuration.model);
+      const memory=active.request.recall?await active.request.recall():"";
+      if (this.#isCancellationRequested(active)) return;
       active.turn.beginLiveOutput();
       const closed = new Promise<never>((_resolve, reject) => {
         unsubscribeClose = native.onClose?.(error => {
@@ -509,7 +511,7 @@ GrokSessionLeaseHolder {
         _meta: { promptId: active.promptId },
         prompt: compact
           ? [{ type: 'text', text: `/compact${compact.instructions ? ` ${compact.instructions}` : ''}` }]
-          : buildPromptBlocks(active.request),
+          : buildPromptBlocks(active.request,memory),
         sessionId,
       });
       active.prompt = { phase: 'sent', response: prompt };
@@ -1660,9 +1662,9 @@ function getInputText(request: ProviderExecutionRequest): string {
     .join('\n');
 }
 
-function buildPromptBlocks(request: ProviderExecutionRequest): ACPContentBlock[] {
+function buildPromptBlocks(request: ProviderExecutionRequest,memory=''): ACPContentBlock[] {
   const blocks: ACPContentBlock[] = [];
-  const text = appendExecutionContext(getInputText(request), request.context);
+  const text = appendExecutionContext(getInputText(request), request.context)+memory;
   if (text) blocks.push({ text, type: 'text' });
   for (const block of request.input) {
     if (block.type === 'image' && block.image.data) {

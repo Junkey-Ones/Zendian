@@ -115,9 +115,9 @@ export class NewSessionPicker {
         });
       },
       select: async id => this.select(id ? { profileId: id } : newSessionSetup(this.readChoice())),
-      add: () => {
+      add: trigger => {
         const { providerId } = this.readChoice();
-        new ProfileEditor(host, profileSetupFromChat(providerId, this.readSettings()), () => this.present()).open();
+        new ProfileEditor(host, profileSetupFromChat(providerId, this.readSettings()), () => this.present()).open(trigger);
       },
       manage: () => host.openProfilesSettings(),
     };

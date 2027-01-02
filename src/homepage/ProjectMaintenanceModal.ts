@@ -1,4 +1,5 @@
-import { App, Modal, Notice, Setting, TFile } from "obsidian";
+import { ProjectTool } from "./ProjectTools";
+import { Notice, Setting, TFile } from "obsidian";
 import { ProjectRegistry, type RegisteredProject } from "./services/ProjectRegistry";
 import { mutateProjectHome } from "./services/ProjectHomeStore";
 import { getPluginDataPath } from "../utils/plugin-paths";
@@ -8,27 +9,72 @@ import { TaskFileLinkService } from "./services/TaskFileLinkService";
 import { assertMissingProjectRelinkSafe } from "./services/project-relink";
 
 /** Explicit, reviewable maintenance; discovery itself never modifies project content. */
-export class ProjectMaintenanceModal extends Modal {
-  private static active?: ProjectMaintenanceModal;
+export class ProjectMaintenanceModal extends ProjectTool {
+  protected title = "项目检查与关联";
+  protected caption = "核对项目身份、目录位置和文件变化";
+  protected icon = "scan-search";
   private generation = 0;
   private busy = false;
-  constructor(app: App, private onChanged: () => Promise<void>) { super(app); }
+  private returnToList?: () => void;
 
-  open(): void {
-    if (ProjectMaintenanceModal.active && ProjectMaintenanceModal.active !== this) {
-      ProjectMaintenanceModal.active.close();
-    }
-    ProjectMaintenanceModal.active = this;
-    super.open();
-  }
-
-  onOpen(): void {
-    this.modalEl.addClass("zendian-shared-modal");
+  protected onOpen(): void {
+    const close = this.actions.createEl("button", { text: "关闭" });
+    close.onclick = this.close;
+    const scan = this.actions.createEl("button", { text: "重新扫描", cls: "mod-cta" });
+    scan.onclick = async () => {
+      if (this.busy) return;
+      this.busy = scan.disabled = true;
+      try { await this.onChanged(); await this.refresh(); }
+      catch (error) { new Notice(`重新核对失败：${String(error)}`); }
+      finally { this.busy = scan.disabled = false; }
+    };
+    close.focus();
     void this.refresh();
   }
-  onClose(): void {
-    this.generation++;
-    if (ProjectMaintenanceModal.active === this) ProjectMaintenanceModal.active = undefined;
+  protected onClose(): void { this.generation++; this.returnToList = undefined; }
+  protected back(): boolean {
+    if (!this.returnToList) return false;
+    if (!this.busy) this.returnToList();
+    return true;
+  }
+
+  private preview(title: string, message: string, label: string, apply: () => Promise<boolean>): void {
+    if (this.busy || this.returnToList) return;
+    const main = this.contentEl;
+    const scroll = main.parentElement!;
+    const y = scroll.scrollTop;
+    const focus = main.ownerDocument.activeElement as HTMLElement | null;
+    const generation = this.generation;
+    const review = scroll.createDiv({ cls: "zd-panel-main" });
+    const group = review.createDiv({ cls: "zd-tool-group" });
+    group.createEl("h3", { text: title });
+    group.createEl("p", { text: message });
+    const footer = this.actions.parentElement!.createEl("footer", { cls: "zd-panel-actions" });
+    const cancel = footer.createEl("button", { text: "取消" });
+    const confirm = footer.createEl("button", { text: label, cls: "mod-cta" });
+    main.hide();
+    this.actions.hide();
+    scroll.scrollTop = 0;
+    cancel.focus();
+    this.returnToList = () => {
+      this.returnToList = undefined;
+      review.remove();
+      footer.remove();
+      main.show();
+      this.actions.show();
+      scroll.scrollTop = y;
+      if (focus?.isConnected) focus.focus({ preventScroll: true });
+      else this.actions.querySelector("button")?.focus();
+    };
+    cancel.onclick = () => this.back();
+    confirm.onclick = async () => {
+      if (confirm.disabled || generation !== this.generation || !this.returnToList) return;
+      confirm.disabled = cancel.disabled = true;
+      try {
+        if (await apply()) this.returnToList?.();
+      } catch (error) { new Notice(String(error)); }
+      finally { confirm.disabled = cancel.disabled = false; }
+    };
   }
 
   private async refresh(): Promise<void> {
@@ -45,27 +91,30 @@ export class ProjectMaintenanceModal extends Modal {
     const { contentEl } = this;
     const generation = ++this.generation;
     contentEl.empty();
-    contentEl.createEl("h2", { text: "项目检查与关联" });
-    contentEl.createEl("p", { text: "扫描知识库中的项目主页。建立身份前保存原始备份；项目目录和旧笔记会保留。重复副本可生成独立身份，其历史不会自动合并。" });
-    new Setting(contentEl).setName("重新核对本地目录").setDesc("移动或恢复文件、等待同步完成后，可在这里重新扫描。").addButton(button => button.setButtonText("重新扫描").onClick(async () => {
-      if (this.busy) return;
-      button.setDisabled(true);
-      try { await this.onChanged(); await this.refresh(); }
-      catch (error) { new Notice(`重新核对失败：${String(error)}`); button.setDisabled(false); }
-    }));
+    const summary = contentEl.createDiv({ cls: "zd-tool-group" });
+    summary.createEl("h3", { text: "项目身份" });
+    summary.createEl("p", { text: "建立身份前会备份原文件，保留目录和笔记。为副本建立独立身份时不会合并历史。" });
     const result = await new ProjectRegistry(this.app).discover();
     if (generation !== this.generation) return;
+    summary.querySelector("h3")?.setText(`项目身份 · ${result.projects.length}`);
     const locationsPath = getPluginDataPath(this.app, "project-locations.json");
     if (await this.app.vault.adapter.exists(locationsPath)) {
       try {
         const stored = JSON.parse(await this.app.vault.adapter.read(locationsPath));
         if (generation !== this.generation) return;
-        for (const entry of Object.values(stored.locations || {}) as Array<{ projectId: string; name: string; path: string; missing: boolean; conflict?: string }>) {
-          if (!entry.missing) continue;
-          const row = new Setting(contentEl).setName(`${entry.name} · 位置不可用`).setDesc(`上次位置：${entry.path}。选择无身份的项目主页可恢复原身份；不会按名称自动合并。`);
+        const missing = (Object.values(stored.locations || {}) as Array<{ projectId: string; name: string; path: string; missing: boolean; conflict?: string }>).filter(entry => entry.missing);
+        const candidates = result.projects.filter(project => project.state === "legacy");
+        const group = contentEl.createEl("details");
+        if (missing.length) {
+          group.createEl("summary", { text: `位置不可用 · ${missing.length}` });
+          group.open = candidates.length > 0;
+          group.createEl("p", { text: candidates.length
+            ? "选择无身份的项目主页可恢复原身份，不会按名称自动合并。"
+            : "没有可关联的无身份项目。请先确认目录和项目主页是否已完成同步。若主页丢失，请从备份或历史恢复，避免误建新身份。" });
+        } else group.remove();
+        for (const entry of missing) {
+          const row = new Setting(group).setName(entry.name).setDesc(`上次位置：${entry.path}`);
           if (entry.conflict) row.setDesc(entry.conflict + ` 原记录位置：${entry.path}`);
-          const candidates = result.projects.filter(project => project.state === "legacy");
-          if (!candidates.length) contentEl.createEl("p", { text: "没有可关联的无身份项目。请先确认目录和项目主页是否已完成同步；项目主页丢失时，应从备份或历史恢复，避免为缺失项目误建新身份。" });
           let selected = "";
           if (candidates.length) {
             row.addDropdown(input => {
@@ -76,16 +125,11 @@ export class ProjectMaintenanceModal extends Modal {
             row.addButton(button => button.setButtonText("预览关联").onClick(() => {
               const target = candidates.find(project => project.homePath === selected);
               if (!target) { new Notice("请先选择项目主页"); return; }
-              const confirmation = new Modal(this.app);
-              confirmation.modalEl.addClass("zendian-shared-modal");
-              confirmation.contentEl.createEl("h2", { text: "确认项目关联" });
-              confirmation.contentEl.createEl("p", { text: `将“${target.name}”（${target.folderPath}）关联为“${entry.name}”（原位置 ${entry.path}）。原历史将跟随此身份，目录和任务不合并。` });
-              new Setting(confirmation.contentEl).addButton(cancel => cancel.setButtonText("取消").onClick(() => confirmation.close())).addButton(confirm => confirm.setButtonText("确认关联").setCta().onClick(async () => {
-                confirm.setDisabled(true);
-                if (await this.relink(target, entry.projectId, entry.path)) { confirmation.close(); await this.refresh(); }
-                else confirm.setDisabled(false);
-              }));
-              confirmation.open();
+              this.preview("确认项目关联", `将“${target.name}”（${target.folderPath}）关联为“${entry.name}”（原位置 ${entry.path}）。原历史将跟随此身份，目录和任务不合并。`, "确认关联", async () => {
+                if (!await this.relink(target, entry.projectId, entry.path)) return false;
+                await this.refresh();
+                return true;
+              });
             }));
           }
         }
@@ -130,24 +174,10 @@ export class ProjectMaintenanceModal extends Modal {
             if (stale) continue;
             row.addButton(button => button.setButtonText("确认同一文件").onClick(async () => {
               if (this.busy) return;
-              const confirmation = new Modal(this.app);
-              confirmation.modalEl.addClass("zendian-shared-modal");
-              confirmation.contentEl.createEl("h2", { text: "确认文件改名" });
-              confirmation.contentEl.createEl("p", { text: `将“${candidate.possiblePreviousPath}”确认改名为“${candidate.path}”。` });
-              confirmation.contentEl.createEl("p", { text: "确认后会把历史版本、检查点和项目内任务关联迁移到新路径；原文件不会被删除。" });
-              new Setting(confirmation.contentEl)
-                .addButton(cancel => cancel.setButtonText("取消").onClick(() => confirmation.close()))
-                .addButton(confirm => confirm.setButtonText("确认并迁移").setCta().onClick(async () => {
-                  confirm.setDisabled(true);
-                  try {
-                    await this.confirmOfflineRename(candidate, project, generation);
-                    confirmation.close();
-                  } catch (error) {
-                    new Notice(`文件改名确认失败：${String(error)}`);
-                    confirm.setDisabled(false);
-                  }
-                }));
-              confirmation.open();
+              this.preview("确认文件改名", `将“${candidate.possiblePreviousPath}”确认改名为“${candidate.path}”。确认后会把历史版本、检查点和项目内任务关联迁移到新路径；原文件不会被删除。`, "确认并迁移", async () => {
+                await this.confirmOfflineRename(candidate, project, generation);
+                return true;
+              });
             }));
           } else if (!change.resolution) {
             contentEl.createEl("p", { text: `${new Date(change.discoveredAt).toLocaleString()} · ${project?.name || change.projectId} · ${labels[change.kind] || change.kind}：${change.path}` });
@@ -187,21 +217,26 @@ export class ProjectMaintenanceModal extends Modal {
     const toRelative = change.path;
     const fromPath = `${project.folderPath}/${fromRelative}`;
     const toPath = `${project.folderPath}/${toRelative}`;
-    const toFile = this.app.vault.getAbstractFileByPath(toPath);
-    if (this.app.vault.getAbstractFileByPath(fromPath) || !(toFile instanceof TFile)) throw new Error("文件位置已变化，请先重新扫描");
     const inventory = new ProjectFileInventory(this.app);
-    if (!await inventory.getRenameCandidate(project.projectId, fromRelative, toRelative)) throw new Error("改名候选已变化，请先重新扫描");
-
+    const active = () => generation === this.generation && !!this.returnToList;
+    if (this.busy || !active()) throw new Error("请重新检查文件状态");
     this.busy = true;
     try {
+      const pair = await inventory.verifyRename(project, change);
+      if (!active()) return;
       const rollbackHistory = await getServiceManager(this.app).rebaseFilePath(project.folderPath, fromPath, toPath);
       let rollbackLinks: (() => Promise<void>) | undefined;
       try {
-        rollbackLinks = await new TaskFileLinkService(this.app, () => generation === this.generation).rename(fromPath, toPath);
-        if (!await inventory.confirmRename(project.projectId, fromRelative, toRelative)) throw new Error("文件核对记录已变化，未确认改名");
+        rollbackLinks = await new TaskFileLinkService(this.app, active).rename(fromPath, toPath, {
+          folderPath: project.folderPath, projectId: project.projectId,
+        });
+        await inventory.verifyRename(project, change);
+        if (!await inventory.confirmRename(project.projectId, fromRelative, toRelative, pair, active)) throw new Error("文件核对记录已变化，未确认改名");
       } catch (error) {
-        try { await rollbackLinks?.(); } catch (rollbackError) { throw new Error(`${String(error)}；任务关联回滚失败：${String(rollbackError)}`); }
-        try { await rollbackHistory(); } catch (rollbackError) { throw new Error(`${String(error)}；历史回滚失败：${String(rollbackError)}`); }
+        const failures: string[] = [];
+        try { await rollbackLinks?.(); } catch (rollbackError) { failures.push("任务关联回滚失败：" + String(rollbackError)); }
+        try { await rollbackHistory(); } catch (rollbackError) { failures.push("历史回滚失败：" + String(rollbackError)); }
+        if (failures.length) throw new Error([String(error), ...failures].join("；"));
         throw error;
       }
       try {
@@ -219,7 +254,7 @@ export class ProjectMaintenanceModal extends Modal {
   }
 
   private async assign(project: RegisteredProject, independent: boolean): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.returnToList) return;
     this.busy = true;
     try {
       const file = this.app.vault.getAbstractFileByPath(project.homePath);

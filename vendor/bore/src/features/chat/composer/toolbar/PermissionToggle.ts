@@ -6,7 +6,7 @@ import type { ToolbarCallbacks } from '@/features/chat/composer/toolbar/types';
 import { t } from '@/i18n/i18n';
 import { runToolbarAction, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
-type PermissionCallbacks = Pick<ToolbarCallbacks, 'getSettings' | 'getUIConfig' | 'onPermissionModeChange'>;
+type PermissionCallbacks = Pick<ToolbarCallbacks, 'executionMode' | 'getSettings' | 'getUIConfig' | 'onPermissionModeChange'>;
 
 /** Choice among the provider's permission modes. */
 export class PermissionToggle {
@@ -38,15 +38,26 @@ export class PermissionToggle {
   #mode(){
     const settings=this.callbacks.getSettings();
     if(!settings.boreProvider) return settings.permissionMode;
-    return settings.boreChatOnly || !supportsBoreTools(settings.boreProvider)?'bore-chat':'bore-tools';
+    const state=this.callbacks.executionMode?.();
+    if(settings.boreChatOnly||!supportsBoreTools(settings.boreProvider))return 'bore-chat';
+    if(!state||state.locked)return 'bore-locked';
+    return 'bore:'+state.mode;
   }
 
   #getOptions(): readonly ProviderPermissionModeOption[] {
     const id=this.callbacks.getSettings().boreProvider;
     if(id){
-      const chat={value:'bore-chat',label:'仅对话',description:'不开放项目工具。仅影响本次会话后续发送，重载后恢复默认。'};
-      if(!supportsBoreTools(id)) return [{...chat,description:'当前适配器或侧聊暂不开放受控项目工具。'}];
-      return [{value:'bore-tools',label:'受控工具',description:'可按授权查询项目、预览变更并确认提交。原生子代理、终端和自动投递未隔离，暂不开放。'},chat];
+      const state=this.callbacks.executionMode?.();
+      if(!supportsBoreTools(id))
+        return [{value:'bore-chat',label:'仅对话',description:'当前范围、模型或侧聊不支持切换项目权限。'}];
+      if(this.callbacks.getSettings().boreChatOnly)return [{value:'bore-chat',label:'仅对话',description:'已为本次会话禁用项目工具。'}];
+      if(!state||state.locked)return [{value:'bore-locked',label:state?.mode==='readonly'?'只读':'未授权',description:'当前授权范围不可切换，请检查管家授权。'}];
+      return [
+        {value:'bore:readonly',label:'只读',description:'可查询已授权内容，不写入。'},
+        {value:'bore:limited',label:'有限',description:'每轮最多建 6 项任务或短追加一次，其余需确认。'},
+        {value:'bore:review',label:'审查',description:'每批写入前预览差异并确认。'},
+        {value:'bore:unrestricted',label:'无限制',description:'已授权业务内直接执行，仍禁止终端操作。',bypassesApprovals:true},
+      ];
     }
     return this.callbacks.getUIConfig().getPermissionModeOptions?.(this.callbacks.getSettings()) ?? [];
   }
@@ -72,7 +83,20 @@ export class PermissionToggle {
     this.menu.buttonEl.setAttribute('aria-label', t('chat.permissionMode.current', { mode: current.label }));
 
     this.menu.menuEl.empty();
-    for (const choice of options) {
+    const settings=this.callbacks.getSettings();
+    const state=settings.boreProvider&&supportsBoreTools(settings.boreProvider)?this.callbacks.executionMode?.():undefined;
+    const stillCurrent=()=>{
+      const live=this.callbacks.getSettings();
+      const now=this.callbacks.executionMode?.();
+      return settings.boreProvider===live.boreProvider&&settings.boreChatOnly===live.boreChatOnly&&
+        now?.steward===state?.steward&&!now?.locked&&now?.mode===state?.mode;
+    };
+    if(state&&!state.locked){
+      const role=state.steward?'智能管家':'项目与普通会话';
+      this.menu.menuEl.createDiv({cls:'bore-mode-scope',text:role+(state.legacy?' · 旧版默认':'')});
+    }
+    const choices=state&&!state.locked&&settings.boreChatOnly?[]:options;
+    for (const choice of choices) {
       this.menu.createItem(this.menu.menuEl, {
         role: 'menuitemradio',
         checked: choice.value === mode,
@@ -80,13 +104,27 @@ export class PermissionToggle {
         detail: choice.description,
         showCheck: true,
         onSelect: () => {
-          if (choice.value === this.#mode()) return;
+          if(state&&!stillCurrent())return;
+          if (choice.value === this.#mode()&&(!state?.legacy||choice.value==='bore-chat')) return;
           runToolbarAction(async () => {
             await this.callbacks.onPermissionModeChange(choice.value);
             this.updateDisplay();
           }, t('chat.permissionMode.changeFailed'));
         },
       });
+    }
+    if(state&&!state.locked){
+      const off=!!settings.boreChatOnly;
+      const toggle=this.menu.createItem(this.menu.menuEl,{
+        role:'menuitemcheckbox',checked:off,showCheck:false,cls:'bore-chat-ceiling',
+        label:'仅对话',detail:off?'关闭后恢复当前角色的工具权限。':'仅本次会话禁用项目工具，重载后恢复。',
+        onSelect:()=>runToolbarAction(async()=>{
+          if(!stillCurrent())return;
+          await this.callbacks.onPermissionModeChange(off?'bore-tools':'bore-chat');
+          this.updateDisplay();
+        },t('chat.permissionMode.changeFailed')),
+      });
+      toggle.createSpan({cls:'bore-chat-switch',attr:{'aria-hidden':'true'}});
     }
     this.menu.restoreFocus();
   }

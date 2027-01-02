@@ -18,6 +18,7 @@ import type { ProviderCLIResolutionContext, ProviderRuntimeHost } from './Provid
  * path, CLI, storage, and interaction capabilities they currently consume.
  */
 export interface ProviderHost {
+  openBorePanel?: import('@/features/FeatureHost').FeatureHost['openBorePanel'];
   readonly app: App;
   readonly executionLifecycleRegistry: ProviderExecutionLifecycleRegistry;
   readonly settings: Readonly<ClaudianSettings>;

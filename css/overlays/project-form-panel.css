@@ -1,452 +1,197 @@
-/* ============================================================
-   ZENdian 5.0「山隐」— 新建项目 / 项目属性表单面板
-   对应稿件：13-create-project (f0a1) & 14-properties (b3a9)
-   ============================================================ */
-
-aside.zd-proj-form {
-  --zd-pf-accent: var(--zd-shanyin-pine);
-  --zd-pf-accent-hover: var(--zd-shanyin-hover);
-  --zd-pf-surface: var(--zd-shanyin-paper, var(--paper, #fdfcf9));
-  --zd-pf-surface-alt: var(--zd-shanyin-wash, #f5f2eb);
-  --zd-pf-preview-bg: #eef4ef;
-  --zd-pf-preview-border: color-mix(in srgb, var(--zd-shanyin-pine) 18%, transparent);
-  --zd-pf-border: var(--zd-border-hairline, #e4e0d6);
-  --zd-pf-border-strong: var(--zd-border-hairline-strong, #d4cfc3);
-  --zd-pf-text: var(--zd-shanyin-ink, var(--ink, #1f2a24));
-  --zd-pf-text-muted: #526058;
-  --zd-pf-text-faint: #6c7971;
-  --zd-pf-btn-text: white;
-  --zd-pf-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-
-  container-type: inline-size;
-  box-sizing: border-box;
+/* 山隐 · 新建项目和项目属性。单一滚动区，标题和操作不随字段滚动。 */
+.zendian-popout-form:has(aside.zd-proj-form) {
+  padding: 0;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  max-width: none;
+}
+.zendian-popout-form aside.zd-proj-form {
+  --form-line: 1px solid var(--zd-border-hairline, var(--zd-ui-border));
+  --form-book: "Songti SC", "Noto Serif CJK SC", serif;
+  --form-pad: var(--zd-space-5);
+  container: project-form / inline-size;
   display: flex;
   flex-direction: column;
   width: 100%;
-  min-width: 0;
-  max-height: 100%;
-  border: 1px solid var(--zd-pf-border);
-  border-radius: 12px;
-  background: var(--zd-pf-surface);
-  color: var(--zd-pf-text);
-  box-shadow: none;
-  overflow: hidden;
-}
-
-.theme-dark aside.zd-proj-form,
-body.theme-dark aside.zd-proj-form {
-  --zd-pf-accent: var(--zd-shanyin-pine);
-  --zd-pf-accent-hover: var(--zd-shanyin-hover);
-  --zd-pf-surface: var(--zd-shanyin-paper, #1e2220);
-  --zd-pf-surface-alt: rgba(255, 255, 255, 0.045);
-  --zd-pf-preview-bg: color-mix(in srgb, var(--zd-shanyin-pine) 10%, transparent);
-  --zd-pf-preview-border: rgba(107, 163, 137, 0.24);
-  --zd-pf-border: var(--zd-border-hairline, rgba(255, 255, 255, 0.1));
-  --zd-pf-border-strong: var(--zd-border-hairline-strong, rgba(255, 255, 255, 0.17));
-  --zd-pf-text: var(--zd-shanyin-ink, #ecebe4);
-  --zd-pf-text-muted: #b5bdb7;
-  --zd-pf-text-faint: #929c95;
-  --zd-pf-btn-text: white;
-  box-shadow: none;
-}
-
-/* 独立弹窗/小窗宿主内去双重外框与阴影，保证滚动不裁切字段 */
-.zendian-popout-form:has(> aside.zd-proj-form) {
-  padding: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
   height: 100%;
-  background: var(--zd-shanyin-paper, #fdfcf9);
-}
-
-.theme-dark .zendian-popout-form:has(> aside.zd-proj-form) {
-  background: #1e2220;
-}
-
-.zendian-popout-form > aside.zd-proj-form {
-  flex: 1 1 auto;
-  height: 100%;
-  max-height: 100%;
-  border: 0;
-  border-radius: 0;
-}
-
-.zd-proj-form *,
-.zd-proj-form *::before,
-.zd-proj-form *::after {
-  box-sizing: border-box;
-}
-
-/* 彻底清除 Obsidian 默认按钮背景、立体阴影与固定高度 */
-.zd-proj-form button {
-  box-shadow: none;
-  background-image: none;
-  margin: 0;
   min-height: 0;
-  font-family: inherit;
-  -webkit-appearance: none;
-  appearance: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+  background: var(--zd-shanyin-page);
+  color: var(--zd-shanyin-ink);
+  font: var(--zd-text-base)/1.5 var(--font-interface);
 }
-
-aside.zd-proj-form > .zd-proj-form__header {
-  flex: 0 0 auto;
+.zd-proj-form .zd-proj-form__header {
+  flex: none;
   position: relative;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 13px 18px;
-  border-bottom: 1px solid var(--zd-pf-border);
-  background: var(--zd-pf-surface);
+  isolation: isolate;
+  padding: var(--form-pad) var(--zd-space-12) var(--zd-space-3) var(--form-pad);
+  border-bottom: 0;
 }
-
-.zd-proj-form__title {
-  margin: 0;
-  font-family: var(--zd-pf-serif);
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.01em;
-  color: var(--zd-pf-text);
+.zd-proj-form__header::before {
+  content: "";
+  position: absolute;
+  inset: var(--zd-space-1) var(--zd-space-10) 0 auto;
+  z-index: -1;
+  width: min(36%, 240px);
+  pointer-events: none;
+  background: var(--zd-shanyin-pine);
+  mask-image: linear-gradient(90deg, transparent, black 42%, black 94%, transparent), var(--project-art);
+  mask-mode: alpha, luminance;
+  mask-composite: subtract;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  opacity: .64;
 }
-
-.zd-proj-form button.zd-proj-form__close-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background-color: transparent;
-  color: var(--zd-pf-text-muted);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
+.zd-proj-form .zd-proj-form__title {
+  margin: 0 0 var(--zd-space-1);
+  font: var(--zd-font-semibold) var(--zd-text-3xl)/1.3 var(--form-book);
 }
-
-.zd-proj-form button.zd-proj-form__close-btn:hover {
-  background-color: var(--zd-pf-surface-alt);
-  color: var(--zd-pf-text);
+.zd-proj-form__header .zd-panel-caption {
+  max-width: 62%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
 .zd-proj-form__alert {
-  flex: 0 0 auto;
-  margin: 10px 18px 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.45;
+  padding: var(--zd-space-2) var(--form-pad);
+  color: var(--text-error);
+  background: color-mix(in srgb, var(--text-error) 7%, transparent);
+  overflow-wrap: anywhere;
+  max-height: 20%;
+  overflow-y: auto;
 }
-
-.zd-proj-form__alert--warn {
-  border: 1px solid color-mix(in srgb, #d97706 38%, var(--zd-pf-border));
-  background: rgba(217, 119, 6, 0.1);
-  color: var(--zd-pf-text);
-}
-
-.zd-proj-form__alert--error {
-  border: 1px solid color-mix(in srgb, #dc2626 38%, var(--zd-pf-border));
-  background: rgba(220, 38, 38, 0.09);
-  color: var(--zd-pf-text);
-}
-
 .zd-proj-form__body {
-  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  align-content: start;
+  gap: var(--zd-space-3);
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  padding: 14px 18px 16px;
+  padding: var(--zd-space-1) var(--form-pad) var(--zd-space-4);
 }
-
-.zd-proj-form__readonly-path {
-  padding: 7px 11px;
-  border: 1px solid var(--zd-pf-border);
-  border-radius: 8px;
-  background: var(--zd-pf-surface-alt);
-  font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
-  font-size: 12px;
-  color: var(--zd-pf-text-muted);
-  overflow-wrap: anywhere;
-}
-
-.zd-proj-form__hint {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  color: var(--zd-pf-text-faint);
-}
-
-.zd-proj-form__field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+.zd-proj-form__fields, .zd-proj-form__location {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--zd-space-3);
+  padding: var(--zd-space-4);
+  border: var(--form-line);
+  border-radius: var(--zd-ui-radius-card);
+  background: var(--zd-shanyin-paper);
   min-width: 0;
 }
-
-.zd-proj-form__label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--zd-pf-text-muted);
+.zd-proj-form__fields {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
 }
-
-.zd-proj-form__label--inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.zd-proj-form__field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zd-space-1);
+  font-weight: var(--zd-font-normal);
 }
-
-.zd-proj-form input.zd-proj-form__input,
-.zd-proj-form select.zd-proj-form__select,
-.zd-proj-form textarea.zd-proj-form__textarea,
-.zd-proj-form button.zd-select-menu__trigger {
+.zd-proj-form__label { font-weight: var(--zd-font-medium); }
+.zd-proj-form__fields .zd-proj-form__field:nth-child(n+3) { grid-column: 1 / -1; }
+.zd-proj-form :is(input.zd-proj-form__input,select.zd-proj-form__select,textarea.zd-proj-form__textarea) {
   width: 100%;
   min-width: 0;
-  height: 34px;
   min-height: 34px;
-  padding: 6px 11px;
-  border: 1px solid var(--zd-pf-border-strong);
-  border-radius: 8px;
-  background-color: var(--zd-pf-surface-alt);
-  background-image: none;
-  color: var(--zd-pf-text);
-  box-shadow: none;
-  font-family: inherit;
-  font-size: 13px;
-  transition: border-color 130ms ease, box-shadow 130ms ease, background-color 130ms ease;
+  padding: var(--zd-space-1) var(--zd-space-2);
+  font: var(--zd-text-base)/1.5 var(--font-interface);
+  border-radius: var(--zd-ui-radius-control);
+  color: var(--zd-shanyin-ink);
 }
-
-.zd-proj-form button.zd-select-menu__trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  text-align: left;
-  cursor: pointer;
-}
-
-.zd-proj-form input.zd-proj-form__input--mono {
-  font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
-  font-size: 12.5px;
-}
-
-.zd-proj-form input.zd-proj-form__input:hover,
-.zd-proj-form textarea.zd-proj-form__textarea:hover,
-.zd-proj-form button.zd-select-menu__trigger:hover {
-  border-color: color-mix(in srgb, var(--zd-pf-accent) 42%, var(--zd-pf-border-strong));
-  background-color: var(--zd-pf-surface-alt);
-}
-
-.zd-proj-form input.zd-proj-form__input:focus,
-.zd-proj-form textarea.zd-proj-form__textarea:focus,
-.zd-proj-form .zd-select-menu[data-open="true"] button.zd-select-menu__trigger,
-.zd-proj-form button.zd-select-menu__trigger:focus-visible {
-  border-color: var(--zd-pf-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--zd-pf-accent) 18%, transparent);
-  outline: none;
-}
-
-.zd-proj-form .zd-select-menu__list {
-  border-color: var(--zd-pf-border-strong);
-  background: var(--zd-pf-surface);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
-}
-
-.zd-proj-form textarea.zd-proj-form__textarea {
-  height: auto;
-  min-height: 76px;
-  resize: vertical;
-  line-height: 1.5;
-}
-
-/* ── 将创建目录预览（对齐稿 13：淡青绿底框、紧凑列表） ── */
-aside.zd-proj-form .zd-proj-form__preview {
-  padding: 0;
-  border: 1px solid var(--zd-pf-preview-border);
-  border-radius: 10px;
-  background: var(--zd-pf-preview-bg);
-  min-width: 0;
-  overflow: hidden;
-}
-
-.zd-proj-form__preview-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border-bottom: 1px solid var(--zd-pf-preview-border);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--zd-pf-accent);
-  background: color-mix(in srgb, var(--zd-pf-accent) 7%, transparent);
-}
-
-.theme-dark .zd-proj-form__preview-title {
-  color: #82ba9c;
-}
-
-.zd-proj-form__preview-list {
+.zd-proj-form textarea.zd-proj-form__textarea { resize: vertical; min-height: 100px; }
+.zd-proj-form__hint {
   margin: 0;
-  padding: 8px 11px;
-  list-style: none;
-  font-family: var(--zd-font-mono, ui-monospace, Menlo, monospace);
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: var(--zd-pf-text-muted);
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  font-size: var(--zd-text-sm);
+  font-weight: var(--zd-font-normal);
+  color: var(--zd-shanyin-muted);
 }
-
-.zd-proj-form__preview-item {
+.zd-proj-form__location label.zd-proj-form__hint {
   display: flex;
-  align-items: center;
-  white-space: pre;
-}
-
-.zd-proj-form__preview-branch {
-  color: color-mix(in srgb, var(--zd-pf-text-faint) 70%, transparent);
-  user-select: none;
-}
-
-.zd-proj-form__preview-icon {
-  display: inline-flex;
-  align-items: center;
-  margin-right: 5px;
-  color: var(--zd-pf-accent);
-  opacity: 0.9;
-  flex-shrink: 0;
-}
-
-.theme-dark .zd-proj-form__preview-icon {
-  color: #82ba9c;
-}
-
-.zd-proj-form__preview-name {
-  color: var(--zd-pf-text-muted);
-}
-
-.zd-proj-form__preview-name--folder {
-  color: var(--zd-pf-text);
-}
-
-/* ── 不透明固定底栏（防止表单内容从背后透出/裁切） ── */
-aside.zd-proj-form > .zd-proj-form__footer {
-  flex: 0 0 auto;
-  position: relative;
-  z-index: 5;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 18px max(12px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--zd-pf-border);
-  background: var(--zd-pf-surface);
-}
-
-.zd-proj-form button.zd-proj-form__primary-btn,
-.zd-proj-form button.zd-proj-form__secondary-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 16px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
+  gap: var(--zd-space-2);
+  align-items: flex-start;
+  border-top: var(--form-line);
+  padding-top: var(--zd-space-3);
   cursor: pointer;
-  white-space: nowrap;
 }
-
-.zd-proj-form button.zd-proj-form__primary-btn {
-  border: 1px solid transparent;
+.zendian-popout-form .zd-proj-form .zd-proj-form__hint input[type="checkbox"] {
+  flex: none;
+  width: var(--zd-space-4);
+  height: var(--zd-space-4);
+  min-height: 0;
+  margin: 1px 0 0;
+  border-radius: var(--zd-space-1);
+  box-shadow: none;
+}
+.zendian-popout-form .zd-proj-form .zd-proj-form__hint input[type="checkbox"]:checked {
   background-color: var(--zd-shanyin-fill);
-  background-image: none;
-  color: var(--zd-pf-btn-text);
+  border-color: var(--zd-shanyin-fill);
 }
-
-.zd-proj-form button.zd-proj-form__primary-btn:hover:not(:disabled) {
-  background-color: var(--zd-pf-accent-hover);
-  filter: none;
+.zd-proj-form__readonly-path, .zd-proj-form__preview-name { overflow-wrap: anywhere; min-width: 0; }
+.zd-proj-form__readonly-path { padding-block: var(--zd-space-2); }
+.zd-proj-form .zd-proj-form__preview { border: none; background: transparent; }
+.zd-proj-form__preview-title, .zd-proj-form__label--inline {
+  display: flex;
+  align-items: center;
+  gap: var(--zd-space-2);
+  font: var(--zd-font-semibold) var(--zd-text-lg)/1.4 var(--form-book);
 }
-
-.zd-proj-form button.zd-proj-form__primary-btn:disabled {
-  opacity: 0.58;
-  cursor: not-allowed;
+.zd-proj-form__location svg { color: var(--zd-shanyin-pine); width: 15px; height: 15px; }
+.zd-proj-form__preview-list {
+  list-style: none;
+  margin: var(--zd-space-3) 0 0;
+  padding: 0;
+  font-size: var(--zd-text-sm);
+  line-height: 1.65;
 }
-
-.zd-proj-form button.zd-proj-form__secondary-btn {
-  border: 1px solid var(--zd-pf-border-strong);
-  background-color: transparent;
-  background-image: none;
-  color: var(--zd-pf-text);
+.zd-proj-form__preview-item { display: flex; align-items: baseline; margin-block: var(--zd-space-1); }
+.zd-proj-form__preview-branch { white-space: pre; color: var(--zd-shanyin-muted); user-select: none; }
+.zd-proj-form__preview-icon { flex: none; margin-right: var(--zd-space-1); }
+.zd-proj-form__preview-icon svg { vertical-align: middle; }
+.zd-proj-form__preview-name--folder { font-weight: var(--zd-font-medium); }
+.zd-proj-form__footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--zd-space-2);
+  padding: var(--zd-space-3) var(--form-pad);
 }
-
-.zd-proj-form button.zd-proj-form__secondary-btn:hover {
-  background-color: var(--zd-pf-surface-alt);
+.zd-proj-form .zd-proj-form__footer button {
+  padding-inline: var(--zd-space-4);
+  min-height: 34px;
+  font-size: var(--zd-text-base);
+  border-radius: var(--zd-ui-radius-control);
+  box-shadow: none;
 }
-
-.zd-proj-form :is(button, input, select, textarea):focus-visible {
-  outline: 2px solid var(--zd-pf-accent);
-  outline-offset: 1px;
+.zd-proj-form .zd-proj-form__primary-btn { background: var(--zd-shanyin-fill); color: var(--text-on-accent); }
+.zd-proj-form .zd-proj-form__primary-btn:hover:not(:disabled) { background: var(--zd-shanyin-hover); }
+.zd-proj-form .zd-proj-form__secondary-btn { background: var(--zd-shanyin-paper); border: var(--form-line); }
+.zd-proj-form :is(button,input,textarea,select):focus-visible { outline: var(--zd-ui-focus-ring); outline-offset: 1px; }
+@container project-form (min-width: 621px) {
+  .zd-proj-form[data-mode="edit"] textarea.zd-proj-form__textarea { min-height: 158px; }
 }
-
-/* 宽容器时标签与输入框并排，提高信息密度（对齐稿 13） */
-@container (min-width: 420px) {
-  .zd-proj-form__field {
-    display: grid;
-    grid-template-columns: 82px minmax(0, 1fr);
-    align-items: start;
-    gap: 10px;
-  }
-
-  .zd-proj-form__label {
-    padding-top: 8px;
-  }
-
-  .zd-proj-form__readonly-path,
-  .zd-proj-form__hint {
-    grid-column: 2;
-  }
+@container project-form (max-width: 620px) {
+  .zd-proj-form__body { grid-template-columns: minmax(0, 1fr); }
+  .zd-proj-form__header::before { opacity: .25; right: var(--zd-space-5); }
+  .zd-proj-form__header .zd-panel-caption { max-width: 100%; }
+  .zd-proj-form .zd-proj-form__title { font-size: var(--zd-text-2xl); }
+  .zd-proj-form__fields, .zd-proj-form__location { padding: var(--zd-space-3); }
 }
-
-@media (max-width: 520px) {
-  .zd-proj-form input.zd-proj-form__input,
-  .zd-proj-form textarea.zd-proj-form__textarea,
-  .zd-proj-form button.zd-select-menu__trigger {
-    font-size: 16px;
-    min-height: 40px;
-    height: auto;
-  }
-
-  .zd-proj-form button.zd-proj-form__close-btn {
-    width: 34px;
-    height: 34px;
-  }
-
-  aside.zd-proj-form > .zd-proj-form__footer button:is(.zd-proj-form__primary-btn, .zd-proj-form__secondary-btn) {
-    min-height: 38px;
-    height: 38px;
-  }
+@container project-form (max-width: 360px) {
+  .zd-proj-form__fields { grid-template-columns: minmax(0, 1fr); }
 }
-
 @media (pointer: coarse) {
-  .zd-proj-form button.zd-proj-form__primary-btn,
-  .zd-proj-form button.zd-proj-form__secondary-btn {
-    min-height: 36px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .zd-proj-form input.zd-proj-form__input,
-  .zd-proj-form textarea.zd-proj-form__textarea,
-  .zd-proj-form button.zd-select-menu__trigger {
-    transition: none;
+  .zd-proj-form :is(input.zd-proj-form__input,select.zd-proj-form__select,textarea.zd-proj-form__textarea) {
+    min-height: 40px;
+    font-size: var(--zd-text-lg);
   }
 }

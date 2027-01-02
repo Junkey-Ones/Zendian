@@ -263,8 +263,9 @@ Pull Request 应保持改动范围清晰，并确保 `npm run check` 与 `npm ru
 
 ## 版本与许可
 
-- 当前版本：**V5.0.02 preview**
+- 当前版本：**V5.0.03 preview**
 - [更新日志](./CHANGELOG.md)
+- [V5.0.03 preview 发布说明](./notes/RELEASE_NOTES_5.0.03Preview.md)
 - [V5.0.02 preview 发布说明](./notes/RELEASE_NOTES_5.0.02Preview.md)
 - [V5.0.01 preview 发布说明](./notes/RELEASE_NOTES_5.0.01Preview.md)
 - [V4.0.04 发布说明](./notes/RELEASE_NOTES_4.0.04.md)

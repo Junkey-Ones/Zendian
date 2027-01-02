@@ -1,6 +1,7 @@
-import type { App, TFile } from "obsidian";
+import { type App, TFile } from "obsidian";
+import { isDirectVaultFile } from "./ProjectHomeFileResolver";
 import { getPluginDataPath } from "../../utils/plugin-paths";
-import type { RegisteredProject } from "./ProjectRegistry";
+import { ProjectRegistry, type RegisteredProject } from "./ProjectRegistry";
 
 export interface FileInventoryEntry { size: number; mtime: number; hash?: string }
 export interface ConfirmedRename {
@@ -58,6 +59,12 @@ export function compareInventories(projectId: string, before: Record<string, Fil
   return changes;
 }
 
+const fingerprintLimit = 8 * 1024 * 1024;
+async function fingerprint(bytes: ArrayBuffer): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Fingerprints verify content where available; matching paths are only rename candidates. */
 export class ProjectFileInventory {
   constructor(private app: App) {}
@@ -71,23 +78,55 @@ export class ProjectFileInventory {
     return this.findRenameCandidate(stored, projectId, fromPath, toPath);
   }
 
+  /** The inventory describes the last scan. A preview can outlive both the file and the project. */
+  async verifyRename(project: RegisteredProject, change: DiscoveredChange): Promise<RenameCandidate> {
+    const id = project.projectId;
+    if (!id || id !== change.projectId || !change.possiblePreviousPath) throw new Error("项目身份已变化，请重新扫描");
+    const pair = await this.getRenameCandidate(id, change.possiblePreviousPath, change.path);
+    if (!pair?.hash || pair.hash.toLowerCase() !== change.hash?.toLowerCase() || pair.discoveredAt !== change.discoveredAt) {
+      throw new Error("改名候选已变化，请重新扫描");
+    }
+    const { projects } = await new ProjectRegistry(this.app).discover();
+    const live = projects.find(p => p.homePath === project.homePath && p.folderPath === project.folderPath);
+    if (!live || live.state !== "ready" || live.projectId !== id || live.data.archived || live.data.status === "archived") {
+      throw new Error("项目身份或归档状态已变化，请重新检查");
+    }
+    const from = live.folderPath + "/" + pair.fromPath;
+    const to = live.folderPath + "/" + pair.toPath;
+    const vault = this.app.vault;
+    const file = vault.getAbstractFileByPath(to);
+    if (vault.getAbstractFileByPath(from) || !(file instanceof TFile) || file.path !== to ||
+        file.stat.size > fingerprintLimit || !isDirectVaultFile(this.app, to)) {
+      throw new Error("文件位置或大小已变化，请重新扫描");
+    }
+    const { size, mtime } = file.stat;
+    const hash = await fingerprint(await vault.readBinary(file));
+    if (hash !== pair.hash.toLowerCase() || file.stat.size !== size || file.stat.mtime !== mtime ||
+        file.path !== to || vault.getAbstractFileByPath(to) !== file || vault.getAbstractFileByPath(from)) {
+      throw new Error("文件内容或位置已变化，请重新扫描");
+    }
+    return pair;
+  }
+
   /** Mark a candidate as user-confirmed while retaining the discovery audit. */
-  async confirmRename(projectId: string, fromPath: string, toPath: string): Promise<boolean> {
+  async confirmRename(projectId: string, fromPath: string, toPath: string,
+    expected?: RenameCandidate, active: () => boolean = () => true): Promise<boolean> {
     const path = getPluginDataPath(this.app, "project-file-inventory.json");
     const { original, stored } = await this.readStore();
     const candidate = this.findRenameCandidate(stored, projectId, fromPath, toPath);
-    if (!candidate) return false;
+    if (!candidate || (expected && (expected.hash !== candidate.hash || expected.discoveredAt !== candidate.discoveredAt))) return false;
 
     const confirmedAt = Date.now();
     const resolution: ConfirmedRename = { type: "confirmed-rename", fromPath, confirmedAt };
     for (const change of stored.changes) {
-      if (change.projectId !== projectId || change.resolution) continue;
+      if (change.projectId !== projectId || change.discoveredAt !== candidate.discoveredAt || change.resolution) continue;
       if (change.kind === "added" && change.path === toPath && change.possiblePreviousPath === fromPath) change.resolution = resolution;
       if (change.kind === "missing" && change.path === fromPath) change.resolution = resolution;
     }
     const serialized = JSON.stringify(stored);
     const latest = await this.app.vault.adapter.exists(path) ? await this.app.vault.adapter.read(path) : null;
     if (latest !== original) throw new Error("文件核对记录已被外部修改，未确认改名；请重新扫描后重试");
+    if (!active()) return false;
     await this.app.vault.adapter.write(path, serialized);
     return true;
   }
@@ -122,10 +161,8 @@ export class ProjectFileInventory {
         const old = previous && Object.prototype.hasOwnProperty.call(previous, relative) ? previous[relative] : undefined;
         let hash = !verifyContent && old?.size === file.stat.size && old?.mtime === file.stat.mtime ? old.hash : undefined;
         // Bound individual reads. Large attachments retain explicitly weaker metadata detection.
-        if (!hash && file.stat.size <= 8 * 1024 * 1024) {
-          const bytes = await this.app.vault.readBinary(file);
-          const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-          hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+        if (!hash && file.stat.size <= fingerprintLimit) {
+          hash = await fingerprint(await this.app.vault.readBinary(file));
         }
         if (file.path !== observedPath || file.stat.size !== observedSize || file.stat.mtime !== observedMtime) throw new Error("文件核对期间发生变化，将在下次重新核对");
         current[relative] = { size: file.stat.size, mtime: file.stat.mtime, hash };

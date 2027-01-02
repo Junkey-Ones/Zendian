@@ -1,3 +1,4 @@
+import { restoreTurns, saveTurns } from '@/core/types/BoreTurn';
 import { hasBoreResumeTarget } from '@/core/types/BoreHistoryEntry';
 import { asError } from '@/utils/error';
 import { equalPlainData, trimmedString } from '@/utils/plainData';
@@ -54,6 +55,7 @@ import type {
 } from './ConversationRecordFence';
 
 export interface ConversationRepositoryDeps {
+  nativeScope?: (record: Conversation) => string | undefined;
   ensureProviderWorkspace?: (providerId: ProviderId) => Promise<void>;
   getSettings: () => Record<string, unknown>;
   getVaultPath: () => string | null;
@@ -93,6 +95,10 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'boreKind',
   'boreArchive',
   'boreTranscripts',
+  'boreTurns',
+  'boreSegment',
+  'boreNativeScope',
+  'boreRestored',
   'projectId',
   'profileId',
   'origin',
@@ -226,6 +232,10 @@ export class ConversationRepository {
   #createShell(meta: SessionMetadata): Conversation {
     return {
       id: meta.id,
+      ...(typeof meta.boreNativeScope === 'string' ? {boreNativeScope:meta.boreNativeScope} : {}),
+      ...(meta.boreRestored === true ? {boreRestored:true} : {}),
+      ...(typeof meta.boreTurns === 'string' ? {boreTurns:meta.boreTurns} : {}),
+      ...(Number.isSafeInteger(meta.boreSegment) && (meta.boreSegment ?? 0)>0 ? {boreSegment:meta.boreSegment} : {}),
       ...(typeof meta.boreTranscripts === 'string' ? { boreTranscripts: meta.boreTranscripts } : {}),
       ...(typeof meta.boreArchive === 'string' ? { boreArchive: meta.boreArchive } : {}),
       providerId: meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID,
@@ -476,6 +486,8 @@ export class ConversationRepository {
       ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
     };
 
+    const scope = this.#nativeScope(conversation);
+    if (scope) conversation.boreNativeScope = scope;
     options?.onIdAllocated?.(conversation.id);
     this.metadataTargets.set(conversation.id, 'device');
     this.conversations.unshift(conversation);
@@ -580,6 +592,29 @@ export class ConversationRepository {
   private readonly routeVersions = new WeakMap<Conversation, number>();
   private readonly switchingRoutes = new Set<string>();
 
+  #nativeScope(record: Conversation): string | undefined {
+    try { return this.deps.nativeScope?.(record); } catch { return undefined; }
+  }
+
+  findBoreResume(id:string,providerId:string,model:string,profileId?:string): number | undefined {
+    const record = this.#getRecord(id);
+    if (!record?.boreTranscripts) return;
+    const scope = this.#nativeScope({...record,providerId,selectedModel:model,profileId});
+    if (!scope) return;
+    const rows = record.boreTranscripts.split('\n');
+    for (let i=rows.length-1;i>=0;i--) {
+      try {
+        const row = JSON.parse(rows[i]);
+        if (row.owner !== id || row.provider !== providerId || row.profile !== profileId) continue;
+        // Never fall through a more recent incompatible session to a stale checkpoint.
+        if (row.project === record.projectId && row.kind === record.boreKind && row.model === model
+          && row.nativeScope === scope && hasBoreResumeTarget(row.session,row.nativeState)) return i;
+        return;
+      } catch { return; }
+    }
+    return;
+  }
+
   async switchBoreRoute(id: string, route: import('@/core/types/chat').BoreRoute): Promise<void> {
     const { from, providerId, model, profileId, archive, selections } = route;
     const record = this.#getRecord(id);
@@ -593,21 +628,28 @@ export class ConversationRepository {
         || record.profileId !== route.expected.profileId || record.selectedModel !== route.expected.selectedModel
         || this.executionBindings.get(id)?.closed === false) throw Error('执行会话已改变或尚未释放');
       if (record.sessionId !== route.expected.sessionId || record.projectId !== route.expected.projectId
-        || record.boreTranscripts !== route.expected.boreTranscripts) throw Error('原生会话或项目已改变');
+        || record.boreKind !== route.expected.boreKind || record.isArchived !== route.expected.isArchived
+        || record.selectedPermissionMode !== route.expected.selectedPermissionMode
+        || record.resumeAtMessageId !== route.expected.resumeAtMessageId
+        || record.boreSegment !== route.expected.boreSegment || record.boreTranscripts !== route.expected.boreTranscripts) throw Error('原生会话或项目已改变');
       // Persist only the history adapter's on-disk state, never a runtime host or connection.
       const old = this.toSessionMetadata(record);
+      const verified = record.boreNativeScope && this.#nativeScope(record) === record.boreNativeScope;
       const snapshot = messages.length || old.sessionId || old.providerState
-        ? JSON.stringify({ owner: id, project: old.projectId, kind: old.boreKind, provider: from,
+        ? JSON.stringify({ nativeScope:verified ? record.boreNativeScope : undefined, segment:old.boreSegment ?? 0, turns:saveTurns(old.boreTurns,from,messages), owner: id, project: old.projectId, kind: old.boreKind, provider: from,
             model: old.selectedModel, profile: old.profileId, session: old.sessionId,
             checkpoint: old.resumeAtMessageId, nativeState: old.providerState,
             messages,
           }) : undefined;
+      const destinationScope = this.#nativeScope({...record, providerId, selectedModel:model, profileId});
+      let restoredTurns: string | undefined;
       let binding: Pick<Conversation, 'sessionId' | 'providerState' | 'resumeAtMessageId'> =
         { sessionId: null, providerState: undefined, resumeAtMessageId: undefined };
       if (restoreIndex !== undefined) {
         const line = record.boreTranscripts?.split('\n')[restoreIndex];
         if (!line || !Number.isSafeInteger(restoreIndex)) throw Error('找不到原生历史');
         const entry = JSON.parse(line);
+        if (this.findBoreResume(id,providerId,model,profileId)!==restoreIndex || !destinationScope || entry.nativeScope !== destinationScope) throw Error('原连接、配置档或权限无法验证，仅支持本地查看');
         if (entry.owner !== id || entry.project !== record.projectId || entry.kind !== record.boreKind
           || entry.provider !== providerId || entry.model !== model || entry.profile !== profileId
           || !hasBoreResumeTarget(entry.session, entry.nativeState)
@@ -615,8 +657,10 @@ export class ConversationRepository {
           || (entry.nativeState !== undefined && (!entry.nativeState || typeof entry.nativeState !== 'object' || Array.isArray(entry.nativeState)))) {
           throw Error('原生历史与目标供应商、模型、配置档或项目不匹配');
         }
+        restoredTurns = typeof entry.turns === "string" ? entry.turns : undefined;
         binding = {sessionId: entry.session, providerState: entry.nativeState, resumeAtMessageId: entry.checkpoint};
       }
+      if (!Number.isSafeInteger((record.boreSegment ?? 0)+1)) throw Error('执行段编号无效');
       const history = [record.boreArchive, archive].filter(Boolean).join('\n\n');
 
       const next: Conversation = {
@@ -625,6 +669,8 @@ export class ConversationRepository {
         selectedReasoning: selections.selectedReasoning,
         ...binding,
         modelRecoverySource: undefined, usage: undefined, messages: [],
+        boreNativeScope:destinationScope, boreRestored:restoreIndex !== undefined || undefined,
+        boreSegment:(record.boreSegment ?? 0)+1, boreTurns:restoredTurns,
         boreArchive: history,
         boreTranscripts: [record.boreTranscripts, snapshot].filter(Boolean).join('\n'),
       };
@@ -806,6 +852,7 @@ export class ConversationRepository {
       discardSupersededSessionFields();
       const next = { ...conversation, ...patch };
       // Owned before the write, so the record publishes the projection the write persisted.
+      if (transcript && !isSuperseded()) next.boreTurns = saveTurns(conversation.boreTurns, conversation.providerId, transcript);
       if (transcript && !isSuperseded()) next.providerState = structuredClone(this.#deriveTranscriptState(next, transcript));
       await this.#writeMetadata(next);
       if (!this.#isConversationRetained(conversation)) return;
@@ -817,6 +864,7 @@ export class ConversationRepository {
       if (seed?.length) this.historySeeds.set(id, seed);
       else if (seed) this.historySeeds.delete(id);
       // Derived state belongs to the binding it was derived against.
+      if (transcript && !isSuperseded()) conversation.boreTurns = next.boreTurns;
       if (transcript && !isSuperseded()) conversation.providerState = next.providerState;
       if ('sessionId' in patch || 'providerState' in patch || 'resumeAtMessageId' in patch) {
         this.#invalidateConversation(id);
@@ -951,7 +999,11 @@ export class ConversationRepository {
     bindingId: string,
     providerGeneration: number,
   ): Promise<void> {
-    return this.executionBindings.assertAuthority(conversationId, bindingId, providerGeneration);
+    return this.executionBindings.assertAuthority(conversationId, bindingId, providerGeneration).then(() => {
+      const record = this.#getRecord(conversationId);
+      if (record?.boreRestored && (!record.boreNativeScope || this.#nativeScope(record)!==record.boreNativeScope))
+        throw Error('恢复时的连接或授权已变化，请重新选择供应商');
+    });
   }
 
   async recordConversationActivity(conversationId: string, timestamp: number): Promise<void> {
@@ -1178,6 +1230,7 @@ export class ConversationRepository {
   /** A snapshot carrying history the caller owns instead of a copy of the record's. */
   #snapshotWith(record: Conversation, messages: ChatMessage[]): Conversation {
     const { messages: _messages, ...metadata } = record;
+    restoreTurns(record.boreTurns,record.providerId,messages);
     const snapshot: Conversation = { ...structuredClone(metadata), messages };
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
@@ -1484,6 +1537,10 @@ export class ConversationRepository {
           : undefined,
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       linkedContentPath,
+      ...(conversation.boreNativeScope ? {boreNativeScope:conversation.boreNativeScope} : {}),
+      ...(conversation.boreRestored ? {boreRestored:true} : {}),
+      ...(conversation.boreTurns ? {boreTurns:conversation.boreTurns} : {}),
+      ...(conversation.boreSegment ? {boreSegment:conversation.boreSegment} : {}),
       ...(conversation.boreTranscripts ? { boreTranscripts: conversation.boreTranscripts } : {}),
       ...(conversation.boreArchive ? { boreArchive: conversation.boreArchive } : {}),
       ...(conversation.boreKind?{boreKind:conversation.boreKind}:{}),

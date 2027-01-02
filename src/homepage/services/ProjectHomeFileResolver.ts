@@ -5,7 +5,7 @@ export const LEGACY_PROJECT_CONSOLE_FOLDER = "00 控制台";
 export const PROJECT_HOME_FILENAME = "项目主页.home";
 
 /** Desktop paths may traverse links even when Vault returns the exact logical path. */
-export function isDirectVaultFile(app: App, path: string): boolean {
+export function isDirectVaultFile(app: App, path: string, directory = false): boolean {
   const adapter = app.vault.adapter as Partial<import("obsidian").FileSystemAdapter> | undefined;
   if (!adapter?.getBasePath) return true;
   try {
@@ -17,7 +17,7 @@ export function isDirectVaultFile(app: App, path: string): boolean {
     return parts.every((part, index) => {
       current += "/" + part;
       const stat = fs.lstatSync(current);
-      return index === parts.length - 1 ? stat.isFile() : stat.isDirectory();
+      return !directory && index === parts.length - 1 ? stat.isFile() : stat.isDirectory();
     });
   } catch {
     return false;

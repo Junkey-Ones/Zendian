@@ -1,3 +1,4 @@
+import {patrolBatch,type BatchRoute} from './PatrolBatch';
 import type {AdviceRoute,AdviceLine} from './Advice';
 import type {ProjectGateway,TaskEvidence} from './ProjectService';
 import {PatrolAnalysis,type PatrolAdapter,type Budget,type Analysis,type Counts} from './PatrolAnalysis';
@@ -11,8 +12,14 @@ type Receipt={action:Feedback;at:number};
 type Source={mtime:number;pathHash:string;digest:string};
 type Period=1|6|24;
 type Summary = {focus?:Focus;pending:number;overdue:number;riskCount:number};
-export type PatrolAccess = {grant:string; canReview:boolean};
+export type PatrolAccess = {grant:string; cacheScope?:string; canReview:boolean};
 export interface PatrolGateway {
+  permissions?:{
+    read():{scope:string;boreMode?:string;stewardMode?:string;allowReadProject:boolean;allowReadNotes:boolean;
+      allowEditNotes:boolean;allowManageTasks:boolean;allowManageProject?:boolean};
+    set(key:string,value:string|boolean):Promise<void>;
+  };
+  decision?(home:string,data:unknown):{text:string;source?:string}|undefined;
   direct?(path:string):boolean;
   openProject?(id:string,taskId:string,authorized:()=>boolean,current:()=>boolean,milestone?:string):Promise<void>;
   caption?(project:unknown,title:unknown):string|undefined;
@@ -29,7 +36,9 @@ export type PatrolEvent={
   id:string;at:number;plannedAt?:number;status:Outcome|'cancelled';revision?:string;identity?:string;
   counts?:Counts;analysis?:Analysis;grant?:string;
 };
-type State={owner?:string;serial?:number;events?:PatrolEvent[];sequence?:number;grant?:string;counts?:Counts;budget?:Budget;enabled:boolean;cursor?:string;history:Entry[];lastSlot?:number;scheduledFrom?:number;focus?:Focus;revision?:string;period?:Period;identity?:string;source?:Source;feedback?:Record<string,Receipt>};
+type Batch={at?:number;sourceKey?:string;key:string;refs:[string,string,number?][];lines:AdviceLine[]};
+type Report={version:1|2;runId?:string;revision?:string;allProjects?:boolean;inputKey?:string;at:number;provider?:string;global:Batch;projects:Batch[];receipt:Analysis};
+type State={report?:Report;owner?:string;serial?:number;events?:PatrolEvent[];sequence?:number;grant?:string;counts?:Counts;budget?:Budget;enabled:boolean;cursor?:string;history:Entry[];lastSlot?:number;scheduledFrom?:number;focus?:Focus;revision?:string;period?:Period;identity?:string;source?:Source;feedback?:Record<string,Receipt>};
 
 /** Local review by default. The two explicit model modes share a device lock and journal. */
 export class StewardPatrol {
@@ -55,9 +64,31 @@ export class StewardPatrol {
     return JSON.stringify(items.slice(0,3).map(({projectId,taskId,version,title,project,reason,conflict,urgent})=>
       [projectId,taskId,version,title,project,reason,conflict,urgent]));
   }
+  private reportKey(items:TaskEvidence[]){
+    // Scoped views can omit a disambiguating suffix on same-name projects.
+    return contentDigest(this.adviceKey(items.slice(0,3).map(item=>({...item,project:''}))));
+  }
+  private batch(items:TaskEvidence[]):Batch{
+    const top=items.slice(0,3);
+    return {key:this.reportKey(top),refs:top.map(t=>[t.projectId,t.taskId,t.version]),
+      lines:top.map((t,index)=>({index,text:t.conflict?'调整冲突时段':t.reason.startsWith('前置于')?'先完成前置任务':
+        t.reason.startsWith('已逾期')?'确认补交时间':t.urgent?'优先安排处理':'安排执行时间'}))};
+  }
+  reportFor(items:TaskEvidence[],projectId?:string){
+    const r=this.state.report,access=this.gateway.permit();
+    if(!r||(r.version!==1&&r.version!==2)||!items.length||!access?.canReview||this.stopped||!this.ownsJournal()||
+      this.state.grant!==contentDigest(access.cacheScope??access.grant))return;
+    const batch=projectId?r.projects.find(b=>b.refs[0]?.[0]===projectId):r.global;
+    if(!this.fresh() && !(projectId && batch?.sourceKey && this.verifiedGroups.has(batch.sourceKey)
+      && dayOf(new Date(r.at))===dayOf(new Date())))return;
+    if(!batch||batch.key!==this.reportKey(items)||items.some(t=>t.isCurrent&&!t.isCurrent())||!batch.lines.length)return;
+    const ai=(!projectId||!!r.allProjects)&&!!r.provider;
+    return {runId:r.runId,revision:r.revision,lines:batch.lines,at:batch.at??r.at,ai,provider:ai?r.provider:undefined,receipt:r.receipt};
+  }
   adviceFor(items:TaskEvidence[]){
     if(this.adviceStatus&&this.advice?.signature===this.adviceKey(items))return this.advice.lines;
-    return undefined;
+    const report=this.reportFor(items);
+    return report?.ai?report.lines:undefined;
   }
   async previewAdvice(route:AdviceRoute){
     const access=this.gateway.permit();
@@ -144,12 +175,59 @@ export class StewardPatrol {
     const access=this.gateway.permit();
     return this.analysis.selectionFor(access?.canReview?access.grant:undefined);
   }
+  private attachContext(groups:TaskEvidence[][],scan:Awaited<ReturnType<StewardPatrol['scan']>>){
+    return groups.map(group=>group.map(item=>{
+      if(scan.duplicates.has(item.projectId))throw Error('重复项目');
+      return {...item,facts:item.facts&&{...item.facts,...scan.context.get(item.projectId)}};
+    }));
+  }
+  // Recheck exact home digests even for equal mtime/size. Reuse only today's matched AI groups.
+  private groupKey(scan:Awaited<ReturnType<StewardPatrol['scan']>>,id:string,key:string){
+    return contentDigest(JSON.stringify([dayOf(new Date()),scan.sources.get(id),scan.context.get(id)?.decision,key]));
+  }
+  private delta(groups:TaskEvidence[][],scan:Awaited<ReturnType<StewardPatrol['scan']>>,provider:string,grant:string){
+    const previous=this.state.report;
+    const eligible=previous?.allProjects&&previous.provider===provider&&this.state.grant===contentDigest(grant);
+    const pending:TaskEvidence[][]=[];
+    const slots=groups.map(group=>{
+      const id=group[0].projectId;
+      const sourceKey=this.groupKey(scan,id,this.reportKey(group));
+      const cached=eligible&&previous.projects.find(row=>row.sourceKey===sourceKey);
+      if(cached)return {sourceKey,cached,position:-1};
+      return {sourceKey,cached:undefined,position:pending.push(group)-1};
+    });
+    return {pending,slots};
+  }
+  async previewBatch(route:BatchRoute){
+    const access=this.gateway.permit(),epoch=this.sourceEpoch,owner=this.ownerKey();
+    if(!this.overview||!access?.canReview||this.selectedAnalysis||this.adviceStatus||this.running)throw Error();
+    const live=()=>!this.stopped&&route.valid()&&epoch===this.sourceEpoch&&owner===this.ownerKey()&&
+      this.gateway.permit()?.grant===access.grant&&!!this.gateway.permit()?.canReview;
+    const scan=await this.scan(live);
+    const view=await this.overview(undefined,false,true);
+    const groups=this.attachContext(view.groups??[],scan);
+    const items=view.actions?.slice(0,3)??[];
+    if(!live()||!groups.length)throw Error();
+    const {pending}=this.delta(groups,scan,route.provider,access.cacheScope??access.grant);
+    const {prompt}=patrolBatch(items,pending);
+    let consumed=false;
+    return {prompt,enable:(once=false)=>{
+      if(consumed||!live()||this.running||this.selectedAnalysis||this.adviceStatus||!this.remaining)throw Error();
+      consumed=true;
+      const batch:BatchRoute={...route,execute:(input,signal,authorized,start)=>{
+        if(once&&prompt!==patrolBatch(input.items,input.projects).prompt)throw Error('预览已过期');
+        return route.execute(input,signal,authorized,start);
+      }};
+      this.selectAnalysis({provider:route.provider,valid:route.valid,batch});
+      if(once)return this.run().finally(()=>{if(this.analysis.batch===batch)this.selectAnalysis();});
+    }};
+  }
   async preview(){
     const grant=this.gateway.permit();
     if(!grant?.canReview)throw Error();
     const counts=await this.gateway.review();
     if(this.gateway.permit()?.grant!==grant.grant||!this.gateway.permit()?.canReview)throw Error();
-    const previous=this.state.grant===contentDigest(grant.grant)?this.state.counts:undefined;
+    const previous=this.state.grant===contentDigest(grant.cacheScope??grant.grant)?this.state.counts:undefined;
     return {pending:counts.pending-(previous?.pending??0),overdue:counts.overdue-(previous?.overdue??0),
       riskCount:counts.riskCount-(previous?.riskCount??0)};
   }
@@ -164,9 +242,40 @@ export class StewardPatrol {
     return {...state,sequence,events:[...(state.events??[]),{...event,id}].slice(-48)};
   }
   private sourceEpoch=0;
+  private verified?:string;
+  private verifiedGroups=new Set<string>();
+  private notes=new Set<string>();
+  watchesDecision(path:string){return this.notes.has(path);}
+  private fresh(){
+    return (!this.gateway.decision || !!this.verified && this.verified===this.state.revision)
+      && this.state.cursor===this.fingerprint(true);
+  }
+  // Cold journal recovery never selects a provider or runs a scheduled review.
+  private restoreEvidence(){
+    const access=this.gateway.permit(),revision=this.state.revision,epoch=this.sourceEpoch;
+    if(!this.gateway.decision||!access?.canReview||!revision||
+      this.state.grant!==contentDigest(access.cacheScope??access.grant))return;
+    const valid=()=>!this.stopped&&epoch===this.sourceEpoch&&this.ownsJournal()&&this.state.revision===revision&&
+      this.gateway.permit()?.grant===access.grant;
+    void this.scan(valid).then(scan=>{
+      if(valid()){
+        if(scan.revision===revision)this.verified=revision;
+        for(const group of this.state.report?.projects??[]){
+          const id=group.refs[0]?.[0];
+          if(id&&!scan.duplicates.has(id)&&scan.sources.has(id)&&group.sourceKey===this.groupKey(scan,id,group.key))
+            this.verifiedGroups.add(group.sourceKey);
+        }
+        for(const notify of this.listeners)notify();
+      }
+    }).catch(()=>{ /* Unverified reports remain hidden. */ });
+  }
   invalidate(revoke=false){
     this.clearAdvice();
     this.sourceEpoch++;
+    this.verified=undefined;
+    this.verifiedGroups.clear();
+    if(revoke)this.notes.clear();
+    if(!revoke)this.restoreEvidence();
     this.analysis.cancel();
     if(revoke){
       this.generation++;
@@ -175,7 +284,7 @@ export class StewardPatrol {
       this.state={...this.state,
         events:this.state.events?.map(({id,at,status,plannedAt,analysis})=>({id,at,status,plannedAt,
           analysis:analysis && {calls:analysis.calls,reason:analysis.reason}})),
-        feedback:undefined,identity:undefined,grant:undefined,focus:undefined,source:undefined,revision:undefined,counts:undefined,
+        report:undefined,feedback:undefined,identity:undefined,grant:undefined,focus:undefined,source:undefined,revision:undefined,counts:undefined,
         history:this.state.history.map(entry=>({...entry,summary:undefined}))};
       for(const listener of this.listeners)listener();
       this.save(this.state);
@@ -184,11 +293,11 @@ export class StewardPatrol {
   messages(botId?:string){
     if(!this.ownsJournal() || (botId && this.owner && botId!==this.owner()))return [];
     const access=this.gateway.permit();
-    const grant=access?.canReview?contentDigest(access.grant):undefined;
+    const grant=access?.canReview?contentDigest(access.cacheScope??access.grant):undefined;
     const latest=this.state.events?.slice().reverse().find(e=>e.revision);
     return (this.state.events??[]).map(event=>{
       const {id,at,status,plannedAt}=event;
-      const current=!this.stopped && event===latest && !!grant && grant===event.grant && !!event.revision && event.revision===this.state.revision;
+      const current=!this.stopped && event===latest && !!grant && grant===event.grant && !!event.revision && event.revision===this.state.revision && this.fresh();
       const receipt=this.state.feedback?.[event.identity??event.id];
       const action=receipt?.action==='later'&&Date.now()>=receipt.at+3600000?undefined:receipt?.action;
       return {id,at,status,plannedAt,current,epoch:current?this.sourceEpoch:0,action,calls:event.analysis?.calls??0,usage:event.analysis?.usage,reason:event.analysis?.reason};
@@ -198,7 +307,7 @@ export class StewardPatrol {
     const row=this.state.events?.find(e=>e.id===id);
     const access=this.gateway.permit();
     const epoch=this.sourceEpoch;
-    if(!this.messages().some(e=>e.id===id&&e.current)||!row?.revision||!access?.canReview||row.grant!==contentDigest(access.grant))return;
+    if(!this.messages().some(e=>e.id===id&&e.current)||!row?.revision||!access?.canReview||row.grant!==contentDigest(access.cacheScope??access.grant))return;
     const authorized=()=>this.ownsJournal() && !this.stopped && epoch===this.sourceEpoch && this.state.revision===row.revision &&
       this.gateway.permit()?.grant===access.grant && !!this.gateway.permit()?.canReview;
     const valid=()=>authorized() && this.state.cursor===this.fingerprint(true);
@@ -226,11 +335,12 @@ export class StewardPatrol {
   private stopped=false;
   private resumed=false;
 
-  constructor(private readonly app:App,private readonly gateway:PatrolGateway,private readonly owner?:()=>string|undefined,private readonly overview?:ProjectGateway['overview']) {
+  constructor(private readonly app:App,private readonly gateway:PatrolGateway,private readonly owner?:()=>string|undefined,private readonly overview?:ProjectGateway['overview'],readonly batchRoute?:()=>BatchRoute|undefined) {
     this.reload();
     const group=peers.get(app)??new Set<StewardPatrol>();
     group.add(this);
     peers.set(app,group);
+    this.restoreEvidence();
   }
   reconcileOwner(){
     if(this.stopped || this.state.owner===this.ownerKey())return false;
@@ -284,13 +394,13 @@ export class StewardPatrol {
   history(){
     if(!this.ownsJournal())return [];
     const access=this.gateway.permit();
-    const current=access?.canReview && this.state.grant===contentDigest(access.grant) && this.state.cursor===this.fingerprint(true);
+    const current=access?.canReview && this.state.grant===contentDigest(access.cacheScope??access.grant) && this.fresh();
     return structuredClone(this.state.history.map(row=>current&&row===this.state.history.at(-1)?row:{...row,summary:undefined}));
   }
   currentFocus(){
     const access=this.gateway.permit();
     if(!this.ownsJournal() || this.stopped || !this.state.focus || !access?.canReview) return;
-    if(this.state.grant!==contentDigest(access.grant)||this.state.cursor!==this.fingerprint(true)) return;
+    if(this.state.grant!==contentDigest(access.cacheScope??access.grant)||!this.fresh()) return;
     const id=this.state.identity;
     if(!id) return;
     const receipt=this.state.feedback?.[id];
@@ -437,8 +547,9 @@ export class StewardPatrol {
     return contentDigest(JSON.stringify([dayOf(new Date()),canReview,rows]));
   }
   // Hash project homes only. Neither the source text nor names are persisted.
-  private async scan(valid:()=>boolean){
+  private async scan(valid:()=>boolean,verifyOnly=false){
     const hashes:string[]=[];
+    const context=new Map<string,{decision?:string;question?:string;milestone?:string}>();
     const tasks=new Map<string,string>();
     const seenTasks=new Set<string>();
     const sources=new Map<string,Source>();
@@ -454,12 +565,24 @@ export class StewardPatrol {
       if(!valid()) throw Error('授权失效');
       const digest=contentDigest(raw);
       hashes.push(contentDigest(JSON.stringify([file.path,digest])));
+      if(verifyOnly&&!this.gateway.decision)continue;
       const data=JSON.parse(raw);
       const id=data.projectId;
       if(typeof id!=='string'||!id) continue;
       if(ids.has(id)) duplicates.add(id);
       ids.add(id);
       if(data.archived || data.status==='archived') continue;
+      const caption=(text:unknown)=>this.gateway.caption?.('',text);
+      const decision=this.gateway.decision?.(file.path,data);
+      if(decision?.source)this.notes.add(decision.source);
+      const evidence=contentDigest(JSON.stringify([file.path,decision?.text]));
+      if(this.gateway.decision)hashes.push(evidence);
+      if(verifyOnly)continue;
+      const question=Array.isArray(data.researchQuestions)?data.researchQuestions.find((q:{status:string})=>q?.status==='open'||q?.status==='verifying'):undefined;
+      const next=Array.isArray(data.timeline?.milestones)?data.timeline.milestones.filter((m:{completed:boolean;date:string})=>!m?.completed&&typeof m?.date==='string')
+        .sort((a:{date:string},b:{date:string})=>a.date.localeCompare(b.date))[0]:undefined;
+      context.set(id,{decision:caption(decision?.text),question:caption(question?.text),
+        milestone:next&&caption(next.name+' '+next.date)});
       sources.set(id,{mtime:file.stat.mtime,pathHash:contentDigest(file.path),digest});
       for(const task of data.tasks??[]){
         const taskKey=JSON.stringify([id,task.id]);
@@ -479,21 +602,22 @@ export class StewardPatrol {
     }
     const milestone=milestones.filter(m=>!duplicates.has(m.projectId))
       .sort((a,b)=>a.date!.localeCompare(b.date!)||a.projectId.localeCompare(b.projectId)||a.taskId.localeCompare(b.taskId))[0];
-    return {revision:contentDigest(JSON.stringify([today,hashes.sort()])),tasks,duplicates,milestone,sources};
+    return {revision:contentDigest(JSON.stringify([today,hashes.sort()])),tasks,duplicates,milestone,sources,context};
   }
   private async inspect(generation:number,plannedAt?:number){
     const epoch=this.sourceEpoch;
     const active=()=>this.ownsJournal() && !this.stopped && generation===this.generation;
     if(!active()) return;
     const at=Date.now();
+    let report:Report|undefined;
     const record=(status:Outcome,cursor?:string,summary?:Summary,revision?:string,identity?:string,source?:Source,analysis?:Analysis)=>{
       if(!active()) return;
       // Only the latest recommendation survives. History contains counts alone.
       const focus=summary?.focus;
       const counts=summary && {pending:summary.pending,overdue:summary.overdue,riskCount:summary.riskCount};
       const row:Entry={at,plannedAt:plannedAt??at,status,scope:'vault',providerCalls:analysis?.calls??0,...(counts?{summary:counts}:{})};
-      const stamp=grant?.canReview?contentDigest(grant.grant):undefined;
-      const next={...this.state,...(cursor?{cursor,focus,revision,identity,source,grant:stamp,counts}:{}),
+      const stamp=grant?.canReview?contentDigest(grant.cacheScope??grant.grant):undefined;
+      const next={...this.state,...(cursor?{cursor,focus,revision,identity,source,report,grant:stamp,counts}:{}),
         ...(plannedAt!==undefined?{lastSlot:plannedAt}:{}),history:[...this.state.history,row].slice(-48)};
       this.activeSlot=undefined;
       this.save(status==='unchanged'?next:this.append(next,{at,plannedAt,status,revision,identity,counts,analysis,grant:stamp}));
@@ -508,13 +632,21 @@ export class StewardPatrol {
       const scan=grant.canReview?await this.scan(allowed):undefined;
       if(!allowed()) return record('denied');
       if(epoch!==this.sourceEpoch||cursor!==this.fingerprint(grant.canReview)) return record('stale');
-      if(scan && this.state.grant===contentDigest(grant.grant) && scan.revision===this.state.revision && (!this.state.focus || this.state.source)){
+      const whole=this.analysis.batch;
+      const route=whole??this.analysis.route;
+      const currentRoute=()=>route===(this.analysis.batch??this.analysis.route);
+      const previousReport=this.state.report;
+      const needsReport=this.overview&&(!previousReport||route&&(previousReport.provider!==route.provider||cursor!==this.state.cursor)&&
+        previousReport.global.refs.length>=(whole?1:2)&&this.remaining>0);
+      if(scan && !needsReport && this.state.grant===contentDigest(grant.cacheScope??grant.grant) && scan.revision===this.state.revision && (!this.state.focus || this.state.source)){
+        this.verified=scan.revision;
         if(cursor!==this.state.cursor) this.save({...this.state,cursor,
           source:this.state.focus?scan.sources.get(this.state.focus.projectId):undefined});
         return record('unchanged');
       }
       if(!scan && cursor===this.state.cursor) return record('unchanged');
-      const summary=grant.canReview?await this.gateway.review():undefined;
+      const view=grant.canReview?await this.overview?.(undefined,false,true):undefined;
+      const summary=grant.canReview?view?.summary??await this.gateway.review():undefined;
       if(!active()) return;
       if(!allowed()) return record('denied');
       if(epoch!==this.sourceEpoch||cursor!==this.fingerprint(grant.canReview)) return record('stale');
@@ -530,17 +662,44 @@ export class StewardPatrol {
         if(!allowed()) return record('denied');
         if(cursor!==this.fingerprint(true)) return record('stale');
       }
-      const verify=async()=>epoch===this.sourceEpoch && allowed() && (await this.scan(allowed)).revision===scan.revision && epoch===this.sourceEpoch &&
+      const verify=async()=>epoch===this.sourceEpoch && allowed() && (await this.scan(allowed,true)).revision===scan.revision && epoch===this.sourceEpoch &&
         allowed() && cursor===this.fingerprint(true);
-      const analysis=await this.analysis.run(dayOf(new Date()),grant.grant,summary,
-        this.state.grant===contentDigest(grant.grant)?this.state.counts:undefined,this.state.budget,verify,
+      if(!currentRoute())return record('stale');
+      const items=view?.actions?.slice(0,3)??[];
+      const global=this.batch(items);
+      const projects=this.attachContext(view?.groups??[],scan);
+      if(route&&items.length>=2){
+        if(items.some(t=>!t.version||typeof t.urgent!=='boolean')||
+          new Set(items.map(t=>JSON.stringify([t.projectId,t.taskId]))).size!==items.length)return record('stale');
+        const checks=await Promise.all(items.map(t=>t.isCurrent??t.validate()));
+        if(!checks.every(check=>check())||!currentRoute())return record('stale');
+      }
+      const delta=whole?this.delta(projects,scan,whole.provider,grant.cacheScope??grant.grant):undefined;
+      const key=contentDigest(JSON.stringify([dayOf(new Date()),route?.provider,global.key,delta?.slots.map(slot=>slot.sourceKey)]));
+      const reuse=route&&(!whole||previousReport?.inputKey===key)&&previousReport?.provider===route.provider&&previousReport.global.key===global.key&&
+        this.state.grant===contentDigest(grant.cacheScope??grant.grant)&&dayOf(new Date(previousReport.at))===dayOf(new Date());
+      const {lines,projectLines,...analysis}:Analysis=reuse?{calls:0,reason:'cached',lines:previousReport.global.lines,projectLines:previousReport.allProjects?previousReport.projects.map(p=>p.lines):undefined}:await this.analysis.run(dayOf(new Date()),grant.grant,summary,
+        this.state.grant===contentDigest(grant.cacheScope??grant.grant)?this.state.counts:undefined,this.state.budget,verify,
         ()=>allowed()&&epoch===this.sourceEpoch&&cursor===this.fingerprint(true),
-        budget=>{if(active())this.save({...this.state,budget});});
+        budget=>{if(active())this.save({...this.state,budget});},{items,key,projects:delta?.pending??projects});
       if(!active())return;
       if(!allowed())return record('denied',undefined,undefined,undefined,undefined,undefined,analysis);
       if(analysis.reason==='stale'||epoch!==this.sourceEpoch||cursor!==this.fingerprint(true)||!await verify())
         return record('stale',undefined,undefined,undefined,undefined,undefined,analysis);
       if(!allowed())return record('denied');
+      if(!currentRoute()&&analysis.calls)return record('stale',undefined,undefined,undefined,undefined,undefined,analysis);
+      if(view&&currentRoute()){
+        report={version:2,runId:reuse?previousReport!.runId:'patrol-'+at+'-'+((this.state.sequence??0)+1),
+          revision:scan.revision,allProjects:!!projectLines,inputKey:key,at:reuse?previousReport!.at:Date.now(),provider:lines?route?.provider:undefined,
+          global:lines?{...global,lines}:global,projects:projects.map((group,i)=>{
+            const slot=delta?.slots[i];
+            if(!slot||!projectLines)return this.batch(group);
+            return slot.cached??{...this.batch(group),at:Date.now(),sourceKey:slot.sourceKey,lines:projectLines[slot.position]};
+          }),
+          receipt:reuse?previousReport!.receipt:analysis};
+      }
+      this.verifiedGroups.clear();
+      this.verified=scan.revision;
       return record('changed',cursor,{...summary,focus},scan.revision,identity,source,analysis);
     } catch { return record(this.gateway.permit()?.grant===grant.grant?'failed':'denied'); }
   }

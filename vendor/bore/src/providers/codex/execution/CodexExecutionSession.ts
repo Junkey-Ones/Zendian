@@ -504,7 +504,8 @@ export class CodexExecutionSession
 
       assertCodexModelAvailable(this.host, request.configuration.model);
       if (compact && !compact.instructions) {
-        if (!await this.#allowRequestedTurn(active, generation)) return;
+        if (await this.#preparePrompt(active, generation) === null || !this.#isRunCurrent(active, generation)) return;
+        if (active.native.phase === 'ready') active.native.phase = 'submitted';
         await this.connection.scope!.startTurn<ThreadCompactStartResult>(
           'thread/compact/start',
           { threadId: thread.threadId },
@@ -522,7 +523,7 @@ export class CodexExecutionSession
       }
 
       const turnInput = buildCodexTurnPrompt(request);
-      const bundle = this.inputBundles.create(request, turnInput);
+
       const collaborationMode = {
         mode: 'default' as const,
         settings: {
@@ -543,7 +544,10 @@ export class CodexExecutionSession
       // The override may take effect before, or without, its acknowledgement.
       const confirmSandbox = sandboxPolicy ? this.threads.beginSandboxOverride(policy.sandbox) : null;
 
-      if (!await this.#allowRequestedTurn(active, generation)) return;
+      const memory = await this.#preparePrompt(active, generation, request.recall);
+      if (memory === null || !this.#isRunCurrent(active, generation)) return;
+      const bundle = this.inputBundles.create(request, turnInput + memory);
+      if (active.native.phase === 'ready') active.native.phase = 'submitted';
       const result = await this.connection.scope!.startTurn<TurnStartResult>('turn/start', {
         threadId: thread.threadId,
         clientUserMessageId: active.run.turnId,
@@ -780,11 +784,10 @@ export class CodexExecutionSession
     }
   }
 
-  async #allowRequestedTurn(active: CodexActiveRun, generation: number): Promise<boolean> {
+  async #preparePrompt(active: CodexActiveRun, generation: number, recall?: ProviderExecutionRequest['recall']): Promise<string | null> {
     await this.connection.scope!.beforeTurn();
-    if (!this.#isRunCurrent(active, generation)) return false;
-    if (active.native.phase === 'ready') active.native.phase = 'submitted';
-    return true;
+    if (!this.#isRunCurrent(active, generation)) return null;
+    return recall ? recall() : '';
   }
 
   #finishCompleted(active: CodexActiveRun): void {

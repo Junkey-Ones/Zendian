@@ -543,26 +543,24 @@ run().catch((err) => {
 }
 
 {
-  let preview;
+  let preview, allowed = true, writes = 0;
+  const summaries = [];
+  obsidianMock.setIcon = () => {};
   const controls = new Map();
   const notices = [];
   const make = () => ({
-    addClass() {}, empty() {}, setText() {}, isConnected: true,
+    addClass() {}, removeClass() {}, querySelector() {return null;}, empty() {}, setText() {}, isConnected: true,
     createDiv: make, createSpan: make,
     createEl(tag, options) {
       const child = make();
       child.textContent=options?.text;
+      child.value="";
+      if(tag==="summary") summaries.push(options?.text);
       if(tag==="pre") preview=child;
       if (tag === "button") controls.set(options.text, child);
       return child;
     },
   });
-  obsidianMock.Modal = class {
-    contentEl = make();
-    modalEl = make();
-    open() {}
-    close() { this.onClose(); }
-  };
   obsidianMock.Notice = class { constructor(text) { notices.push(text); } };
   const { renderAssistantBrief } = loadTs("src/homepage/components/AssistantBrief.ts");
   const source = "项目/数据.md";
@@ -580,6 +578,7 @@ run().catch((err) => {
       sessions++;
       assert.equal(text,preview.textContent);
       assert.match(text,/观测数据/);
+      assert.doesNotMatch(text,/截断标记/);
       assert.doesNotMatch(text,/其他项目笔记|数据.md|SENTINEL|projectPath|expectedProjectId|mcpServers/);
       const req=JSON.parse(text);
       assert.deepEqual(Object.keys(req).sort(),["input","kind","maxOutputChars","model","provider","schema","system"]);
@@ -588,25 +587,50 @@ run().catch((err) => {
   };
   const options = {
     app: {
-      vault: {getFileByPath: path => path === source ? file : null, read: async () => "观测数据"},
+      vault: {getFileByPath: path => path === source ? file : null, read: async () => "观测数据"+"测".repeat(1150)+"截断标记"},
       plugins: {plugins:{realclaudian:{api,settings:{userName:"SENTINEL",systemPrompt:"SENTINEL",history:["SENTINEL"]}}}},
-      saveLocalStorage: (k,value) => { storage.set(k,value); if (k==="zendian:brief:v1:id") stored = value; }, loadLocalStorage: k => storage.get(k),
+      saveLocalStorage: (k,value) => { storage.set(k,value); if (k==="zendian:brief:v1:id") {writes++;stored = value;} }, loadLocalStorage: k => storage.get(k),
     },
     path:"项目",data:{projectId:"id", name:"SENTINEL", tasks:[]}, files:[source,"其他项目笔记.md"], tasks:[],
-    authorized: () => true, refresh: () => renderAssistantBrief(make(),options),
+    panels: {async open(_app,opts) {
+      assert.equal(opts.key,"brief:id");
+      opts.render(make(),opts.onClose);
+    }}, newWindow: () => false,
+    authorized: () => allowed, refresh: () => renderAssistantBrief(make(),options),
     schedule: b => { scheduled = b; },
   };
   options.refresh();
   options.refresh();
   assert.equal(sessions,0);
-  controls.get("用 AI 分析项目").onclick();
-  for(let i=0;i<100&&!controls.has("保存到本机项目主页");i++) await new Promise(r=>setTimeout(r,2));
+  const openPreview = async () => {
+    controls.delete("保存到本机项目主页");
+    controls.get("用 AI 分析项目").onclick();
+    for(let i=0;i<100&&!controls.has("保存到本机项目主页");i++) await new Promise(r=>setTimeout(r,2));
+    assert(controls.get("保存到本机项目主页")?.disabled);
+    return controls.get("发送给 Claudian 分析");
+  };
+  const canceled = await openPreview();
+  assert.equal(sessions,0);
+  assert(summaries.some(s=>s?.includes("S1 · 数据.md · 1100 字符（已截取）")));
+  controls.get("取消").onclick();
+  await canceled.onclick();
+  assert.equal(sessions,0);
+  const stale = await openPreview();
+  file.stat.mtime++;
+  await stale.onclick();
+  const revoked = await openPreview();
+  allowed=false;
+  await revoked.onclick();
+  allowed=true;
+  assert.equal(sessions,0);
+  assert.equal(writes,0);
+  const send = await openPreview();
   const save = controls.get("保存到本机项目主页");
-  assert.equal(save.disabled,true);
-  await controls.get("发送给 Claudian 分析").onclick();
+  await Promise.all([send.onclick(),send.onclick()]);
   assert.equal(save.disabled,false);
   assert.equal(stored,null);
-  await save.onclick();
+  await Promise.all([save.onclick(),save.onclick()]);
+  assert.equal(writes,1);
   assert.equal(sessions,1);
   assert.equal(stored.next,reply.next);
   assert.equal(scheduled,null);
@@ -798,6 +822,7 @@ run().catch((err) => {
   assert.equal(JSON.parse(raw).tasks[0].text,"原任务");
   const batch={...target,version:file.stat.mtime,reason:"完成校准",completeTaskId:"t",changes:[
     {kind:"memory",state:"decision",text:"采用方案二",reason:"校准通过"},
+    {kind:"memory",state:"risk",text:"交付延期",reason:"等待复核"},
     {kind:"memory",state:"handoff",text:"开始复核",reason:"已校准"}
   ]};
   assert.equal((await run("preview",batch)).ok,false);
@@ -814,6 +839,7 @@ run().catch((err) => {
   assert.equal((await commit(approved)).data.repeated,true);
   assert.equal((await run("preview",batch)).ok,false);
   const fresh=await makeRecords()("context",target);
+  assert.equal(fresh.data.memoryRisks[0].text,"交付延期");
   assert.equal(fresh.data.handoff.text,"开始复核");
   assert.equal(fresh.data.decisions[0].reason,"校准通过");
   assert.equal(JSON.parse(raw).tasks[0].completed,true);
@@ -823,6 +849,36 @@ run().catch((err) => {
   }}}}},Buffer.from(JSON.stringify({vault:"测试",name:"getStewardContext",args:target,write:false})).toString("base64"));
   assert.equal(readOnly.data.allowed.manageProject,false);
   assert.equal(readOnly.data.allowed.manageTasks,false);
+  // B12-A: a snapshot page mixes record kinds. Only the project owns the memory.
+  const snapshot=(args)=>dispatch({vault:{getName:()=>"测试"},plugins:{plugins:{zendian:{api:{
+    version:1,getCapabilities:()=>({allowReadProject:permit,stewardVersion:1}),getProjectSnapshot:r=>run("read",r)
+  }}}}},Buffer.from(JSON.stringify({vault:"测试",name:"getProjectSnapshot",args,write:false})).toString("base64"));
+  const baseline=raw;
+  const first=await snapshot({...target,limit:3});
+  assert.equal(first.data.nextOffset,3);
+  assert.ok(first.data.records.every(row=>row.kind!=="memory"));
+  const page={...target,offset:first.data.nextOffset,limit:3};
+  assert.equal((await snapshot({...page,projectPath:"B"})).ok,false);
+  permit=false;
+  assert.equal((await snapshot(page)).ok,false);
+  assert.equal((await makeRecords()("context",target)).ok,false);
+  permit=true;
+  const second=await snapshot(page);
+  assert.equal(second.data.version,first.data.version);
+  assert.deepEqual([...second.data.records],[fresh.data.decisions[0],fresh.data.memoryRisks[0],fresh.data.handoff]);
+  assert.equal(raw,baseline);
+  const forget=()=>run("preview",{...target,version:file.stat.mtime,kind:"memory",
+    itemId:fresh.data.decisions[0].id,forget:true,reason:"纠正旧决定"});
+  accept=false;
+  assert.equal((await commit(await forget())).ok,false);
+  assert.equal(raw,baseline);
+  accept=true;
+  assert.ok((await commit(await forget())).ok);
+  const after=await makeRecords()("context",target);
+  assert.equal(after.data.decisions.length,0);
+  assert.deepEqual([...(await snapshot(page)).data.records],[fresh.data.memoryRisks[0],fresh.data.handoff]);
+  assert.deepEqual(JSON.parse(raw).tasks,JSON.parse(baseline).tasks);
+  console.log("✓ B12-A MCP 分页、项目隔离、撤权、拒删不写入、确认删除后接力与快照一致");
   console.log("✓ 组合接力、撤权、单次确认、跨会话重读和 MCP 只读降权");
   console.log("✓ 项目记录预览、拒绝、并发幂等、冲突、权限、撤销和任务保留");
 }

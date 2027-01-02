@@ -1,4 +1,6 @@
-import { App, Modal } from "obsidian";
+import type { App } from "obsidian";
+import type { ContentPanels } from "./popout-form";
+import { createContentPanel } from "./content-panel";
 import wechatImage from "../../assets/donation/wechat.png";
 import alipayImage from "../../assets/donation/alipay.jpg";
 
@@ -26,42 +28,29 @@ const DONATION_CHANNELS: Record<DonationChannel, DonationChannelConfig> = {
   },
 };
 
-export class DonationModal extends Modal {
-  constructor(app: App, private readonly channel: DonationChannel) {
-    super(app);
-  }
-
-  onOpen(): void {
-    const config = DONATION_CHANNELS[this.channel];
-    this.modalEl.addClass("zendian-donation-modal", "zendian-shared-modal");
-    this.titleEl.setText(config.title);
-
-    const view = this.contentEl.createDiv("zendian-donation-view");
-    view.createEl("p", {
-      cls: "zendian-donation-subtitle",
-      text: config.subtitle,
-    });
-
-    const frame = view.createDiv("zendian-donation-image-frame");
-    const image = frame.createEl("img", {
-      cls: "zendian-donation-image",
-      attr: {
-        src: config.image,
-        alt: config.alt,
-        loading: "eager",
-        decoding: "async",
-      },
-    });
-    image.draggable = false;
-
-    view.createEl("p", {
-      cls: "zendian-donation-footnote",
-      text: "赞赏完全自愿，不影响任何功能、更新或技术支持。付款前请核对收款信息。",
-    });
-  }
-
-  onClose(): void {
-    this.modalEl.removeClass("zendian-donation-modal", "zendian-shared-modal");
-    this.contentEl.empty();
-  }
+export function openDonation(app: App, panels: ContentPanels, trigger: HTMLElement, channel: DonationChannel, newWindow: boolean) {
+  const config = DONATION_CHANNELS[channel];
+  void panels.open(app, {
+    key: "donation-" + channel, title: config.title, trigger, newWindow,
+    size: { width: 364, height: 552 },
+    render: (root, close) => {
+      const { panel, main, actions } = createContentPanel(root, {
+        title: config.title, subtitle: config.subtitle, icon: "heart", actions: true,
+      });
+      panel.addClass("zd-donation");
+      const frame = main.createDiv("zendian-donation-image-frame");
+      const image = frame.createEl("img", {
+        cls: "zendian-donation-image", attr: { src: config.image, alt: config.alt, loading: "eager", decoding: "async" },
+      });
+      image.draggable = false;
+      main.createEl("p", { cls: "zendian-donation-footnote", text: "赞赏完全自愿，不影响任何功能、更新或技术支持。付款前请核对收款信息。" });
+      const done = actions!.createEl("button", { text: "关闭" });
+      done.onclick = close;
+      done.focus();
+      window.setTimeout(() => {
+        const doc = done.ownerDocument;
+        if (done.isConnected && doc.activeElement === doc.body) done.focus();
+      }, 160);
+    },
+  });
 }

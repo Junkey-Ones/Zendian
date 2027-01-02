@@ -16,7 +16,7 @@ import { renderStatsPanel, type StatsMetric } from "./components/StatsPanel";
 import { buildDailyReviewModel, buildStatsPanelModel, type ProjectRef } from "./services/review-stats";
 import { renderProjectDirectoryTree } from "./components/ProjectDirectoryTree";
 import { buildGlobalDirectoryNodes, type GlobalDirectoryProject } from "./services/directory-tree";
-import { TaskDrawerController, TaskDrawerModal } from "./TaskDrawerModal";
+import { TaskDetailPanels } from "./TaskDrawerModal";
 import { renderTaskListPanel } from "./components/TaskListPanel";
 import { renderMonthCalendar } from "./components/MonthCalendar";
 import { createSelectMenu } from "./components/SelectMenu";
@@ -40,18 +40,18 @@ import { ProjectMaintenanceModal } from "./ProjectMaintenanceModal";
  * 集成各数据服务，渲染完整主页。
  */
 
-import { setIcon, ItemView, type WorkspaceLeaf, type App, TFile, TFolder, Modal, Setting, Notice, MarkdownRenderer, Menu } from "obsidian";
+import { setIcon, ItemView, type WorkspaceLeaf, type App, TFile, TFolder, Setting, Notice, MarkdownRenderer, Menu } from "obsidian";
 import { HomepageStatsService, previousMonthCutoff, summarizeRhythm } from "./HomepageStatsService";
 import { HomepageDataService } from "./HomepageDataService";
 import { HomepageBookmarksService } from "./HomepageBookmarksService";
 import { HomepageWeatherService } from "./HomepageWeatherService";
 import { HomepageProjectScanService } from "./HomepageProjectScanService";
 import { ActivityLogService } from "../services/ActivityLogService";
-import { QuickNoteModal, renderQuickNoteForm } from "./QuickNoteModal";
+import { QuickNoteFormController } from "./QuickNoteModal";
 import { ProjectRegistry } from "./services/ProjectRegistry";
 import type { HomepageProject, HomepageQuickNote } from "./types";
 import type { ProjectCategory } from "../types/settings.types";
-import { getProjectCategoryFolder, getProjectTypeColor } from "./project-categories";
+import { getProjectCategoryFolder } from "./project-categories";
 import {
   calculateProjectProgress,
   getProjectStatusOption,
@@ -62,7 +62,7 @@ import { Events } from "../core/event-bus";
 import type { EventBus } from "../core/event-bus";
 import type { SettingsManager } from "../core/settings-manager";
 import { renderProjectFilterBar, DEFAULT_FILTER, type ProjectFilter } from "./components/ProjectFilterBar";
-import { applyFilterAndSort, findProjects } from "./utils/ProjectFilterUtils";
+import { applyFilterAndSort, findProjects, sortProjects } from "./utils/ProjectFilterUtils";
 import type { ProjectOverviewStatistics } from "./services/StatisticsService";
 import type { StatisticsService } from "./services/StatisticsService";
 import type { Task } from "../services/TaskSyncService";
@@ -76,8 +76,10 @@ import {
   findProjectHomeFile,
 } from "./services/ProjectHomeFileResolver";
 import { formatDate } from "../utils/date";
-import { openPopoutForm, type PopoutFormOptions } from "../ui/popout-form";
-import { bindPanelAnchor, capturePanelAnchor, placePanelWindow } from "../ui/panel-placement";
+import { detectProjectCategoryKind } from "./services/project-overview-service";
+import { createContentPanel, panelSection } from "../ui/content-panel";
+import { panelUsesWindow, ContentPanels, revealReadyPanel } from "../ui/popout-form";
+import { capturePanelAnchor, placePanelWindow } from "../ui/panel-placement";
 import { confirmAction } from "../ui/confirm-modal";
 import { resolveIconSvg } from "../utils/icon-renderer";
 
@@ -149,7 +151,7 @@ function createPopoutContent(leaf: WorkspaceLeaf, cls: string): HTMLElement {
 
 function createCardIconButton(
   parent: HTMLElement,
-  icon: "plus" | "list" | "folder",
+  icon: "plus" | "list",
   label: string,
   onClick: () => void,
 ): HTMLButtonElement {
@@ -162,7 +164,77 @@ function createCardIconButton(
   return button;
 }
 
-// ── 新建项目 Modal ─────────────────────────────────────────
+// 系统关闭后保留当前库的未提交输入，显式取消或成功提交才释放。
+type CreationDraft = ProjectFormDraft & { number?: string; icon?: string };
+const creationDrafts = new WeakMap<App, CreationDraft>();
+const creationBusy = new WeakSet<App>();
+const creationTriggers = new WeakMap<WorkspaceLeaf, HTMLElement>();
+
+/** Same draft, preview and transaction in the recoverable view and the modal. */
+function mountProjectCreation(
+  host: HTMLElement, app: App, settings: SettingsManager, projects: readonly HomepageProject[], draft: CreationDraft,
+  actions: { persist?(): void; close(): void; created(): void },
+): void {
+  const { projectCategories: categories, projectSubfolders } = settings.getSettings().homepage;
+  const existingProjectPaths = projects.map(p => p.folderPath);
+  let saving = false;
+  let error = "";
+  function draw() {
+    const cat = categories.find(c => c.name === draft.category);
+    const folder = cat ? getProjectCategoryFolder(cat) : "";
+    const subfolders = (cat ? projectSubfolders[cat.number] ?? [] : []).map(t => ({ name: getProjectSubfolderName(t), icon: t.icon }));
+    const previewPath = (name: string, parent: string) => previewProjectCreation(app, {
+      name, number: draft.number, parentPath: parent.trim() || folder, subfolders, existingProjectPaths,
+    });
+    const preview = previewPath(draft.name, draft.parentPath ?? "");
+    renderProjectFormPanel(host, {
+      mode: "create", draft, categories: categories.length ? categories.map(c => c.name) : ["未分类", "课程", "研究", "竞赛", "技能", "生活", "通用"],
+      previewTree: preview.tree, previewPath, conflictNotice: preview.conflict, validationError: error, saving,
+      onChange: patch => {
+        if (saving) return;
+        const next = categories.find(c => c.name === patch.category);
+        if (next && draft.parentPath === folder) draft.parentPath = getProjectCategoryFolder(next);
+        Object.assign(draft, patch);
+        creationDrafts.set(app, draft);
+        actions.persist?.();
+        error = "";
+        if (patch.category) draw();
+      },
+      onCancel: () => { if (!saving) { creationDrafts.delete(app); actions.close(); } },
+      onSubmit: async () => {
+        if (saving || creationBusy.has(app)) return;
+        if (!draft.name.trim() || previewPath(draft.name, draft.parentPath ?? "").conflict) {
+          error = draft.name.trim() ? "" : "请输入项目名称";
+          draw();
+          return;
+        }
+        saving = true;
+        draw();
+        let path: string;
+        creationBusy.add(app);
+        try {
+          ({ path } = await new ProjectCreationService(app).create({
+            name: draft.name, number: draft.number, icon: draft.icon ?? "lucide-folder",
+            parentPath: draft.parentPath?.trim() || folder, category: draft.category,
+            description: draft.summary, notes: draft.notes, subfolders,
+          }));
+        } catch (reason) {
+          error = reason instanceof Error ? reason.message : String(reason);
+          saving = false;
+          draw();
+          return;
+        } finally {
+          creationBusy.delete(app);
+        }
+        creationDrafts.delete(app);
+        actions.close();
+        actions.created();
+        new Notice("项目已创建：" + path);
+      },
+    });
+  }
+  draw();
+}
 
 export class ProjectCreatePopoutView extends ItemView {
   private selectedIcon = "lucide-folder";
@@ -172,7 +244,6 @@ export class ProjectCreatePopoutView extends ItemView {
   private notesValue = "";
   private typeFolder: string | null = null;
   private parentPathValue = "";
-  private creating = false;
   private scanService: HomepageProjectScanService;
 
   constructor(leaf: WorkspaceLeaf, private settingsManager: SettingsManager) {
@@ -217,134 +288,50 @@ export class ProjectCreatePopoutView extends ItemView {
     await this.onOpen();
   }
 
+  private generation = 0;
   async onOpen(): Promise<void> {
-    const contentEl = createPopoutContent(this.leaf, "zendian-popout-form");
-    const persistDraft = () => this.app.workspace.requestSaveLayout();
-    const settings = this.settingsManager.getSettings();
-    const categories = settings.homepage.projectCategories;
-    const categoryNames = categories.map((c) => c.name);
-    const existingPaths = (await this.scanService.getProjects(categories, settings.homepage.projectArchiveFolder)).map((p) => p.folderPath);
-
-    let validationError = "";
-    let conflictNotice = "";
-
-    const getCategoryByFolder = (folder: string | null) =>
-      folder ? categories.find((c) => getProjectCategoryFolder(c) === folder) : undefined;
-    const getCategoryByName = (name: string) =>
-      categories.find((c) => c.name === name);
-    const getSubfolders = (categoryName: string) => {
-      const cat = getCategoryByName(categoryName);
-      return (cat ? settings.homepage.projectSubfolders[cat.number] ?? [] : []).map((tpl) => ({
-        name: getProjectSubfolderName(tpl),
-        icon: tpl.icon,
-      }));
+    const generation = ++this.generation;
+    const host = createPopoutContent(this.leaf, "zendian-popout-form");
+    const { projectCategories: cats, projectArchiveFolder } = this.settingsManager.getSettings().homepage;
+    const projects = await this.scanService.getProjects(cats, projectArchiveFolder);
+    if (generation !== this.generation) return;
+    const category = cats.find(c => getProjectCategoryFolder(c) === this.typeFolder) ?? cats[0];
+    const folder = category ? getProjectCategoryFolder(category) : "";
+    this.typeFolder ??= folder;
+    const draft = {
+      name: this.nameValue, category: category?.name ?? "未分类", parentPath: this.parentPathValue || folder,
+      summary: this.descValue, notes: this.notesValue, number: this.numberValue, icon: this.selectedIcon,
     };
-
-    const initialCat = getCategoryByFolder(this.typeFolder) ?? categories[0];
-    if (this.typeFolder === null) this.typeFolder = initialCat ? getProjectCategoryFolder(initialCat) : "";
-    let currentCategoryName = initialCat?.name || "未分类";
-
-    const renderForm = () => {
-      const cat = getCategoryByName(currentCategoryName);
-      const effectiveParent = this.parentPathValue.trim() || (cat ? getProjectCategoryFolder(cat) : "");
-      const subfolders = getSubfolders(currentCategoryName);
-      const preview = previewProjectCreation(this.app, {
-        name: this.nameValue,
-        number: this.numberValue,
-        parentPath: effectiveParent,
-        subfolders,
-        existingProjectPaths: existingPaths,
-      });
-
-      renderProjectFormPanel(contentEl, {
-        mode: "create",
-        draft: {
-          name: this.nameValue,
-          category: currentCategoryName,
-          parentPath: this.parentPathValue || effectiveParent,
-          summary: this.descValue,
-          notes: this.notesValue,
-        },
-        categories: categoryNames.length ? categoryNames : ["课程", "研究", "竞赛", "技能", "生活", "通用"],
-        previewTree: preview.tree,
-        previewPath: (name, parentPath) => previewProjectCreation(this.app, {
-          name, parentPath: parentPath.trim() || (cat ? getProjectCategoryFolder(cat) : ""),
-          number: this.numberValue, subfolders, existingProjectPaths: existingPaths,
-        }),
-        conflictNotice: conflictNotice || preview.conflict,
-        validationError: validationError || undefined,
-        saving: this.creating,
-        onChange: (patch) => {
-          if ("name" in patch) this.nameValue = patch.name ?? "";
-          if ("notes" in patch) this.notesValue = patch.notes ?? "";
-          if ("summary" in patch) this.descValue = patch.summary ?? "";
-          if ("parentPath" in patch) this.parentPathValue = patch.parentPath ?? "";
-          if ("category" in patch && patch.category) {
-            currentCategoryName = patch.category;
-            const nextCat = getCategoryByName(patch.category);
-            this.typeFolder = nextCat ? getProjectCategoryFolder(nextCat) : "";
-            if (!("parentPath" in patch)) this.parentPathValue = this.typeFolder;
-          }
-          persistDraft();
-          const hadBanner = Boolean(validationError || conflictNotice);
-          validationError = "";
-          conflictNotice = "";
-          if (hadBanner || "category" in patch) renderForm();
-        },
-        onCancel: () => this.closeLeaf(),
-        onSubmit: () => {
-          if (this.creating) return;
-          if (!this.nameValue.trim()) {
-            validationError = "请输入项目名称";
-            renderForm();
-            return;
-          }
-          const latestCat = getCategoryByName(currentCategoryName);
-          const targetParent = this.parentPathValue.trim() || (latestCat ? getProjectCategoryFolder(latestCat) : "");
-          const check = previewProjectCreation(this.app, {
-            name: this.nameValue,
-            number: this.numberValue,
-            parentPath: targetParent,
-            subfolders: getSubfolders(currentCategoryName),
-            existingProjectPaths: existingPaths,
-          });
-          if (check.conflict) {
-            conflictNotice = check.conflict;
-            renderForm();
-            return;
-          }
-          this.creating = true;
-          renderForm();
-          void (async () => {
-            try {
-              const result = await new ProjectCreationService(this.app).create({
-                name: this.nameValue,
-                number: this.numberValue,
-                parentPath: targetParent,
-                category: currentCategoryName,
-                description: this.descValue,
-                notes: this.notesValue,
-                icon: this.selectedIcon,
-                subfolders: getSubfolders(currentCategoryName),
-              });
-              new Notice("项目已创建：" + result.path);
-              this.closeLeaf();
-            } catch (error) {
-              validationError = error instanceof Error ? error.message : String(error);
-              this.creating = false;
-              renderForm();
-            }
-          })();
-        },
-      });
+    if (draft.name || draft.notes || draft.summary || this.parentPathValue) creationDrafts.set(this.app, draft);
+    mountProjectCreation(host, this.app, this.settingsManager, projects, draft, {
+      persist: () => {
+        const current = cats.find(c => c.name === draft.category);
+        this.typeFolder = current ? getProjectCategoryFolder(current) : "";
+        this.parentPathValue = draft.parentPath;
+        this.nameValue = draft.name;
+        this.descValue = draft.summary;
+        this.notesValue = draft.notes;
+        this.app.workspace.requestSaveLayout();
+      },
+      close: () => this.closeLeaf(),
+      created: () => this.scanService.markDirty(),
+    });
+    host.onkeydown = event => {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && event.target !== host.querySelector("select")) {
+        event.preventDefault();
+        this.closeLeaf();
+      }
     };
-
-    renderForm();
   }
 
   async onClose(): Promise<void> {
     const content = this.containerEl.children[1] as HTMLElement | undefined;
+    ++this.generation;
+    if (content) content.onkeydown = null;
     content?.empty();
+    const trigger = creationTriggers.get(this.leaf);
+    creationTriggers.delete(this.leaf);
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   }
 
   private closeLeaf(): void {
@@ -352,80 +339,145 @@ export class ProjectCreatePopoutView extends ItemView {
   }
 }
 
-class HomepageTaskCreateModal extends Modal {
-  private projectPath = "";
-  private text = "";
-  private startDate = "";
-  private due = "";
-  private dueTime = "";
-  private priority: StorageTaskPriority = "medium";
-  private destroySchedulePicker: (() => void) | null = null;
+function taskProjectLabel(project: HomepageProject, projects: readonly HomepageProject[]): string {
+  return projects.some(other => other.name === project.name && other.folderPath !== project.folderPath)
+    ? project.folderPath : project.name;
+}
 
-  constructor(
-    app: App,
-    private projects: HomepageProject[],
-    private onSubmit: (projectPath: string, text: string, due: string, dueTime: string, priority: StorageTaskPriority, startDate: string) => Promise<boolean>,
-  ) {
-    super(app);
-    this.projectPath = projects.length === 1 ? projects[0].folderPath : "";
+interface QuickTaskDraft {
+  projectPath: string;
+  projectId: string | null;
+  text: string;
+  startDate: string;
+  due: string;
+  dueTime: string;
+  priority: StorageTaskPriority;
+}
+const QUICK_TASK_SIZE = { width: 520, height: 540 };
+const quickTaskDrafts = new WeakMap<App, QuickTaskDraft>();
+const quickTaskOpening = new WeakSet<App>();
+const quickTaskSaving = new WeakSet<App>();
+const quickTaskTriggers = new WeakMap<WorkspaceLeaf, HTMLElement>();
+
+function bindQuickTask(draft: QuickTaskDraft, projects: HomepageProject[]): void {
+  const savedProjectPath = draft.projectPath;
+  const savedProjectId = draft.projectId;
+  const savedDraftBinding = Boolean(savedProjectPath || savedProjectId);
+  const selected = projects.find(project => project.folderPath === savedProjectPath);
+  if (!savedDraftBinding) {
+    draft.projectPath = projects.length === 1 ? projects[0].folderPath : "";
+    draft.projectId = projects.length === 1 && projects[0].id !== projects[0].folderPath ? projects[0].id : null;
+  } else if (!selected || (savedProjectId && selected.id !== savedProjectId)) {
+    // A restored draft must never silently move to another project. Keep the
+    // old identity as the expected ID so a stale submit fails closed, while
+    // clearing the selectable path forces an explicit user choice.
+    draft.projectPath = "";
+    draft.projectId = savedProjectId;
+  } else {
+    draft.projectId = savedProjectId && selected.id === savedProjectId ? savedProjectId : selected.id !== selected.folderPath ? selected.id : null;
   }
+}
 
-  onOpen(): void {
-    this.modalEl.addClass("zendian-shared-modal");
-    this.contentEl.empty();
-    this.contentEl.createEl("h2", { text: "添加待办" });
-
-    new Setting(this.contentEl).setName("项目").addDropdown((dropdown) => {
-      dropdown.addOption("", "请选择项目");
-      for (const project of this.projects) dropdown.addOption(project.folderPath, project.name);
-      dropdown.setValue(this.projectPath).onChange((value) => { this.projectPath = value; });
-    });
-    const taskContentSetting = new Setting(this.contentEl).setName("任务内容");
-    taskContentSetting.settingEl.addClass("homepage-task-content-setting");
-    taskContentSetting.addTextArea((input) => {
-      input.setPlaceholder("输入任务内容，支持 Markdown 和换行").onChange((value) => { this.text = value; });
-      input.inputEl.addClass("homepage-task-content-input");
-    });
-    const scheduleSetting = new Setting(this.contentEl).setName("截止时间");
-    scheduleSetting.settingEl.addClass("zendian-task-schedule-setting");
-    scheduleSetting.controlEl.addClass("zendian-task-schedule-controls");
-    this.destroySchedulePicker = createTaskSchedulePicker(scheduleSetting.controlEl, { date: this.due, time: this.dueTime }, (value) => {
-      this.due = value.date;
-      this.dueTime = value.time;
-    });
-    new Setting(this.contentEl).setName("优先级").addDropdown((dropdown) => {
-      dropdown
-        .addOption("urgent", "紧急（P0）")
-        .addOption("high", "重要（P1）")
-        .addOption("medium", "普通（P2）")
-        .addOption("low", "低优（P3）")
-        .setValue(this.priority)
-        .onChange((value) => { this.priority = value as StorageTaskPriority; });
-    });
-    new Setting(this.contentEl).addButton((button) => {
-      button.setButtonText("添加").setCta().onClick(async () => {
-        if (!this.projectPath || !this.text) {
-          new Notice("请选择项目并填写任务内容");
-          return;
-        }
-        if (this.startDate && this.due && this.startDate > this.due) {
-          new Notice("开始日期不能晚于截止日期");
-          return;
-        }
-        if (this.dueTime && !this.due) {
-          new Notice("填写时间前请先选择截止日期");
-          return;
-        }
-        if (await this.onSubmit(this.projectPath, this.text, this.due, this.dueTime, this.priority, this.startDate)) this.close();
+function mountQuickTask(host: HTMLElement, app: App, projects: HomepageProject[], draft: QuickTaskDraft,
+  service: TaskSyncService, close: () => void, persist: () => void, setSaving: (busy: boolean) => void,
+  refresh?: () => Promise<unknown>) {
+  bindQuickTask(draft, projects);
+  const { panel, main, actions } = createContentPanel(host, {
+    title: "快速新建任务", subtitle: "单独选择项目，不沿用任务页筛选", icon: "square-check-big", actions: true,
+  });
+  panel.addClasses(["zd-quick-task", "zd-project-tool"]);
+  const fields = main.createDiv({ cls: "zd-quick-task-fields" });
+  const schedule = main.createDiv({ cls: "zd-quick-task-dates" });
+  const label = (parent: HTMLElement, name: string) => {
+    const group = parent.createEl("label");
+    group.createSpan({ text: name });
+    return group;
+  };
+  const change = () => {
+    quickTaskDrafts.set(app, draft);
+    persist();
+  };
+  const project = label(fields, "项目").createEl("select");
+  project.createEl("option", { text: "请选择项目", value: "" });
+  for (const item of projects) project.createEl("option", { text: taskProjectLabel(item, projects), value: item.folderPath });
+  project.value = draft.projectPath;
+  project.onchange = () => {
+    const item = projects.find(p => p.folderPath === project.value);
+    draft.projectPath = project.value;
+    draft.projectId = item && item.id !== item.folderPath ? item.id : null;
+    change();
+  };
+  const priority = label(fields, "优先级").createEl("select");
+  for (const [value, text] of Object.entries({ urgent: "紧急（P0）", high: "重要（P1）", medium: "普通（P2）", low: "低优（P3）" })) {
+    priority.createEl("option", { text, value });
+  }
+  priority.value = draft.priority;
+  priority.onchange = () => { draft.priority = priority.value as StorageTaskPriority; change(); };
+  const text = label(fields, "任务内容").createEl("textarea", { placeholder: "输入任务内容，支持 Markdown 和换行" });
+  text.value = draft.text;
+  text.oninput = () => { draft.text = text.value; change(); };
+  addTaskStartDate(schedule, draft.startDate, value => { draft.startDate = value; change(); });
+  const deadline = new Setting(schedule).setName("截止时间");
+  deadline.controlEl.addClass("zendian-task-schedule-controls");
+  const destroy = createTaskSchedulePicker(deadline.controlEl, { date: draft.due, time: draft.dueTime }, value => {
+    draft.due = value.date;
+    draft.dueTime = value.time;
+    change();
+  });
+  const error = main.createDiv({ attr: { role: "alert" } });
+  const cancel = actions!.createEl("button", { text: "取消" });
+  const submit = actions!.createEl("button", { cls: "mod-cta", text: "创建任务" });
+  cancel.onclick = () => {
+    if (quickTaskSaving.has(app)) return;
+    quickTaskDrafts.delete(app);
+    close();
+  };
+  submit.onclick = async () => {
+    if (quickTaskSaving.has(app)) return;
+    if (!draft.projectPath || !draft.text.trim()) {
+      error.setText("请选择项目并填写任务内容");
+      (draft.projectPath ? text : project).focus();
+      return;
+    }
+    if (draft.startDate && draft.due && draft.startDate > draft.due) {
+      error.setText("开始日期不能晚于截止日期");
+      return;
+    }
+    if (draft.dueTime && !draft.due) {
+      error.setText("填写时间前请先选择截止日期");
+      return;
+    }
+    quickTaskSaving.add(app);
+    setSaving(true);
+    main.inert = submit.disabled = cancel.disabled = true;
+    try {
+      const ok = await service.addTask(draft.projectPath, draft.text, {
+        created: formatDate(new Date()), startDate: draft.startDate || undefined, due: draft.due || undefined,
+        dueTime: draft.dueTime || undefined, priority: draft.priority, expectedProjectId: draft.projectId,
       });
-    });
-  }
-
-  onClose(): void {
-    this.destroySchedulePicker?.();
-    this.destroySchedulePicker = null;
-    this.contentEl.empty();
-  }
+      if (!ok) { error.setText("添加失败，请检查项目主页文件，输入仍保留"); return; }
+    } catch (reason) {
+      error.setText(`任务未保存：${String(reason)}`);
+      return;
+    } finally {
+      quickTaskSaving.delete(app);
+      setSaving(false);
+      main.inert = submit.disabled = cancel.disabled = false;
+    }
+    quickTaskDrafts.delete(app);
+    draft.text = draft.startDate = draft.due = draft.dueTime = "";
+    persist();
+    close();
+    new Notice("任务已创建");
+    try { await refresh?.(); } catch { new Notice("任务已保存，主页刷新失败，请稍后刷新"); }
+  };
+  const back = () => {
+    const picker = deadline.controlEl.querySelector<HTMLButtonElement>("[aria-expanded=true]");
+    if (picker) { picker.click(); picker.focus(); return true; }
+    return quickTaskSaving.has(app);
+  };
+  (draft.projectPath ? text : project).focus();
+  return { back, destroy };
 }
 
 export class HomepageTaskCreatePopoutView extends ItemView {
@@ -454,14 +506,14 @@ export class HomepageTaskCreatePopoutView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "新建待办";
+    return "快速新建任务";
   }
 
   getIcon(): string {
     return "square-check-big";
   }
 
-  getState(): Record<string, unknown> {
+  getState() {
     return {
       version: 1,
       projectPath: this.projectPath,
@@ -487,130 +539,36 @@ export class HomepageTaskCreatePopoutView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    const contentEl = createPopoutContent(this.leaf, "zendian-popout-form");
-    const persistDraft = () => this.app.workspace.requestSaveLayout();
-    contentEl.createEl("h2", { text: "添加待办" });
-
+    this.destroySchedulePicker?.();
+    const content = createPopoutContent(this.leaf, "zendian-popout-form");
+    const host = content.createDiv({ cls: "zd-content-panel" });
     const homepage = this.settingsManager.getSettings().homepage;
     const projects = await this.scanService.getProjects(homepage.projectCategories, homepage.projectArchiveFolder);
-    const savedProjectPath = this.projectPath;
-    const savedProjectId = this.projectId;
-    const savedDraftBinding = Boolean(savedProjectPath || savedProjectId);
-    const selected = projects.find(project => project.folderPath === savedProjectPath);
-    if (!savedDraftBinding) {
-      this.projectPath = projects.length === 1 ? projects[0].folderPath : "";
-      this.projectId = projects.length === 1 && projects[0].id !== projects[0].folderPath ? projects[0].id : null;
-    } else if (!selected || (savedProjectId && selected.id !== savedProjectId)) {
-      // A restored draft must never silently move to another project. Keep the
-      // old identity as the expected ID so a stale submit fails closed, while
-      // clearing the selectable path forces an explicit user choice.
-      this.projectPath = "";
-      this.projectId = savedProjectId;
-    } else {
-      this.projectId = savedProjectId && selected.id === savedProjectId ? savedProjectId : selected.id !== selected.folderPath ? selected.id : null;
-    }
-
-    if (!projects.length) {
-      contentEl.createDiv({ cls: "homepage-empty-text", text: "暂无可添加任务的项目" });
-      return;
-    }
-
-    new Setting(contentEl).setName("项目").addDropdown((dropdown) => {
-      dropdown.addOption("", "请选择项目");
-      for (const project of projects) dropdown.addOption(project.folderPath, project.name);
-      dropdown.setValue(this.projectPath).onChange((value) => {
-        this.projectPath = value;
-        const project = projects.find(item => item.folderPath === value);
-        this.projectId = project && project.id !== project.folderPath ? project.id : null;
-        persistDraft();
-      });
-    });
-
-    const taskContentSetting = new Setting(contentEl).setName("任务内容");
-    taskContentSetting.settingEl.addClass("homepage-task-content-setting");
-    taskContentSetting.addTextArea((input) => {
-      input.setPlaceholder("输入任务内容，支持 Markdown 和换行").setValue(this.text).onChange((value) => { this.text = value; persistDraft(); });
-      input.inputEl.addClass("homepage-task-content-input");
-    });
-
-    addTaskStartDate(contentEl, this.startDate, value => { this.startDate = value; });
-    const scheduleSetting = new Setting(contentEl).setName("截止时间");
-    scheduleSetting.settingEl.addClass("zendian-task-schedule-setting");
-    scheduleSetting.controlEl.addClass("zendian-task-schedule-controls");
-    this.destroySchedulePicker = createTaskSchedulePicker(scheduleSetting.controlEl, { date: this.due, time: this.dueTime }, (value) => {
-      this.due = value.date;
-      this.dueTime = value.time;
-      persistDraft();
-    });
-
-    new Setting(contentEl).setName("优先级").addDropdown((dropdown) => {
-      dropdown
-        .addOption("urgent", "紧急（P0）")
-        .addOption("high", "重要（P1）")
-        .addOption("medium", "普通（P2）")
-        .addOption("low", "低优（P3）")
-        .setValue(this.priority)
-        .onChange((value) => { this.priority = value as StorageTaskPriority; persistDraft(); });
-    });
-
-    const actions = contentEl.createDiv("zendian-popout-form-actions");
-    const cancel = actions.createEl("button", { text: "取消", attr: { type: "button" } });
-    cancel.addEventListener("click", () => this.closeLeaf());
-    const submit = actions.createEl("button", { cls: "mod-cta", text: "添加", attr: { type: "button" } });
-    submit.addEventListener("click", async () => {
-      if (this.saving) return;
-      if (!this.projectPath || !this.text) {
-        new Notice("请选择项目并填写任务内容");
-        return;
-      }
-      if (this.startDate && this.due && this.startDate > this.due) {
-        new Notice("开始日期不能晚于截止日期");
-        return;
-      }
-      if (this.dueTime && !this.due) {
-        new Notice("填写时间前请先选择截止日期");
-        return;
-      }
-      this.saving = true;
-      submit.disabled = true;
-      try {
-        const success = await this.taskSyncService.addTask(this.projectPath, this.text, {
-          created: formatDate(new Date()),
-          startDate: this.startDate || undefined,
-          due: this.due || undefined,
-          dueTime: this.dueTime || undefined,
-          priority: this.priority,
-          expectedProjectId: this.projectId,
-        });
-        if (!success) {
-          new Notice("添加失败，请检查项目主页文件；输入仍保留");
-          return;
-        }
-        new Notice("待办已添加");
-        this.text = "";
-        this.startDate = ""; this.due = "";
-        this.dueTime = "";
-        persistDraft();
-        this.closeLeaf();
-      } catch (error) {
-        new Notice(`待办未保存：${String(error)}`);
-      } finally {
-        this.saving = false;
-        submit.disabled = false;
-      }
-    });
-
-    setTimeout(() => {
-      const input = contentEl.querySelector("textarea") as HTMLTextAreaElement | null;
-      input?.focus();
-    }, 50);
+    if (!content.contains(host)) return;
+    const draft: QuickTaskDraft = { projectPath: this.projectPath, projectId: this.projectId, text: this.text,
+      startDate: this.startDate, due: this.due, dueTime: this.dueTime, priority: this.priority };
+    const form = mountQuickTask(host, this.app, projects, draft, this.taskSyncService, () => this.closeLeaf(), () => {
+      Object.assign(this, draft);
+      this.app.workspace.requestSaveLayout();
+    }, busy => { this.saving = busy; });
+    Object.assign(this, draft);
+    this.destroySchedulePicker = form.destroy;
+    content.onkeydown = event => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      if (!form.back()) this.closeLeaf();
+    };
   }
 
   async onClose(): Promise<void> {
     this.destroySchedulePicker?.();
     this.destroySchedulePicker = null;
     const content = this.containerEl.children[1] as HTMLElement | undefined;
+    if (content) content.onkeydown = null;
     content?.empty();
+    const trigger = quickTaskTriggers.get(this.leaf);
+    quickTaskTriggers.delete(this.leaf);
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   }
 
   private closeLeaf(): void {
@@ -633,6 +591,7 @@ export class HomepageView extends ItemView {
   private projectRefreshQueued = false;
   private currentTodoTab: TodoTabKey = "all";
   private currentStickyIndex = 0;
+  private stickyRenderId = 0;
   private currentProjectFilter: ProjectFilter = DEFAULT_FILTER;
   private allProjects: HomepageProject[] = [];
   private unsubSettings: (() => void) | null = null;
@@ -655,6 +614,8 @@ export class HomepageView extends ItemView {
   private reviewDateKey: string | null = null;
   private reviewDraft = "";
   private refreshPage?: () => void;
+
+  private readonly taskPanels = new TaskDetailPanels();
 
   private showPage(page: string): void {
     const main = this.containerEl.querySelector<HTMLElement>(".zd-workspace");
@@ -684,6 +645,11 @@ export class HomepageView extends ItemView {
     main.querySelectorAll<HTMLElement>("[data-work-link]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.workLink === (page === "stats" ? "review" : page)));
     });
+    const quickLabel = main.querySelector<HTMLElement>(".zd-quick-task-label");
+    if (quickLabel) {
+      quickLabel.textContent = page === "tasks" ? "快速新建" : "新建任务";
+      quickLabel.parentElement?.setAttribute("aria-label", page === "tasks" ? "快速新建任务（单独选择项目）" : "新建任务");
+    }
     const quickNoteBtn = main.querySelector<HTMLElement>(".zd-quick--notes");
     if (quickNoteBtn) quickNoteBtn.classList.toggle("is-active", page === "notes");
     const surface = main.querySelector<HTMLElement>(".zd-page-body");
@@ -691,10 +657,8 @@ export class HomepageView extends ItemView {
     this.refreshPage = undefined;
     surface.empty();
     const host = surface.createDiv();
-    const drawer = surface.createEl("aside", { cls: "zd-work-drawer" });
-    drawer.hidden = true;
-    if (page === "tasks") this.renderTaskCenter(host, drawer);
-    if (page === "projects") this.renderDirectoryPage(host, drawer);
+    if (page === "tasks") this.renderTaskCenter(host);
+    if (page === "projects") this.renderDirectoryPage(host);
     if (page === "review") this.renderReviewPage(host);
     if (page === "stats") this.renderStatsPage(host);
     if (page === "search") this.renderSearchPage(host);
@@ -785,7 +749,7 @@ export class HomepageView extends ItemView {
         name: p.name,
         projectId: p.id !== p.folderPath ? p.id : null,
       }));
-      new TaskDrawerModal(this.app, {
+      this.taskPanels.open(this.app, this.shouldOpenPanelsInNewWindow(), {
         mode: "edit",
         suggestion: { startDate: suggestedStart },
         task,
@@ -793,7 +757,7 @@ export class HomepageView extends ItemView {
         taskSyncService: this.dependencies.taskSyncService,
         onSaved: refresh,
         onOpenFile: (projPath, rel) => this.app.workspace.openLinkText(`${projPath}/${rel}`, ""),
-      }).open();
+      });
     };
     const focus = this.containerEl.querySelector<HTMLElement>(".zd-focus");
     if (focus) {
@@ -842,8 +806,9 @@ export class HomepageView extends ItemView {
     });
   }
 
-  private renderTaskCenter(content: HTMLElement, drawer: HTMLElement): void {
+  private renderTaskCenter(content: HTMLElement): void {
     let projectFilter = "";
+    let filterIdentity: string | undefined;
     let activeView: "list" | "calendar" | "gantt" = "list";
     let listFilter: TaskListFilterKey = "all";
     let calYear = new Date().getFullYear();
@@ -865,7 +830,10 @@ export class HomepageView extends ItemView {
         projects = await this.projectScanService.getProjects(settings.homepage.projectCategories, settings.homepage.projectArchiveFolder);
         if (!content.isConnected || token !== request) return;
         const paths = projects.map(project => project.folderPath);
-        if (!paths.includes(projectFilter)) projectFilter = "";
+        if (projectFilter && !projects.some(p => p.folderPath === projectFilter && p.id === filterIdentity)) {
+          projectFilter = "";
+          filterIdentity = undefined;
+        }
         tasks = await this.dependencies.taskSyncService.getAllTasks(projectFilter ? [projectFilter] : paths);
       } catch (error) {
         if (!content.isConnected || token !== request) return;
@@ -876,11 +844,13 @@ export class HomepageView extends ItemView {
         return;
       }
       if (!content.isConnected || token !== request) return;
+      const restoreCreateFocus = content.ownerDocument.activeElement?.matches(".zd-task-mode-actions .zd-btn-primary") &&
+        content.contains(content.ownerDocument.activeElement);
       content.empty();
 
       const projectChoices = projects.map((p) => ({
         key: p.folderPath,
-        name: projects.some(other => other.name === p.name && other.folderPath !== p.folderPath) ? p.folderPath : p.name,
+        name: taskProjectLabel(p, projects),
         projectId: p.id !== p.folderPath ? p.id : null,
       }));
       let openEditor: (task?: Task) => void = () => {};
@@ -895,6 +865,7 @@ export class HomepageView extends ItemView {
         ],
         onChange: value => {
           projectFilter = value;
+          filterIdentity = projects.find(p => p.folderPath === value)?.id;
           void refreshHub();
         },
       }));
@@ -922,9 +893,10 @@ export class HomepageView extends ItemView {
       const createBtn = modeActions.createEl("button", {
         cls: "zd-btn-primary",
         text: "+ 新建任务",
-        attr: { type: "button" },
+        attr: { type: "button", title: "在本页新建任务，沿用项目筛选，可添加子任务和备注" },
       });
       createBtn.addEventListener("click", () => openEditor());
+      if (restoreCreateFocus) createBtn.focus({ preventScroll: true });
 
       const workspaceGrid = content.createDiv({ cls: "zd-task-workspace" });
       const mainCol = workspaceGrid.createDiv({ cls: "zd-task-main-col" });
@@ -933,50 +905,18 @@ export class HomepageView extends ItemView {
       const calSideHost = sideDefaultStack.createDiv({ cls: "zd-task-cal-side-host" });
       calSideHost.hidden = activeView !== "calendar";
       const unscheduledHost = sideDefaultStack.createDiv({ cls: "zd-unscheduled-card" });
-      sideCol.appendChild(drawer);
-      drawer.empty();
-      drawer.hidden = true;
-
-      let returnTop = 0;
-      let returnFocus: HTMLElement | null = null;
-      const closeEditor = () => {
-        drawer.empty();
-        drawer.hidden = true;
-        sideDefaultStack.hidden = false;
-        if (workspace) workspace.scrollTop = returnTop;
-        if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-      };
-
       openEditor = (task?: Task) => {
-        if (drawer.hidden) returnTop = workspace?.scrollTop ?? 0;
-        returnFocus = content.ownerDocument.activeElement as HTMLElement | null;
-        drawer.empty();
-        drawer.hidden = false;
-        sideDefaultStack.hidden = true;
-        const editor = new TaskDrawerController(drawer, {
-          mode: task ? "edit" : "create",
-          task,
+        this.taskPanels.open(this.app, this.shouldOpenPanelsInNewWindow(), {
+          mode: task ? "edit" : "create", task,
           defaultProjectKey: projectFilter || undefined,
           projects: projectChoices,
           taskSyncService: this.dependencies.taskSyncService,
           onSaved: async () => {
-            closeEditor();
             await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
-            await refreshHub();
+            if (content.isConnected) await refreshHub();
           },
           onOpenFile: (projPath, rel) => this.app.workspace.openLinkText(`${projPath}/${rel}`, ""),
-        }, () => {
-          closeEditor();
-        });
-        editor.render();
-        // 单栏下详情排在列表前。长列表滚动后，确保表单标题仍可见。
-        const bounds = drawer.getBoundingClientRect();
-        const viewport = workspace?.getBoundingClientRect();
-        if (viewport && (bounds.top < viewport.top || bounds.bottom > viewport.bottom)) {
-          drawer.scrollIntoView({ block: "start", inline: "nearest" });
-        }
-        drawer.querySelector<HTMLElement>(task ? ".zd-task-drawer__close-btn" : ".zd-task-drawer__input")
-          ?.focus({ preventScroll: true });
+        }, task ? content.ownerDocument.activeElement as HTMLElement || createBtn : createBtn);
       };
 
       const unscheduledTasks = tasks.filter(t => !t.completed && !getTaskScheduleRange(t));
@@ -1095,7 +1035,9 @@ export class HomepageView extends ItemView {
       }
     };
 
-    this.refreshPage = refreshHub;
+    this.refreshPage = () => {
+      void refreshHub();
+    };
     void refreshHub();
   }
 
@@ -1106,11 +1048,6 @@ export class HomepageView extends ItemView {
 
   private shouldOpenPanelsInNewWindow(): boolean {
     return this.dependencies.settingsManager.getSettings().mobile.openPanelsInNewWindow ?? true;
-  }
-
-  private async openHomepagePopout(options: PopoutFormOptions): Promise<boolean> {
-    if (!this.shouldOpenPanelsInNewWindow()) return false;
-    return openPopoutForm(this.app, options);
   }
 
   getViewType(): string {
@@ -1207,6 +1144,7 @@ export class HomepageView extends ItemView {
       ["review", "洞悉", "chart-column"],
     ]) {
       const button = nav.createEl("button", { attr: { type: "button", "data-work-link": id } });
+      if (id === "projects") button.title = "查找项目或浏览文件目录";
       setIcon(button.createSpan(), icon);
       button.createSpan({ text: label });
       button.onclick = () => {
@@ -1257,6 +1195,9 @@ export class HomepageView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.notePanels.closeAll();
+    this.projectPanels.closeAll();
+    this.taskPanels.closeAll();
     this.refreshPage = undefined;
     ++this.renderGeneration;
     this.stopHint?.();
@@ -1353,10 +1294,10 @@ export class HomepageView extends ItemView {
       else searchInput.focus();
     };
 
-    const addTask = right.createEl("button", { cls: "zd-quick", attr: { type: "button", "aria-label": "新建任务" } });
+    const addTask = right.createEl("button", { cls: "zd-quick zd-quick--task", attr: { type: "button", title: "快速新建任务，单独选择项目，支持多行输入" } });
     setIcon(addTask.createSpan({ cls: "zd-quick-icon" }), "check-square");
-    addTask.createSpan({ text: "任务" });
-    addTask.onclick = () => void this.openTaskCreateModal();
+    addTask.createSpan({ cls: "zd-quick-task-label", text: "新建任务" });
+    addTask.onclick = () => void this.openTaskCreateModal(addTask);
 
     const note = right.createEl("button", { cls: "zd-quick zd-quick--notes", attr: { type: "button", "aria-label": "速记与收藏" } });
     setIcon(note.createSpan({ cls: "zd-quick-icon" }), "notebook-pen");
@@ -1390,7 +1331,7 @@ export class HomepageView extends ItemView {
     titleLeft.appendChild(svgIcon("folder"));
     titleLeft.createSpan({ text: "进行中的项目" });
     const titleRight = titleRow.createDiv({ cls: "homepage-card-title-actions" });
-    const projectActions = createCardIconButton(titleRight, "plus", "项目操作：新建、登记和检查", () => {
+    const projectActions = createCardIconButton(titleRight, "plus", "项目操作：新建项目、登记现有文件夹、检查与关联、导入项目迁移包", () => {
       const menu = new Menu();
       const refresh = async () => {
         await this.dependencies.reconcileProjects?.();
@@ -1398,15 +1339,14 @@ export class HomepageView extends ItemView {
         await this.loadProjects();
         await this.loadTodos();
       };
-      menu.addItem(item => item.setTitle("新建项目").setIcon("plus").onClick(() => this.openProjectCreateModal()));
-      menu.addItem(item => item.setTitle("将现有文件夹设为项目").setIcon("folder").onClick(() => new RegisterProjectModal(this.app, refresh).open()));
-      menu.addItem(item => item.setTitle("项目检查与关联").setIcon("search").onClick(() => new ProjectMaintenanceModal(this.app, refresh).open()));
-      menu.addItem(item => item.setTitle("导入项目迁移包").setIcon("download").onClick(() => new ProjectImportModal(this.app, refresh).open()));
+      menu.addItem(item => item.setTitle("新建项目").setIcon("plus").onClick(() => this.openProjectCreateModal(projectActions)));
+      menu.addItem(item => item.setTitle("将现有文件夹设为项目").setIcon("folder").onClick(() => new RegisterProjectModal(this.app, refresh).open(this.shouldOpenPanelsInNewWindow(), projectActions)));
+      menu.addItem(item => item.setTitle("项目检查与关联").setIcon("search").onClick(() => new ProjectMaintenanceModal(this.app, refresh).open(this.shouldOpenPanelsInNewWindow(), projectActions)));
+      menu.addItem(item => item.setTitle("导入项目迁移包").setIcon("download").onClick(() => new ProjectImportModal(this.app, refresh).open(this.shouldOpenPanelsInNewWindow(), projectActions)));
       const rect = projectActions.getBoundingClientRect();
-      menu.showAtPosition({ x: rect.left, y: rect.bottom });
+      menu.showAtPosition({ x: rect.left, y: rect.bottom }, projectActions.ownerDocument);
     });
-    createCardIconButton(titleRight, "folder", "查找项目或浏览文件目录", () => this.showPage("projects"));
-    createCardIconButton(titleRight, "list", "查看全部项目", () => this.showAllProjects());
+    projectActions.setAttribute("aria-haspopup", "menu");
 
     // 项目列表
     card.createDiv({ cls: "homepage-project-list" });
@@ -1425,19 +1365,20 @@ export class HomepageView extends ItemView {
     titleLeft.appendChild(svgIcon("stickyNote"));
     titleLeft.createSpan({ text: "灵感速记" });
     const titleRight = titleRow.createDiv({ cls: "homepage-card-title-actions" });
-    createCardIconButton(titleRight, "plus", "新建灵感速记", () => this.openQuickNoteModal());
-    createCardIconButton(titleRight, "list", "查看全部灵感速记", () => this.showAllStickyNotes());
+    const add = createCardIconButton(titleRight, "plus", "新建灵感速记", () => this.openQuickNoteModal(add));
+    const all = createCardIconButton(titleRight, "list", "查看全部灵感速记", () => this.showAllStickyNotes(all));
 
     const carousel = card.createDiv({ cls: "homepage-sticky-carousel" });
     carousel.createDiv({ cls: "homepage-sticky-grid homepage-sticky-stage" });
     const navigation = carousel.createDiv({ cls: "homepage-sticky-navigation" });
+    navigation.hidden = true;
     const previousButton = navigation.createEl("button", {
       cls: "homepage-sticky-nav-button",
       text: "<",
       attr: { type: "button", "aria-label": "上一条灵感速记", "data-sticky-previous": "" },
     });
     previousButton.addEventListener("click", () => this.cycleStickyNote(-1));
-    navigation.createSpan({ cls: "homepage-sticky-counter", attr: { "data-sticky-counter": "" }, text: "0 / 0" });
+    navigation.createSpan({ cls: "homepage-sticky-counter", attr: { "data-sticky-counter": "", "aria-live": "polite" } });
     const nextButton = navigation.createEl("button", {
       cls: "homepage-sticky-nav-button",
       text: ">",
@@ -1549,8 +1490,14 @@ export class HomepageView extends ItemView {
     panel.addClass("is-visible");
 
     const openHit = (hit: SearchHit, split: boolean) => {
+      if (controller.signal.aborted || !panel.isConnected) return;
       if (hit.file) {
-        const leaf = split ? this.app.workspace.getLeaf("split") : this.app.workspace.getLeaf(false);
+        if (this.app.vault.getAbstractFileByPath(hit.path) !== hit.file) {
+          new Notice("文件已变动，请重新搜索");
+          this.renderSearchResults(panel, query);
+          return;
+        }
+        const leaf = split ? this.app.workspace.getLeaf("split", "vertical") : null;
         const target = hit.heading ? `${hit.path}#${hit.heading}` : hit.path;
         if (split && leaf) {
           void leaf.openFile(hit.file, hit.line !== undefined ? { eState: { line: hit.line } } : undefined);
@@ -1598,11 +1545,10 @@ export class HomepageView extends ItemView {
           id: hit.id,
           kind: mapKind(hit.kind),
           title: hit.title,
-          relativePath: hit.projectLabel || hit.path,
+          relativePath: hit.path,
           snippet: hit.snippet,
           query,
           onSelect: () => openHit(hit, false),
-          onOpen: () => openHit(hit, false),
           onSplit: hit.file ? () => openHit(hit, true) : undefined,
         })),
       });
@@ -1865,12 +1811,19 @@ export class HomepageView extends ItemView {
     }
 
     const ranked = [...filtered].sort((a, b) => Number(b.pendingTasks.length > 0) - Number(a.pendingTasks.length > 0));
-    for (const project of ranked.slice(0, 3)) {
-      this.renderProjectItem(list as HTMLElement, project);
+    const visible = Platform?.isDesktopApp && !Platform.isMobile ? ranked : ranked.slice(0, 3);
+    const paths = new Map<string, string>();
+    const duplicates = new Set<string>();
+    for (const {name, folderPath} of this.allProjects) {
+      if (paths.has(name) && paths.get(name) !== folderPath) duplicates.add(name);
+      paths.set(name, folderPath);
+    }
+    for (const project of visible) {
+      this.renderProjectItem(list as HTMLElement, project, duplicates.has(project.name));
     }
   }
 
-  private renderProjectItem(parent: HTMLElement, project: HomepageProject): void {
+  private renderProjectItem(parent: HTMLElement, project: HomepageProject, duplicate: boolean): void {
     const item = parent.createDiv({ cls: "zd-project-tile", attr: { "data-project-id": project.id } });
     const open = item.createEl("button", {
       cls: "zd-project-open",
@@ -1879,7 +1832,6 @@ export class HomepageView extends ItemView {
     this.renderProjectIcon(open.createSpan({ cls: "zd-tile-icon" }), project);
     const info = open.createSpan({ cls: "zd-tile-text" });
     info.createSpan({ cls: "zd-tile-title", text: project.name });
-    const duplicate = this.allProjects.some(other => other.name === project.name && other.folderPath !== project.folderPath);
     const task = project.pendingTasks[0];
     const subtitle = duplicate ? project.folderPath : task?.text || project.type;
     info.createSpan({ text: subtitle, attr: { title: subtitle } });
@@ -1901,7 +1853,7 @@ export class HomepageView extends ItemView {
       attr: { type: "button", "aria-label": project.name + "详情" },
     });
     setIcon(details, "chevron-right");
-    details.onclick = () => void this.openProjectDetailPanel(project);
+    details.onclick = () => void this.openProjectDetailPanel(project, details);
   }
 
   // ── 图标集成 ──────────────────────────────────────────────
@@ -1925,127 +1877,97 @@ export class HomepageView extends ItemView {
 
   // ── 项目详情面板 ──────────────────────────────────────────
 
-  private async openProjectDetailPanel(project: HomepageProject): Promise<void> {
-    const tagColor = getProjectTypeColor(
-      project.type,
-      this.dependencies.settingsManager.getSettings().homepage.projectCategories,
-    );
+  private readonly projectPanels = new ContentPanels();
 
-    // 异步加载统计数据
-    const statsPromise = this.dependencies.statisticsService.getProjectOverviewStatistics(project.folderPath);
-
-    const overlay = this.app.workspace.containerEl.createDiv({ cls: "hp-detail-overlay" });
-    const panel = overlay.createDiv({ cls: "hp-detail-panel hp-detail-panel-enhanced" });
-
-    // 头部
-    const header = panel.createDiv({ cls: "hp-detail-header" });
-    const iconWrap = header.createDiv({ cls: "hp-detail-icon" });
-    this.renderProjectIcon(iconWrap, project);
-    const headerInfo = header.createDiv({ cls: "hp-detail-header-info" });
-    headerInfo.createEl("h2", { text: project.name, cls: "hp-detail-title" });
-    const metaRow = headerInfo.createDiv({ cls: "hp-detail-meta" });
-    metaRow.createSpan({ cls: "hp-detail-type-tag", text: project.type, attr: { style: `background: ${tagColor}18; color: ${tagColor}` } });
-    this.renderProjectStatusTag(metaRow, project.status);
-    metaRow.createSpan({ cls: "hp-detail-meta-text", text: `${project.taskDone}/${project.taskTotal} 任务完成` });
-
-    // 关闭按钮
-    const closeBtn = header.createDiv({ cls: "hp-detail-close", text: "×" });
-    closeBtn.addEventListener("click", () => overlay.remove());
-    overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
-
-    // 内容区域（可滚动）
-    const body = panel.createDiv({ cls: "hp-detail-body" });
-
-    const progressSection = body.createDiv({ cls: "hp-detail-progress" });
-    this.renderProjectProgress(progressSection, project);
-
-    // 描述
-    if (project.description) {
-      body.createDiv({ cls: "hp-detail-desc", text: project.description });
-    }
-
-    // 统计卡片（异步加载）
-    const statsContainer = body.createDiv({ cls: "hp-detail-stats" });
-    statsContainer.createDiv({ cls: "hp-detail-stats-loading", text: "加载统计数据..." });
-
-    statsPromise.then((stats) => {
-      if (!overlay.isConnected) return;
-      statsContainer.empty();
-      this.renderProjectStats(statsContainer, stats);
+  private openProjectDetailPanel(project: HomepageProject, trigger: HTMLElement): Promise<void> {
+    return this.projectPanels.open(this.app, {
+      key: JSON.stringify([project.id, project.folderPath]), title: project.name, trigger,
+      newWindow: this.shouldOpenPanelsInNewWindow(),
+      render: (host, close) => { this.renderProjectPreview(host, project, close); },
     });
-
-    // 待完成任务
-    if (project.pendingTasks.length > 0) {
-      const section = body.createDiv({ cls: "hp-detail-section" });
-      section.createDiv({ cls: "hp-detail-section-title", text: "待完成任务" });
-      for (const task of project.pendingTasks.slice(0, 5)) {
-        const row = section.createDiv({ cls: "hp-detail-task-row" });
-        const ri = row.createSpan({ cls: "homepage-icon" }); ri.innerHTML = SVG_ICON.circle;
-        row.createSpan({ cls: "hp-detail-task-text", text: task.text });
-        if (task.due) {
-          row.createSpan({
-            cls: "hp-detail-task-due",
-            text: task.dueTime ? `${task.due} ${task.dueTime}` : task.due,
-          });
-        }
-        row.addEventListener("click", () => {
-          overlay.remove();
-          void this.openProjectInNewTab(project.folderPath, project.id !== project.folderPath ? project.id : null);
-        });
-      }
-    }
-
-    // 最近编辑
-    if (project.recentFiles.length > 0) {
-      const section = body.createDiv({ cls: "hp-detail-section" });
-      section.createDiv({ cls: "hp-detail-section-title", text: "最近编辑" });
-      for (const file of project.recentFiles.slice(0, 5)) {
-        const row = section.createDiv({ cls: "hp-detail-file-row" });
-        const fi = row.createSpan({ cls: "homepage-icon" }); fi.innerHTML = SVG_ICON.fileText;
-        row.createSpan({ cls: "hp-detail-file-name", text: file.name });
-        row.createSpan({ cls: "hp-detail-file-time", text: this.formatRelativeTime(file.mtime) });
-        row.addEventListener("click", () => { overlay.remove(); this.openFile(file.path); });
-      }
-    }
-
-    // 底部操作
-    const actions = panel.createDiv({ cls: "hp-detail-actions" });
-    const openBtn = actions.createEl("a", { cls: "hp-detail-open-btn", text: "打开项目" });
-    openBtn.addEventListener("click", () => { overlay.remove(); void this.openProjectInNewTab(project.folderPath, project.id !== project.folderPath ? project.id : null); });
-
-    if (!findProjectHomeFile(this.app, project.folderPath)) {
-      const check = actions.createEl("button", { cls: "hp-detail-open-btn", text: "检查项目位置与身份", attr: { type: "button" } });
-      check.addEventListener("click", () => {
-        overlay.remove();
-        new ProjectMaintenanceModal(this.app, async () => { this.projectScanService.markDirty(); await this.loadProjects(); }).open();
-      });
-    }
-
-    setTimeout(() => closeBtn.focus(), 50);
   }
 
-  /**
-   * 渲染项目统计卡片
-   */
+  private renderProjectPreview(host: HTMLElement, project: HomepageProject, close: () => void): void {
+    const { panel, icon, heading, main, actions } = createContentPanel(host, {
+      title: project.name, subtitle: project.folderPath, actions: true,
+    });
+    panel.addClass("zd-preview");
+    panel.dataset.projectKind = detectProjectCategoryKind(project.type);
+    const meta = heading.createDiv({ cls: "zd-console-hero-meta" });
+    heading.prepend(meta);
+    meta.appendChild(icon);
+    this.renderProjectIcon(icon, project);
+    meta.createSpan({ cls: "zd-console-kind-pill", text: project.type || "未分类" });
+    this.renderProjectStatusTag(meta, project.status);
+    const stage = meta.createSpan({ cls: "zd-preview-stage", attr: { title: "项目阶段" } });
+    this.renderProjectProgress(stage, project, { compact: true });
+    const statsContainer = main.createDiv({ cls: "zd-preview-facts", text: "正在加载统计…" });
+    const statsPromise = this.dependencies.statisticsService.getProjectOverviewStatistics(project.folderPath);
+    if (project.description) main.createDiv({ cls: "zd-preview-description", text: project.description });
+
+    statsPromise.then((stats) => {
+      if (!panel.isConnected) return;
+      statsContainer.empty();
+      this.renderProjectStats(statsContainer, stats);
+    }).catch(() => {
+      if (panel.isConnected) statsContainer.setText("暂时无法加载统计数据");
+    });
+
+    const open = () => {
+      close();
+      void this.openProjectInNewTab(project.folderPath, project.id !== project.folderPath ? project.id : null);
+    };
+    const columns = main.createDiv({ cls: "zd-preview-columns" });
+    const tasks = panelSection(columns, "待完成任务", "list-checks");
+    if (project.taskTotal) {
+      const progress = calculateProjectProgress(project.status, project.taskDone, project.taskTotal);
+      const meter = tasks.createDiv({ cls: "zd-preview-meter" });
+      meter.createSpan({ text: `已完成 ${project.taskDone} / ${project.taskTotal}` });
+      const track = meter.createSpan({ cls: "zd-tile-track" });
+      track.style.setProperty("--task-ratio", progress.percent + "%");
+      if (!progress.isPaused) meter.createSpan({ text: progress.percent + "%" });
+    }
+    if (!project.pendingTasks.length) tasks.createDiv({ cls: "zd-panel-caption", text: "暂无待办" });
+    for (const task of project.pendingTasks.slice(0, 5)) {
+      const row = tasks.createEl("button", { cls: "zd-panel-row", attr: { type: "button", title: "打开项目 · " + task.text } });
+      setIcon(row.createSpan(), "circle");
+      row.createSpan({ text: task.text });
+      if (task.due) row.createEl("small", { text: task.dueTime ? task.due + " " + task.dueTime : task.due });
+      row.onclick = open;
+    }
+    const files = panelSection(columns, "最近编辑", "history");
+    main.appendChild(statsContainer);
+    if (!project.recentFiles.length) files.createDiv({ cls: "zd-panel-caption", text: "暂无最近编辑的文件" });
+    for (const file of project.recentFiles.slice(0, 5)) {
+      const row = files.createEl("button", { cls: "zd-panel-row", attr: { type: "button", title: file.path } });
+      setIcon(row.createSpan(), "file-text");
+      row.createSpan({ text: file.name });
+      row.createEl("small", { text: this.formatRelativeTime(file.mtime) });
+      row.onclick = () => { close(); this.openFile(file.path); };
+    }
+    if (!findProjectHomeFile(this.app, project.folderPath)) {
+      const check = actions!.createEl("button", { text: "检查项目位置与身份", attr: { type: "button" } });
+      check.onclick = () => {
+        close();
+        new ProjectMaintenanceModal(this.app, async () => { this.projectScanService.markDirty(); await this.loadProjects(); }).open(this.shouldOpenPanelsInNewWindow());
+      };
+    }
+    const openBtn = actions!.createEl("button", { cls: "mod-cta", attr: { type: "button" }, text: "打开项目" });
+    setIcon(openBtn.createSpan(), "arrow-up-right");
+    openBtn.onclick = open;
+    openBtn.focus({ preventScroll: true });
+  }
+
   private renderProjectStats(container: HTMLElement, stats: ProjectOverviewStatistics): void {
-    const grid = container.createDiv({ cls: "hp-detail-stats-grid" });
-
-    const items = [
-      { label: "文件", value: stats.totalFiles.toString(), icon: "fileText" },
-      { label: "笔记", value: stats.totalNotes.toString(), icon: "bookOpen" },
-      { label: "任务", value: `${stats.completedTasks}/${stats.totalTasks}`, icon: "checkSquare" },
-      { label: "字数", value: this.formatNumber(stats.totalWords), icon: "pencil" },
-      { label: "活跃天数", value: stats.activeDays.toString(), icon: "calendar" },
-      { label: "最后活跃", value: stats.lastActiveDate, icon: "clock" },
-    ];
-
-    for (const item of items) {
-      const card = grid.createDiv({ cls: "hp-detail-stat-card" });
-      const iconEl = card.createDiv({ cls: "hp-detail-stat-icon" });
-      iconEl.innerHTML = SVG_ICON[item.icon as keyof typeof SVG_ICON];
-      const info = card.createDiv({ cls: "hp-detail-stat-info" });
-      info.createDiv({ cls: "hp-detail-stat-value", text: item.value });
-      info.createDiv({ cls: "hp-detail-stat-label", text: item.label });
+    const facts = container.createEl("dl");
+    for (const [label, value] of [
+      ["文件", String(stats.totalFiles)], ["笔记", String(stats.totalNotes)],
+      ["字数", this.formatNumber(stats.totalWords)],
+      ["活跃天数", String(stats.activeDays)], ["最后活跃", stats.lastActiveDate],
+    ]) {
+      const pair = facts.createDiv();
+      pair.createEl("dt", { text: label });
+      pair.createEl("dd", { text: value });
     }
   }
 
@@ -2055,393 +1977,59 @@ export class HomepageView extends ItemView {
     return num.toString();
   }
 
-  private renderAllProjectsPanel(host: HTMLElement, projects: HomepageProject[], close: () => void): void {
-    host.addClass("zendian-homepage");
-    const panel = host.createDiv({ cls: "hp-all-panel hp-all-projects-panel" });
-    const activeProjects = projects.filter((project) => project.status !== "completed" && project.status !== "paused").length;
-    const progressProjects = projects.filter((project) => project.status !== "paused");
-    const averageProgress = progressProjects.length > 0
-      ? Math.round(progressProjects.reduce((sum, project) => sum + project.progress, 0) / progressProjects.length)
-      : 0;
-    const totalPendingTasks = projects.reduce((sum, project) => sum + Math.max(0, project.taskTotal - project.taskDone), 0);
-
-    const header = panel.createDiv({ cls: "hp-detail-header" });
-    const icon = header.createDiv({ cls: "hp-detail-icon" });
-    icon.innerHTML = SVG_ICON.folder;
-    const info = header.createDiv({ cls: "hp-detail-header-info" });
-    info.createEl("h2", { text: "全部项目", cls: "hp-detail-title" });
-    info.createDiv({
-      cls: "hp-detail-meta-text",
-      text: projects.length > 0 ? `${projects.length} 个项目 · ${activeProjects} 个进行中 · ${totalPendingTasks} 个待办` : "还没有扫描到项目",
-    });
-    const closeBtn = header.createEl("button", {
-      cls: "hp-detail-close",
-      text: "×",
-      attr: { type: "button", title: "关闭", "aria-label": "关闭全部项目" },
-    });
-    closeBtn.addEventListener("click", close);
-
-    const overview = panel.createDiv({ cls: "hp-all-project-overview" });
-    for (const item of [
-      { value: projects.length.toString(), label: "项目总数" },
-      { value: activeProjects.toString(), label: "推进中" },
-      { value: `${averageProgress}%`, label: "平均完成" },
-      { value: totalPendingTasks.toString(), label: "剩余待办" },
-    ]) {
-      const stat = overview.createDiv({ cls: "hp-all-project-stat" });
-      stat.createDiv({ cls: "hp-all-project-stat-value", text: item.value });
-      stat.createDiv({ cls: "hp-all-project-stat-label", text: item.label });
-    }
-
-    const body = panel.createDiv({ cls: "hp-all-body hp-all-project-body" });
-    if (!projects.length) {
-      body.createDiv({ cls: "homepage-empty-text", text: "暂无项目" });
-      return;
-    }
-
-    const grouped = new Map<string, HomepageProject[]>();
-    for (const project of projects) {
-      if (!grouped.has(project.type)) grouped.set(project.type, []);
-      grouped.get(project.type)!.push(project);
-    }
-
-    for (const [type, items] of grouped) {
-      const tagColor = getProjectTypeColor(
-        type,
-        this.dependencies.settingsManager.getSettings().homepage.projectCategories,
-      );
-      const group = body.createDiv({ cls: "hp-all-project-group" });
-      const groupHead = group.createDiv({ cls: "hp-all-group-head hp-all-project-group-head" });
-      const label = groupHead.createDiv({ cls: "hp-all-project-group-label" });
-      label.createSpan({ cls: "hp-all-group-dot", attr: { style: `background: ${tagColor}` } });
-      label.createSpan({ text: type });
-      groupHead.createSpan({ cls: "hp-all-project-group-count", text: `${items.length} 个` });
-
-      const grid = group.createDiv({ cls: "hp-all-project-grid" });
-      for (const project of items) {
-        const card = grid.createEl("button", {
-          cls: "hp-all-project-card",
-          attr: { type: "button", "aria-label": `打开项目 ${project.name}` },
-        });
-        const cardTop = card.createDiv({ cls: "hp-all-project-card-top" });
-        const iconEl = cardTop.createDiv({ cls: "homepage-project-icon" });
-        this.renderProjectIcon(iconEl, project);
-        const titleWrap = cardTop.createDiv({ cls: "hp-all-project-title-wrap" });
-        titleWrap.createDiv({ cls: "hp-all-project-name", text: project.name });
-        titleWrap.createDiv({ cls: "hp-all-project-path", text: project.folderPath });
-        const metaRow = cardTop.createDiv({ cls: "hp-all-project-meta-row" });
-        metaRow.createSpan({
-          cls: "homepage-project-type-tag",
-          text: project.type,
-          attr: { style: `background: ${tagColor}20; color: ${tagColor};` },
-        });
-        this.renderProjectStatusTag(metaRow, project.status);
-        const progress = card.createDiv({ cls: "hp-all-project-progress" });
-        this.renderProjectProgress(progress, project, { compact: true });
-        card.addEventListener("click", () => {
-          close();
-          this.openProjectDetailPanel(project);
-        });
-      }
-    }
-  }
-
-  // ── 查看全部面板 ──────────────────────────────────────────
-
-  private async showAllProjects(): Promise<void> {
-    const anchor = capturePanelAnchor(this.containerEl.ownerDocument.defaultView);
-    const settings = this.dependencies.settingsManager.getSettings();
-    const categories = settings.homepage.projectCategories;
-    const archiveFolder = settings?.homepage?.projectArchiveFolder || "99_归档";
-    const projects = await this.projectScanService.getProjects(categories, archiveFolder);
-    if (await this.openHomepagePopout({
-      title: "全部项目",
-      icon: "folder",
-      anchor,
-      size: { width: 620, height: 660 },
-      className: "zendian-homepage",
-      render: (container, api) => this.renderAllProjectsPanel(container, projects, api.close),
-    })) return;
-    let currentFilter: ProjectFilter = { ...DEFAULT_FILTER };
-    let searchQuery = "";
-
-      const projectTypes = Array.from(new Set(projects.map((project) => project.type))).filter(Boolean);
-      const activeProjects = projects.filter((project) => project.status !== "completed" && project.status !== "paused").length;
-      const progressProjects = projects.filter((project) => project.status !== "paused");
-      const averageProgress = progressProjects.length > 0
-        ? Math.round(progressProjects.reduce((sum, project) => sum + project.progress, 0) / progressProjects.length)
-        : 0;
-      const totalPendingTasks = projects.reduce((sum, project) => sum + Math.max(0, project.taskTotal - project.taskDone), 0);
-
-    const overlay = this.app.workspace.containerEl.createDiv({ cls: "hp-detail-overlay zendian-homepage" });
-    const panel = overlay.createDiv({ cls: "hp-all-panel hp-all-projects-panel" });
-    bindPanelAnchor(panel, anchor);
-
-    const header = panel.createDiv({ cls: "hp-detail-header" });
-    const icon = header.createDiv({ cls: "hp-detail-icon" });
-    icon.innerHTML = SVG_ICON.folder;
-    const info = header.createDiv({ cls: "hp-detail-header-info" });
-    info.createEl("h2", { text: "全部项目", cls: "hp-detail-title" });
-    info.createDiv({
-      cls: "hp-detail-meta-text",
-      text: projects.length > 0 ? `${projects.length} 个项目 · ${activeProjects} 个进行中 · ${totalPendingTasks} 个待办` : "还没有扫描到项目",
-    });
-    const closeBtn = header.createEl("button", {
-      cls: "hp-detail-close",
-      text: "×",
-      attr: { type: "button", title: "关闭", "aria-label": "关闭全部项目" },
-    });
-    closeBtn.addEventListener("click", () => overlay.remove());
-    overlay.addEventListener("click", (event) => { if (event.target === overlay) overlay.remove(); });
-
-    const overview = panel.createDiv({ cls: "hp-all-project-overview" });
-    const overviewItems = [
-      { value: projects.length.toString(), label: "项目总数" },
-      { value: activeProjects.toString(), label: "推进中" },
-      { value: `${averageProgress}%`, label: "平均完成" },
-      { value: totalPendingTasks.toString(), label: "剩余待办" },
-    ];
-    for (const item of overviewItems) {
-      const stat = overview.createDiv({ cls: "hp-all-project-stat" });
-      stat.createDiv({ cls: "hp-all-project-stat-value", text: item.value });
-      stat.createDiv({ cls: "hp-all-project-stat-label", text: item.label });
-    }
-
-    const tools = panel.createDiv({ cls: "hp-all-project-tools" });
-    const searchWrap = tools.createDiv({ cls: "hp-all-project-search" });
-    searchWrap.innerHTML = SVG_ICON.search;
-    const searchInput = searchWrap.createEl("input", {
-      cls: "hp-all-project-search-input",
-      attr: {
-        type: "search",
-        placeholder: "搜索项目名称、分类或路径",
-        "aria-label": "搜索项目",
-      },
-    });
-    const filterWrap = tools.createDiv({ cls: "hp-all-project-filter-wrap" });
-    const body = panel.createDiv({ cls: "hp-all-body hp-all-project-body" });
-
-    const renderResults = () => {
-      body.empty();
-      let visibleProjects = applyFilterAndSort(projects, currentFilter);
-      const query = searchQuery.trim().toLowerCase();
-      if (query) {
-        visibleProjects = visibleProjects.filter((project) => {
-          const haystack = `${project.name} ${project.type} ${project.folderPath} ${project.description}`.toLowerCase();
-          return haystack.includes(query);
-        });
-      }
-
-      if (visibleProjects.length === 0) {
-        const empty = body.createDiv({ cls: "hp-all-project-empty" });
-        empty.createDiv({ cls: "homepage-empty-text", text: projects.length === 0 ? "暂无项目" : "没有符合条件的项目" });
-        empty.createDiv({ cls: "homepage-empty-hint", text: projects.length === 0 ? "新建项目后会出现在这里" : "试着放宽筛选或换个关键词" });
-        return;
-      }
-
-      const grouped = new Map<string, HomepageProject[]>();
-      for (const project of visibleProjects) {
-        if (!grouped.has(project.type)) grouped.set(project.type, []);
-        grouped.get(project.type)!.push(project);
-      }
-
-      for (const [type, items] of grouped) {
-        const tagColor = getProjectTypeColor(
-          type,
-          this.dependencies.settingsManager.getSettings().homepage.projectCategories,
-        );
-        const group = body.createDiv({ cls: "hp-all-project-group" });
-        const groupHead = group.createDiv({ cls: "hp-all-group-head hp-all-project-group-head" });
-        const label = groupHead.createDiv({ cls: "hp-all-project-group-label" });
-        label.createSpan({ cls: "hp-all-group-dot", attr: { style: `background: ${tagColor}` } });
-        label.createSpan({ text: type });
-        groupHead.createSpan({ cls: "hp-all-project-group-count", text: `${items.length} 个` });
-
-        const grid = group.createDiv({ cls: "hp-all-project-grid" });
-        for (const project of items) {
-          const card = grid.createEl("button", {
-            cls: "hp-all-project-card",
-            attr: { type: "button", "aria-label": `打开项目 ${project.name}` },
-          });
-
-          const cardTop = card.createDiv({ cls: "hp-all-project-card-top" });
-          const iconEl = cardTop.createDiv({ cls: "homepage-project-icon" });
-          this.renderProjectIcon(iconEl, project);
-          const titleWrap = cardTop.createDiv({ cls: "hp-all-project-title-wrap" });
-          const titleLine = titleWrap.createDiv({ cls: "hp-all-project-title-line" });
-          titleLine.createDiv({ cls: "hp-all-project-name", text: project.name });
-          const metaRow = cardTop.createDiv({ cls: "hp-all-project-meta-row" });
-          metaRow.createSpan({
-            cls: "homepage-project-type-tag",
-            text: project.type,
-            attr: { style: `background: ${tagColor}20; color: ${tagColor};` },
-          });
-          this.renderProjectStatusTag(metaRow, project.status);
-          titleWrap.createDiv({ cls: "hp-all-project-path", text: project.folderPath });
-
-          const progress = card.createDiv({ cls: "hp-all-project-progress" });
-          this.renderProjectProgress(progress, project, { compact: true });
-
-          card.addEventListener("click", () => {
-            overlay.remove();
-            this.openProjectDetailPanel(project);
-          });
-        }
-      }
-    };
-
-    renderProjectFilterBar(filterWrap, currentFilter, projectTypes, (nextFilter) => {
-      currentFilter = nextFilter;
-      renderResults();
-    });
-    searchInput.addEventListener("input", () => {
-      searchQuery = searchInput.value;
-      renderResults();
-    });
-
-    renderResults();
-    setTimeout(() => searchInput.focus(), 50);
-  }
-
   // ── 新建项目弹窗 ──────────────────────────────────────────
 
-  private async openProjectCreateModal(): Promise<void> {
-    if (await this.openProjectCreateWindow()) return;
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("zendian-shared-modal");
-    modal.open();
-    this.renderProjectCreateForm(modal.contentEl, () => modal.close());
-  }
+  private openingProject = false;
 
-  private renderProjectCreateForm(host: HTMLElement, close: () => void): void {
-    const settings = this.dependencies.settingsManager.getSettings();
-    const cats = settings.homepage.projectCategories;
-    const categoryNames = cats.map((c) => c.name);
-
-    let draft: ProjectFormDraft = {
-      name: "",
-      category: categoryNames[0] || "未分类",
-      parentPath: cats[0] ? getProjectCategoryFolder(cats[0]) : "",
-      summary: "",
-      notes: "",
-    };
-    let validationError = "";
-    let conflictNotice = "";
-    let saving = false;
-
-    const getSubfolders = (categoryName: string) => {
-      const cat = cats.find((c) => c.name === categoryName);
-      return (cat ? settings.homepage.projectSubfolders[cat.number] ?? [] : []).map((tpl) => ({
-        name: getProjectSubfolderName(tpl),
-        icon: tpl.icon,
-      }));
-    };
-
-    const renderCreateForm = () => {
-      const cat = cats.find((c) => c.name === draft.category);
-      const parentPath = draft.parentPath ?? (cat ? getProjectCategoryFolder(cat) : "");
-      const subfolders = getSubfolders(draft.category);
-      const preview = previewProjectCreation(this.app, {
-        name: draft.name,
-        parentPath,
-        subfolders,
-        existingProjectPaths: this.allProjects.map((p) => p.folderPath),
-      });
-      renderProjectFormPanel(host, {
-        mode: "create",
-        draft: { ...draft, parentPath },
-        categories: categoryNames.length ? categoryNames : ["课程", "研究", "竞赛", "技能", "生活", "通用"],
-        previewTree: preview.tree,
-        previewPath: (name, path) => previewProjectCreation(this.app, {
-          name, parentPath: path, subfolders, existingProjectPaths: this.allProjects.map(project => project.folderPath),
-        }),
-        conflictNotice: conflictNotice || preview.conflict,
-        validationError: validationError || undefined,
-        saving,
-        onChange: (patch) => {
-          const nextCat = patch.category ? cats.find((c) => c.name === patch.category) : undefined;
-          draft = {
-            ...draft,
-            ...patch,
-            ...(nextCat && !("parentPath" in patch) ? { parentPath: getProjectCategoryFolder(nextCat) } : {}),
-          };
-          const hadBanner = Boolean(validationError || conflictNotice);
-          validationError = "";
-          conflictNotice = "";
-          if (hadBanner || "category" in patch) renderCreateForm();
-        },
-        onCancel: () => close(),
-        onSubmit: () => {
-          if (saving) return;
-          if (!draft.name.trim()) {
-            validationError = "请输入项目名称";
-            renderCreateForm();
-            return;
-          }
-          const latestCat = cats.find((c) => c.name === draft.category);
-          const targetParent = draft.parentPath ?? (latestCat ? getProjectCategoryFolder(latestCat) : "");
-          const check = previewProjectCreation(this.app, {
-            name: draft.name,
-            parentPath: targetParent,
-            subfolders: getSubfolders(draft.category),
-            existingProjectPaths: this.allProjects.map((p) => p.folderPath),
-          });
-          if (check.conflict) {
-            conflictNotice = check.conflict;
-            renderCreateForm();
-            return;
-          }
-          saving = true;
-          renderCreateForm();
-          void (async () => {
-            try {
-              const res = await new ProjectCreationService(this.app).create({
-                name: draft.name,
-                parentPath: targetParent,
-                category: draft.category,
-                description: draft.summary,
-                notes: draft.notes,
-                icon: "lucide-folder",
-                subfolders: getSubfolders(draft.category),
-              });
-              this.projectScanService.markDirty();
-              await this.loadProjects();
-              new Notice(`项目已创建：${res.path}`);
-              close();
-            } catch (error) {
-              validationError = error instanceof Error ? error.message : String(error);
-              saving = false;
-              renderCreateForm();
-            }
-          })();
-        },
-      });
-    };
-
-    renderCreateForm();
-  }
-
-  private async openProjectCreateWindow(): Promise<boolean> {
-    if (!this.shouldOpenPanelsInNewWindow()) return false;
-    const sourceWindow = activeWindow;
-    const anchor = capturePanelAnchor(activeWindow);
-    let createdLeaf: WorkspaceLeaf | null = null;
+  private async openProjectCreateModal(trigger: HTMLElement): Promise<void> {
+    if (this.openingProject || creationBusy.has(this.app)) return;
+    this.openingProject = true;
     try {
       const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_PROJECT_CREATE)[0];
       if (existing) {
         await this.app.workspace.revealLeaf(existing);
-        return true;
+        return;
       }
-      const leaf = createdLeaf = this.app.workspace.getLeaf("window");
-      await leaf.setViewState({ type: VIEW_TYPE_PROJECT_CREATE, active: true });
-      try { placePanelWindow(leaf.view.containerEl.ownerDocument.defaultView, { width: 540, height: 650 }, anchor, undefined, sourceWindow); }
-      catch (error) { console.warn("[Homepage] Could not position project window.", error); }
-      void this.app.workspace.revealLeaf(leaf);
-      return true;
-    } catch (error) {
-      if (createdLeaf) { try { await createdLeaf.detach(); } catch (cleanupError) { console.warn("[Homepage] Failed to close popout.", cleanupError); } }
-      console.warn("[Homepage] Failed to open project create popout, falling back to modal.", error);
-      return false;
+      if (panelUsesWindow(this.shouldOpenPanelsInNewWindow())) {
+        const sourceWindow = trigger.ownerDocument.defaultView ?? activeWindow;
+        const anchor = capturePanelAnchor(sourceWindow);
+        let leaf: WorkspaceLeaf | undefined;
+        try {
+          const draft = creationDrafts.get(this.app);
+          const cat = this.dependencies.settingsManager.getSettings().homepage.projectCategories.find(c => c.name === draft?.category);
+          leaf = this.app.workspace.getLeaf("window");
+          await leaf.setViewState({ type: VIEW_TYPE_PROJECT_CREATE, active: true, state: draft ? {
+            name: draft.name, number: draft.number, selectedIcon: draft.icon, typeFolder: cat ? getProjectCategoryFolder(cat) : "",
+            description: draft.summary, notes: draft.notes, parentPath: draft.parentPath,
+          } : {} });
+          if (leaf.view.getViewType() !== VIEW_TYPE_PROJECT_CREATE) throw new Error("新建项目窗口未就绪");
+          await this.app.workspace.revealLeaf(leaf);
+          creationTriggers.set(leaf, trigger);
+          try { placePanelWindow(leaf.view.containerEl.ownerDocument.defaultView, { width: 760, height: 560 }, anchor, undefined, sourceWindow); }
+          catch (error) { console.warn("[Homepage] Could not position project window.", error); }
+          return;
+        } catch (error) {
+          if (leaf) { try { leaf.detach(); } catch (cleanupError) { console.warn("[Homepage] 清理新建窗口失败", cleanupError); } }
+          console.warn("[Homepage] 新建项目窗口不可用，改用弹窗", error);
+        }
+      }
+      if (!trigger.isConnected) return;
+      await this.projectPanels.open(this.app, {
+        key: "create-project", title: "新建项目", trigger, newWindow: false,
+        render: (host, close) => {
+          const settings = this.dependencies.settingsManager;
+          const cat = settings.getSettings().homepage.projectCategories[0];
+          const draft = creationDrafts.get(this.app) ?? {
+            name: "", category: cat?.name ?? "未分类", parentPath: cat ? getProjectCategoryFolder(cat) : "", summary: "", notes: "",
+          };
+          mountProjectCreation(host, this.app, settings, this.allProjects, draft, {
+            close,
+            created: () => { this.projectScanService.markDirty(); void this.loadProjects(); },
+          });
+        },
+      });
+    } finally {
+      this.openingProject = false;
     }
   }
 
@@ -2615,54 +2203,50 @@ export class HomepageView extends ItemView {
     }
   }
 
-  private async openTaskCreateModal(): Promise<void> {
-    if (!this.allProjects.length) {
-      new Notice("暂无可添加任务的项目");
-      return;
-    }
-
-    if (await this.openTaskCreateWindow()) return;
-    const projects = [...this.allProjects];
-    const projectSnapshot = new Map(projects.map(project => [project.folderPath, project]));
-    new HomepageTaskCreateModal(this.app, projects, async (projectPath, text, due, dueTime, priority, startDate) => {
-      const project = projectSnapshot.get(projectPath);
-      const success = await this.dependencies.taskSyncService.addTask(projectPath, text, {
-        created: formatDate(new Date()),
-        startDate: startDate || undefined,
-        due: due || undefined,
-        dueTime: dueTime || undefined,
-        priority,
-        expectedProjectId: project && project.id !== project.folderPath ? project.id : null,
+  private async openTaskCreateModal(trigger: HTMLElement): Promise<void> {
+    if (quickTaskOpening.has(this.app) || quickTaskSaving.has(this.app)) return;
+    quickTaskOpening.add(this.app);
+    try {
+      const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_HOMEPAGE_TASK_CREATE)[0];
+      if (existing) { await revealReadyPanel(this.app, existing); return; }
+      if (!this.allProjects.length) { new Notice("暂无可添加任务的项目"); return; }
+      if (panelUsesWindow(this.shouldOpenPanelsInNewWindow()) && await this.openTaskCreateWindow(trigger)) return;
+      const draft = quickTaskDrafts.get(this.app) ?? {
+        projectPath: "", projectId: null, text: "", startDate: "", due: "", dueTime: "", priority: "medium",
+      };
+      let destroy: (() => void) | undefined;
+      await this.projectPanels.open(this.app, {
+        key: "quick-task", size: QUICK_TASK_SIZE, title: "快速新建任务", trigger, newWindow: false,
+        render: (host, close) => {
+          const form = mountQuickTask(host, this.app, [...this.allProjects], draft, this.dependencies.taskSyncService,
+            close, () => {}, () => {}, () => Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]));
+          destroy = form.destroy;
+          return form.back;
+        },
+        onClose: () => destroy?.(),
       });
-      if (!success) {
-        new Notice("添加失败，请检查项目主页文件");
-        return false;
-      }
-      new Notice("待办已添加");
-      await Promise.all([this.loadTodos(), this.loadDailyReviewStats(), this.loadProjects()]);
-      return true;
-    }).open();
+    } finally { quickTaskOpening.delete(this.app); }
   }
 
-  private async openTaskCreateWindow(): Promise<boolean> {
-    if (!this.shouldOpenPanelsInNewWindow()) return false;
+  private async openTaskCreateWindow(trigger: HTMLElement): Promise<boolean> {
     const sourceWindow = activeWindow;
     const anchor = capturePanelAnchor(activeWindow);
     let createdLeaf: WorkspaceLeaf | null = null;
     try {
-      const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_HOMEPAGE_TASK_CREATE)[0];
-      if (existing) {
-        await this.app.workspace.revealLeaf(existing);
-        return true;
-      }
       const leaf = createdLeaf = this.app.workspace.getLeaf("window");
-      await leaf.setViewState({ type: VIEW_TYPE_HOMEPAGE_TASK_CREATE, active: true });
-      try { placePanelWindow(leaf.view.containerEl.ownerDocument.defaultView, { width: 500, height: 520 }, anchor, undefined, sourceWindow); }
+      quickTaskTriggers.set(leaf, trigger);
+      await leaf.setViewState({ type: VIEW_TYPE_HOMEPAGE_TASK_CREATE, active: true, state: { ...quickTaskDrafts.get(this.app) } });
+      if (leaf.view.getViewType() !== VIEW_TYPE_HOMEPAGE_TASK_CREATE) throw new Error("任务窗口未就绪");
+      try { placePanelWindow(leaf.view.containerEl.ownerDocument.defaultView, QUICK_TASK_SIZE, anchor, undefined, sourceWindow); }
       catch (error) { console.warn("[Homepage] Could not position task window.", error); }
-      void this.app.workspace.revealLeaf(leaf);
+      await revealReadyPanel(this.app, leaf);
       return true;
     } catch (error) {
-      if (createdLeaf) { try { await createdLeaf.detach(); } catch (cleanupError) { console.warn("[Homepage] Failed to close popout.", cleanupError); } }
+      if (createdLeaf) {
+        quickTaskTriggers.delete(createdLeaf);
+        try { await createdLeaf.detach(); }
+        catch (cleanupError) { console.warn("[ZENdian] Failed to close task window.", cleanupError); }
+      }
       console.warn("[Homepage] Failed to open task create popout, falling back to modal.", error);
       return false;
     }
@@ -2905,28 +2489,26 @@ export class HomepageView extends ItemView {
     if (!container) return;
 
     container.empty();
-    const previousButton = this.containerEl.querySelector('[data-section="sticky-notes"] [data-sticky-previous]') as HTMLButtonElement | null;
-    const nextButton = this.containerEl.querySelector('[data-section="sticky-notes"] [data-sticky-next]') as HTMLButtonElement | null;
-    const counter = this.containerEl.querySelector('[data-section="sticky-notes"] [data-sticky-counter]');
+    const renderId = ++this.stickyRenderId;
+    const navigation = this.containerEl.querySelector<HTMLElement>('[data-section="sticky-notes"] .homepage-sticky-navigation');
+    const counter = navigation?.querySelector("[data-sticky-counter]");
+    if (navigation) navigation.hidden = notes.length <= 1;
+    if (counter && notes.length <= 1) counter.textContent = "";
 
     if (notes.length === 0) {
       const empty = container.createDiv({ cls: "homepage-sticky-empty" });
       empty.createDiv({ cls: "homepage-empty-text", text: "暂无灵感速记" });
       empty.createDiv({ cls: "homepage-empty-hint", text: "点击右上角「+」记录第一条灵感" });
-      if (counter) counter.textContent = "0 / 0";
-      if (previousButton) previousButton.disabled = true;
-      if (nextButton) nextButton.disabled = true;
+      this.currentStickyIndex = 0;
       return;
     }
 
     this.currentStickyIndex = Math.min(Math.max(this.currentStickyIndex, 0), notes.length - 1);
-    await this.hydrateStickyNote(notes[this.currentStickyIndex]);
-    if (generation !== this.renderGeneration || !container.isConnected) return;
-    this.renderStickyNote(container as HTMLElement, notes[this.currentStickyIndex]);
-    if (counter) counter.textContent = `${this.currentStickyIndex + 1} / ${notes.length}`;
-    const navigationDisabled = notes.length <= 1;
-    if (previousButton) previousButton.disabled = navigationDisabled;
-    if (nextButton) nextButton.disabled = navigationDisabled;
+    const note = notes[this.currentStickyIndex];
+    await this.hydrateStickyNote(note);
+    if (renderId !== this.stickyRenderId || generation !== this.renderGeneration || !container.isConnected) return;
+    this.renderStickyNote(container as HTMLElement, note);
+    if (counter && notes.length > 1) counter.textContent = `${this.currentStickyIndex + 1} / ${notes.length}`;
   }
 
   private cycleStickyNote(direction: -1 | 1): void {
@@ -2939,12 +2521,19 @@ export class HomepageView extends ItemView {
   private renderStickyNote(
     parent: HTMLElement,
     note: HomepageQuickNote,
-    onChanged?: () => void,
+    onChanged?: (deleted: boolean) => void,
   ): void {
     const noteEl = parent.createDiv({
       cls: "homepage-sticky-note homepage-sticky-note--plain",
     });
 
+    noteEl.tabIndex = 0;
+    noteEl.setAttribute("aria-label", `${note.label || "无标题"}，按回车编辑`);
+    noteEl.addEventListener("keydown", (event) => {
+      if (event.target !== noteEl || event.key !== "Enter") return;
+      event.preventDefault();
+      this.beginStickyInlineEdit(note, noteEl, onChanged);
+    });
     noteEl.createDiv({ cls: "homepage-sticky-label", text: note.label || "无标题" });
     const noteText = noteEl.createDiv({
       cls: `homepage-sticky-text zc-inline-markdown markdown-preview-view markdown-rendered${note.content ? "" : " is-placeholder"}`,
@@ -2952,22 +2541,22 @@ export class HomepageView extends ItemView {
     if (note.content) {
       void MarkdownRenderer.render(this.app, note.content, noteText, note.path || "", this);
     } else {
-      noteText.textContent = "双击添加速记内容…";
+      noteText.textContent = "点击添加速记内容…";
     }
 
     let clickTimer: number | null = null;
     noteEl.addEventListener("dblclick", (event) => {
-      if ((event.target as HTMLElement).closest(".homepage-sticky-delete")) return;
+      if ((event.target as HTMLElement).closest(".homepage-sticky-delete,.homepage-sticky-editor")) return;
       if (clickTimer !== null) window.clearTimeout(clickTimer);
       if (note.path) void this.openFile(note.path);
     });
 
     noteEl.addEventListener("click", (event) => {
-      if ((event.target as HTMLElement).closest(".homepage-sticky-delete")) return;
+      if ((event.target as HTMLElement).closest(".homepage-sticky-delete,.homepage-sticky-editor")) return;
       if (clickTimer !== null) window.clearTimeout(clickTimer);
       clickTimer = window.setTimeout(() => {
         clickTimer = null;
-        this.beginStickyInlineEdit(note, noteEl, onChanged);
+        if (noteEl.isConnected) this.beginStickyInlineEdit(note, noteEl, onChanged);
       }, 220);
     });
 
@@ -2991,15 +2580,15 @@ export class HomepageView extends ItemView {
         await this.dataService.deleteQuickNote(note.id);
       }
       void this.loadStickyNotes();
-      onChanged?.();
+      onChanged?.(true);
     });
   }
 
-  private beginStickyInlineEdit(note: HomepageQuickNote, noteEl: HTMLElement, onChanged?: () => void): void {
+  private beginStickyInlineEdit(note: HomepageQuickNote, noteEl: HTMLElement, onChanged?: (deleted: boolean) => void): void {
     if (noteEl.querySelector(".homepage-sticky-editor")) return;
     const textEl = noteEl.querySelector(".homepage-sticky-text") as HTMLElement | null;
     if (!textEl) return;
-    const editor = document.createElement("textarea");
+    const editor = noteEl.ownerDocument.createElement("textarea");
     editor.className = "homepage-sticky-editor";
     editor.value = note.content || "";
     editor.placeholder = "记录此刻的想法…";
@@ -3007,152 +2596,144 @@ export class HomepageView extends ItemView {
     editor.focus();
     editor.setSelectionRange(editor.value.length, editor.value.length);
 
+    const original = note.content ?? "";
+    const source = this.app.vault.getAbstractFileByPath(note.path);
     let finished = false;
     const finish = async (save: boolean): Promise<void> => {
       if (finished) return;
       finished = true;
-      if (save && editor.value !== (note.content || "")) {
-        note.content = editor.value;
-        const file = this.app.vault.getAbstractFileByPath(note.path);
-        if (file instanceof TFile) await this.app.vault.modify(file, editor.value);
-        else await this.app.vault.create(note.path, editor.value);
-        onChanged?.();
+      if (save && editor.value !== original) {
+        const value = editor.value;
+        editor.readOnly = true;
+        try {
+          const file = this.app.vault.getAbstractFileByPath(note.path);
+          if (file !== source) throw new Error("速记位置已变化，未覆盖文件");
+          if (file instanceof TFile) {
+            await this.app.vault.process(file, current => {
+              if (current !== original) throw new Error("速记已在其他位置修改，未覆盖文件");
+              return value;
+            });
+          } else {
+            await this.app.vault.create(note.path, value);
+          }
+          note.content = value;
+          if (!this.getInspirationNotesFolder()) await this.dataService.save();
+          onChanged?.(false);
+        } catch (error) {
+          finished = false;
+          editor.readOnly = false;
+          new Notice(error instanceof Error ? error.message : "速记保存失败");
+          return;
+        }
       }
+      this.cancelStickyEdit.delete(editor);
       const replacement = noteEl.createDiv({
         cls: `homepage-sticky-text zc-inline-markdown markdown-preview-view markdown-rendered${note.content ? "" : " is-placeholder"}`,
       });
       if (note.content) {
         void MarkdownRenderer.render(this.app, note.content, replacement, note.path || "", this);
       } else {
-        replacement.textContent = "双击添加速记内容…";
+        replacement.textContent = "点击添加速记内容…";
       }
+      const returnFocus = editor.ownerDocument.activeElement === editor;
       editor.replaceWith(replacement);
+      if (returnFocus) noteEl.focus({ preventScroll: true });
     };
+    this.cancelStickyEdit.set(editor, () => void finish(false));
     editor.addEventListener("blur", () => { void finish(true); });
     editor.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
       if (event.key === "Escape") { event.preventDefault(); void finish(false); }
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); void finish(true); }
     });
   }
 
-  private async showAllStickyNotes(): Promise<void> {
-    const anchor = capturePanelAnchor(this.containerEl.ownerDocument.defaultView);
-    if (await this.openHomepagePopout({
-      title: "全部灵感速记",
-      icon: "sticky-note",
-      anchor,
-      size: { width: 540, height: 630 },
-      className: "zendian-homepage",
-      render: (container, api) => {
-        const panel = container.createDiv({ cls: "hp-all-panel hp-all-sticky-panel" });
-        const header = panel.createDiv({ cls: "hp-detail-header" });
-        const icon = header.createDiv({ cls: "hp-detail-icon" });
-        icon.innerHTML = SVG_ICON.stickyNote;
-        const info = header.createDiv({ cls: "hp-detail-header-info" });
-        info.createEl("h2", { cls: "hp-detail-title", text: "全部灵感速记" });
-        const meta = info.createDiv({ cls: "hp-detail-meta-text" });
-        const closeButton = header.createEl("button", {
-          cls: "hp-detail-close",
-          text: "×",
-          attr: { type: "button", title: "关闭", "aria-label": "关闭全部便签" },
+  private readonly notePanels = new ContentPanels();
+  private readonly cancelStickyEdit = new WeakMap<HTMLTextAreaElement, () => void>();
+  private noteDraft?: { label: string; folder: string; fixed: string };
+  private refreshStickyList?: () => void;
+
+  private async showAllStickyNotes(trigger: HTMLElement): Promise<void> {
+    let generation = 0;
+    await this.notePanels.open(this.app, {
+      key: "sticky-list", title: "全部灵感速记", trigger, newWindow: this.shouldOpenPanelsInNewWindow(),
+      size: { width: 500, height: 560 },
+      render: host => {
+        const { panel, heading, main } = createContentPanel(host, {
+          title: "全部灵感速记", icon: "sticky-note",
         });
-        closeButton.addEventListener("click", api.close);
-        const body = panel.createDiv({ cls: "hp-all-body hp-all-sticky-body homepage-sticky-grid" });
-        const renderNotes = async (): Promise<void> => {
-          const notes = this.getStickyNotes();
-          body.empty();
-          meta.textContent = `${notes.length} 条速记`;
-          if (notes.length === 0) {
-            body.createDiv({ cls: "homepage-empty-text", text: "暂无灵感速记" });
-            return;
-          }
+        panel.addClasses(["zd-project-tool", "zd-sticky-list"]);
+        const count = heading.createDiv({ cls: "zd-panel-caption" });
+        const scroll = main.parentElement!;
+        const render = async () => {
+          const token = ++generation;
+          const notes = [...this.getStickyNotes()];
+          const top = scroll.scrollTop;
+          main.empty();
+          count.setText(`${notes.length} 条速记`);
+          if (!notes.length) main.createDiv({ cls: "homepage-empty-text", text: "暂无灵感速记" });
           for (const note of notes) {
-            await this.hydrateStickyNote(note);
-            this.renderStickyNote(body, note, () => { void renderNotes(); });
+            try { await this.hydrateStickyNote(note); }
+            catch {
+              if (token !== generation) return;
+              main.createEl("p", { text: `无法读取：${note.label}` });
+              continue;
+            }
+            if (token !== generation) return;
+            this.renderStickyNote(main, note, deleted => {
+              if (deleted) void render();
+              else void this.loadStickyNotes();
+            });
           }
+          scroll.scrollTop = top;
         };
-        void renderNotes();
+        this.refreshStickyList = () => {
+          if (!main.querySelector(".homepage-sticky-editor")) void render();
+        };
+        void render();
+        return () => {
+          const editor = main.querySelector<HTMLTextAreaElement>(".homepage-sticky-editor");
+          if (!editor) return false;
+          this.cancelStickyEdit.get(editor)?.();
+          return true;
+        };
       },
-    })) return;
-
-    const overlay = this.app.workspace.containerEl.createDiv({ cls: "hp-detail-overlay zendian-homepage" });
-    const panel = overlay.createDiv({ cls: "hp-all-panel hp-all-sticky-panel" });
-    bindPanelAnchor(panel, anchor);
-    const header = panel.createDiv({ cls: "hp-detail-header" });
-    const icon = header.createDiv({ cls: "hp-detail-icon" });
-    icon.innerHTML = SVG_ICON.stickyNote;
-    const info = header.createDiv({ cls: "hp-detail-header-info" });
-    info.createEl("h2", { cls: "hp-detail-title", text: "全部灵感速记" });
-    const meta = info.createDiv({ cls: "hp-detail-meta-text" });
-    const closeButton = header.createEl("button", {
-      cls: "hp-detail-close",
-      text: "×",
-      attr: { type: "button", title: "关闭", "aria-label": "关闭全部便签" },
+      onClose: () => { generation++; this.refreshStickyList = undefined; },
     });
-    closeButton.addEventListener("click", () => overlay.remove());
-    overlay.addEventListener("click", (event) => { if (event.target === overlay) overlay.remove(); });
-
-    const body = panel.createDiv({ cls: "hp-all-body hp-all-sticky-body homepage-sticky-grid" });
-    const renderNotes = async () => {
-      const notes = this.getStickyNotes();
-      body.empty();
-      meta.textContent = `${notes.length} 条速记`;
-      if (notes.length === 0) {
-        body.createDiv({ cls: "homepage-empty-text", text: "暂无灵感速记" });
-        return;
-      }
-      for (const note of notes) {
-        await this.hydrateStickyNote(note);
-        this.renderStickyNote(body, note, () => { void renderNotes(); });
-      }
-    };
-
-    void renderNotes();
-    setTimeout(() => closeButton.focus(), 50);
   }
 
-  private async saveQuickNote(data: Omit<HomepageQuickNote, "id">, existing?: HomepageQuickNote): Promise<void> {
-      const existingFile = this.app.vault.getAbstractFileByPath(data.path);
-      if (existingFile instanceof TFolder) {
-        throw new Error("目标位置存在同名文件夹");
-      }
-      let content = data.content || "";
-      if (existingFile instanceof TFile) {
-        content = await this.app.vault.read(existingFile);
-      } else {
-        await this.app.vault.create(data.path, content);
-      }
-      const fixedFolder = this.getInspirationNotesFolder();
-      if (existing && !fixedFolder) {
-        await this.dataService.updateQuickNote(existing.id, { ...data, content });
-      } else if (!existing && !fixedFolder) {
-        await this.dataService.addQuickNote(data.label, data.path, data.color, content);
-        this.currentStickyIndex = Math.max(0, this.dataService.getQuickNotes().length - 1);
-      }
-      if (fixedFolder) this.currentStickyIndex = 0;
-      void this.loadStickyNotes();
-  }
-
-  private async openQuickNoteModal(existing?: HomepageQuickNote): Promise<void> {
+  private async saveQuickNote(data: Omit<HomepageQuickNote, "id">): Promise<void> {
+    const existingFile = this.app.vault.getAbstractFileByPath(data.path);
+    if (existingFile instanceof TFolder) throw new Error("目标位置存在同名文件夹");
     const fixedFolder = this.getInspirationNotesFolder();
-    const opened = await this.openHomepagePopout({
-      title: existing ? "编辑灵感速记" : "新建灵感速记",
-      icon: "sticky-note",
-      size: { width: 500, height: 480 },
-      render: (container, api) => {
-        const form = renderQuickNoteForm(
-          this.app,
-          container,
-          (data) => this.saveQuickNote(data, existing),
-          existing,
-          fixedFolder,
-          api.close,
-        );
-        return () => form.destroy();
+    let content = data.content || "";
+    if (existingFile instanceof TFile) content = await this.app.vault.read(existingFile);
+    else await this.app.vault.create(data.path, content);
+    if (!fixedFolder) {
+      await this.dataService.addQuickNote(data.label, data.path, data.color, content);
+      this.currentStickyIndex = Math.max(0, this.dataService.getQuickNotes().length - 1);
+    } else this.currentStickyIndex = 0;
+    void this.loadStickyNotes();
+  }
+
+  private async openQuickNoteModal(trigger: HTMLElement): Promise<void> {
+    const fixed = this.getInspirationNotesFolder();
+    let form: QuickNoteFormController | undefined;
+    await this.notePanels.open(this.app, {
+      key: "sticky-create", title: "新建灵感速记", trigger,
+      newWindow: this.shouldOpenPanelsInNewWindow(), size: { width: 480, height: 424 },
+      render: (host, close) => {
+        const draft = this.noteDraft?.fixed === fixed ? this.noteDraft : { label: "", folder: fixed, fixed };
+        form = new QuickNoteFormController(this.app, async data => {
+          if (fixed !== this.getInspirationNotesFolder()) throw new Error("速记目录已变化，请重新打开");
+          await this.saveQuickNote(data);
+          this.refreshStickyList?.();
+        }, draft, () => { this.noteDraft = draft; }, () => { this.noteDraft = undefined; close(); });
+        form.render(host);
+        return () => form?.back() ?? false;
       },
+      onClose: () => form?.destroy(),
     });
-    if (opened) return;
-    new QuickNoteModal(this.app, (data) => this.saveQuickNote(data, existing), existing, fixedFolder).open();
   }
 
   // ── 每日回顾统计 ──────────────────────────────────────────
@@ -3596,7 +3177,7 @@ export class HomepageView extends ItemView {
   }
 
   /** P2 全局跨项目目录树：类别 → 项目 → 子文件夹 → 文件，可不经项目主页直达章节 */
-  private renderDirectoryPage(content: HTMLElement, drawer: HTMLElement): void {
+  private renderDirectoryPage(content: HTMLElement): void {
     const bar = content.createDiv({ cls: "zd-directory-tools" });
     const modes = bar.createDiv({ cls: "zd-segmented" });
     const listMode = modes.createEl("button", { cls: "zc-timeline-filter", text: "项目", attr: { type: "button" } });
@@ -3605,31 +3186,24 @@ export class HomepageView extends ItemView {
       attr: { type: "search", placeholder: "搜索项目、文件夹或章节文件名", "aria-label": "搜索目录" },
     });
     const create = bar.createEl("button", { cls: "zd-btn-primary", text: "+ 新建项目", attr: { type: "button" } });
-    create.onclick = async () => {
-      if (await this.openProjectCreateWindow()) return;
-      if (drawer.hidden) {
-        drawer.hidden = false;
-        this.renderProjectCreateForm(drawer, () => {
-          drawer.hidden = true;
-          drawer.empty();
-        });
-      }
-      drawer.scrollIntoView({ block: "nearest" });
-    };
+    create.onclick = () => void this.openProjectCreateModal(create);
     const finder = content.createDiv({ cls: "zd-project-finder" });
+    const totals = finder.createDiv({ cls: "zd-finder-totals", attr: { "aria-label": "全部项目统计" } });
     const filters = finder.createDiv({ cls: "zd-finder-filters" });
     const summary = finder.createDiv({ cls: "zd-finder-summary" });
     const results = finder.createDiv({ cls: "zd-finder-results" });
     let category = "";
     let status = "";
+    let order: ProjectFilter["sortBy"] | "" = "";
     let recent = false;
     let browsing = false;
     const renderList = () => {
       const pins = projectPins(this.app);
       const visits = projectVisits(this.app);
-      const matches = findProjects(this.allProjects, search.value, category)
+      let matches = findProjects(this.allProjects, search.value, category)
         .filter(p => (!status || p.status === status) && (!recent || visits.has(p.id)));
       if (recent) matches.sort((a, b) => (visits.get(b.id) ?? 0) - (visits.get(a.id) ?? 0));
+      else if (order) matches = sortProjects(matches, order);
       else if (!search.value.trim()) matches.sort((a, b) => Number(pins.has(b.id)) - Number(pins.has(a.id)));
       const names = new Map<string, number>();
       for (const p of this.allProjects) names.set(p.name, (names.get(p.name) ?? 0) + 1);
@@ -3645,7 +3219,6 @@ export class HomepageView extends ItemView {
         const pinned = pins.has(project.id);
         const pin = entry.createEl("button", { cls: "zd-finder-pin", attr: {
           type: "button", "aria-pressed": String(pinned), title: pinned ? "取消置顶" : "置顶项目",
-          "aria-label": (pinned ? "取消置顶 " : "置顶 ") + project.name + " " + project.folderPath,
         } });
         setIcon(pin, "pin");
         pin.onclick = () => {
@@ -3658,8 +3231,16 @@ export class HomepageView extends ItemView {
         };
         pin.dataset.project = project.id;
         const row = entry.createEl("button", { cls: "zd-finder-row", attr: {
-          type: "button", title: project.folderPath, "aria-label": "打开项目 " + project.name + " " + project.folderPath,
+          type: "button", title: "项目快览 · " + project.folderPath,
         } });
+        // Obsidian turns aria-label into a second tooltip. Keep the full accessible names separately.
+        for (const button of [pin, row]) {
+          const action = button === pin ? (pinned ? "取消置顶" : "置顶") : "项目快览";
+          const label = entry.createSpan({ text: `${action} ${project.name} ${project.folderPath}` });
+          label.hidden = true;
+          label.id = "zd-finder-label-" + globalThis.crypto.randomUUID();
+          button.setAttribute("aria-labelledby", label.id);
+        }
         const main = row.createSpan({ cls: "zd-finder-main" });
         this.renderProjectIcon(main.createSpan({ cls: "zd-tile-icon" }), project);
         const info = main.createSpan({ cls: "zd-finder-info" });
@@ -3679,10 +3260,22 @@ export class HomepageView extends ItemView {
         const time = recent ? visits.get(project.id) : project.updatedAt;
         row.createSpan({ cls: "zd-finder-time", text: time ? formatRel(time) : "—",
           attr: { title: time ? new Date(time).toLocaleString() : "" } });
-        row.onclick = () => void this.openProjectInNewTab(project.folderPath, project.id === project.folderPath ? null : project.id);
+        row.onclick = () => void this.openProjectDetailPanel(project, row);
       }
     };
     const renderFilters = () => {
+      const projects = this.allProjects;
+      const progressing = projects.filter(p => p.status !== "paused");
+      const average = progressing.length ? Math.round(progressing.reduce((sum, p) => sum + p.progress, 0) / progressing.length) : 0;
+      totals.empty();
+      for (const [label, value] of [
+        ["全部项目", projects.length], ["进行中", progressing.filter(p => p.status !== "completed").length],
+        ["平均完成", average + "%"], ["剩余待办", projects.reduce((sum, p) => sum + Math.max(0, p.taskTotal - p.taskDone), 0)],
+      ]) {
+        const metric = totals.createDiv();
+        metric.createSpan({ text: String(label) });
+        metric.createEl("strong", { text: String(value) });
+      }
       const counts = new Map<string, number>();
       for (const p of this.allProjects) counts.set(p.type, (counts.get(p.type) ?? 0) + 1);
       if (!counts.has(category)) category = "";
@@ -3700,6 +3293,7 @@ export class HomepageView extends ItemView {
         attr: { type: "button", "aria-pressed": String(recent) } });
       recentButton.onclick = () => {
         recent = !recent;
+        sort.disabled = recent;
         recentButton.setAttribute("aria-pressed", String(recent));
         renderList();
       };
@@ -3710,8 +3304,13 @@ export class HomepageView extends ItemView {
       select.value = status;
       if (select.selectedIndex < 0) select.value = status = "";
       select.onchange = () => { status = select.value; renderList(); };
-      const overview = filters.createEl("button", { cls: "zd-finder-overview", text: "项目总览", attr: { type: "button", title: "查看项目统计与筛选" } });
-      overview.onclick = () => void this.showAllProjects();
+      const sort = filters.createEl("select", { attr: { "aria-label": "项目排序" } });
+      for (const [value, text] of [["", "默认排序"], ["activity", "最近活跃"], ["time", "创建时间"], ["name", "项目名称"]]) {
+        sort.createEl("option", { text, attr: { value } });
+      }
+      sort.value = order;
+      sort.disabled = recent;
+      sort.onchange = () => { order = sort.value as typeof order; renderList(); };
     };
     const host = content.createDiv({ cls: "zc-dir-tree-host" });
 

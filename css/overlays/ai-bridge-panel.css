@@ -437,15 +437,6 @@ button.zd-ai-btn--ghost:hover:not(:disabled) {
 }
 .zd-brief-line { display: grid; grid-template-columns: 3.5em minmax(0,1fr); margin-top: 6px; }
 .zd-brief-line span { color: var(--text-muted); }
-.zd-brief-plan {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  border-top: 1px solid var(--background-modifier-border);
-  margin-top: 8px;
-  padding-top: 8px;
-}
 button.zd-brief-link {
   flex: none;
   max-width: 100%;
@@ -496,13 +487,11 @@ button.zd-brief-link:hover { background: var(--background-modifier-active-hover)
 .zd-plan-days button[aria-pressed="true"] strong { color: var(--text-accent); }
 .zd-plan-days button:hover { background: var(--background-modifier-active-hover); }
 
-.zd-project-brief summary strong,
-.zd-brief-plan strong {
+.zd-project-brief summary strong {
   color: var(--text-normal);
   font-weight: 600;
 }
 .zd-project-brief summary:hover strong { color: var(--text-accent); }
-.zd-brief-plan .zd-brief-link { margin: 0; }
 
 .zd-chain-risks {
   margin-top: 10px;

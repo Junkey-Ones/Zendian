@@ -4,6 +4,7 @@ import type { ModelPickerCallbacks } from '@/shared/toolbar/types';
 export type ToolbarSettings = ChatSettings & Record<string, unknown>;
 
 export interface ToolbarCallbacks extends ModelPickerCallbacks {
+  executionMode?:()=>{mode:string;legacy:boolean;locked:boolean;steward:boolean}|undefined;
   onServiceTierChange: (serviceTier: string) => Promise<void>;
   onPermissionModeChange: (mode: string) => Promise<void>;
   getSettings: () => ToolbarSettings;

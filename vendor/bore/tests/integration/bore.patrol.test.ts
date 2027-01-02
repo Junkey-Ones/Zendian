@@ -114,7 +114,8 @@ it('opens only the recommended stable ID and rejects stale, revoked and duplicat
   const read=vi.fn(async(f:TFile)=>JSON.stringify({schemaVersion:2,name:'同名',projectId:duplicate?'b':f.path[0],
     tasks:[{id:'t',text:'任务',completed:false}],deliverables:[]}));
   Object.assign(app.vault,{getFiles:()=>files,getFileByPath:(path:string)=>files.find(f=>f.path===path),read,process});
-  Object.assign(app.workspace,{getLeaf:()=>({openFile})});
+  const openRecommendedTask=vi.fn();
+  Object.assign(app.workspace,{getLeaf:()=>({openFile,view:{openRecommendedTask}})});
   const registry=new ProjectRegistry(app as unknown as ConstructorParameters<typeof ProjectRegistry>[0]);
   Object.assign(gateway,{openProject:registry.openRecommendation.bind(registry)});
   const result={pending:1,overdue:0,riskCount:0,focus:{projectId:'b',taskId:'t',coordinate:false}};
@@ -123,6 +124,7 @@ it('opens only the recommended stable ID and rejects stale, revoked and duplicat
   const go=patrol.navigation()!;
   await go();
   expect(openFile).toHaveBeenCalledWith(files[1]);
+  expect(openRecommendedTask).toHaveBeenCalledWith("b","t");
   duplicate=true;
   await expect(go()).rejects.toThrow();
   duplicate=false;
@@ -491,6 +493,7 @@ it('consents through settings, sends only the preview, displays usage, revokes a
   const {mock,end}=fakeHttp();
   const panel=document.createElement('div');
   renderStewardSettings(panel,patrol,gateway,()=>config());
+  panel.querySelector<HTMLSelectElement>('select[aria-label="分析方式"]')!.value='rank';
   const select=panel.querySelector('select[aria-label="后台提供商及模型"]') as HTMLSelectElement;
   select.selectedIndex=1;
   select.dispatchEvent(new Event('change'));
@@ -603,6 +606,7 @@ it.each(['send','rotate','permission'])('requires explicit compatibility before 
   onTestFinished(()=>panel.remove());
   let settings=config(custom);
   renderStewardSettings(panel,patrol,gateway,()=>settings);
+  panel.querySelector<HTMLSelectElement>('select[aria-label="分析方式"]')!.value='rank';
   const select=panel.querySelector('select[aria-label="后台提供商及模型"]') as HTMLSelectElement;
   select.selectedIndex=1;
   select.dispatchEvent(new Event('change'));
@@ -777,4 +781,283 @@ it('limits the quick entry to a manual preview and rejects a closed dialog',asyn
   await vi.advanceTimersByTimeAsync(10);
   expect(mock).not.toHaveBeenCalled();
   expect(patrol.remaining).toBe(2);
+});
+
+it('uses the authorized patrol route once, restores evidence locally and drops it on revocation',async()=>{
+  const {patrol,actions,gateway,app,overview}=adviceFixture();
+  const {mock,end}=fakeHttp(200,{content:[{type:'text',text:good}]});
+  const panel=document.createElement('div');
+  renderStewardSettings(panel,patrol,gateway,()=>config());
+  const mode=panel.querySelector<HTMLSelectElement>('select[aria-label="分析方式"]')!;
+  expect(mode.value).toBe('auto');
+  const select=panel.querySelector<HTMLSelectElement>('select[aria-label="后台提供商及模型"]')!;
+  select.selectedIndex=1;
+  select.dispatchEvent(new Event('change'));
+  await vi.advanceTimersByTimeAsync(5);
+  const body=panel.querySelector('pre')!.textContent!;
+  Array.from(panel.querySelectorAll('button')).find(b=>b.textContent?.includes('付费并启用'))!.click();
+  await vi.advanceTimersByTimeAsync(5);
+  expect(patrol.enabled).toBe(false);
+  expect(mock).not.toHaveBeenCalled();
+  const first=patrol.run();
+  expect(patrol.run()).toBe(first);
+  expect(await first).toMatchObject({providerCalls:1});
+  expect(JSON.parse(end.mock.calls[0][0])).toEqual(JSON.parse(body));
+  expect(patrol.reportFor(actions)).toMatchObject({ai:true,receipt:{calls:1,reason:'advised',usage:'输入 80 / 输出 2 token'}});
+  expect(await patrol.run()).toMatchObject({providerCalls:0});
+  const restored=new StewardPatrol(app,gateway,undefined,overview);
+  onTestFinished(()=>restored.stop());
+  expect(restored.selectedAnalysis).toBeUndefined();
+  expect(restored.adviceFor(actions)?.[0].index).toBe(1);
+  expect(restored.adviceFor(actions.slice().reverse())).toBeUndefined();
+  restored.invalidate(true);
+  expect(restored.reportFor(actions)).toBeUndefined();
+  expect(mock).toHaveBeenCalledOnce();
+});
+
+import {setup} from './boreLab';
+import {boreProjectGateway} from '../../../../src/services/bore-project-gateway';
+it('shares one gateway task query between global and scoped reports and skips unchanged work',async()=>{
+  const {app}=fixture();
+  const lab=setup();
+  Object.assign(lab.permissions,{allowReadProject:true,allowReadNotes:true,scope:'all-projects'});
+  Object.assign(app.vault,{getFiles:()=>lab.rows.map(r=>r.file),read:lab.app.vault.read});
+  const query=vi.fn(lab.api.queryTasks);
+  lab.gateway=boreProjectGateway({...lab.api,queryTasks:query},undefined,path=>lab.rows.find(r=>r.id===path)?.file.stat.mtime);
+  const patrol=new StewardPatrol(app,lab.gateway.patrol,undefined,lab.gateway.overview.bind(lab.gateway));
+  onTestFinished(()=>patrol.stop());
+  const route=patrolOptions(()=>config())[0];
+  const {mock}=fakeHttp(200,{content:[{type:'text',text:good}]});
+  patrol.selectAnalysis({...route,advice:route});
+  expect(await patrol.run()).toMatchObject({status:'changed',providerCalls:1});
+  expect(await patrol.run()).toMatchObject({status:'unchanged',providerCalls:0});
+  expect(query).toHaveBeenCalledOnce();
+  const global=await lab.gateway.overview();
+  expect(patrol.adviceFor(global.actions)?.[0].index).toBe(1);
+  const scoped=await lab.gateway.overview('B');
+  expect(patrol.reportFor(scoped.actions,'B')).toMatchObject({ai:false,lines:[{index:0}]});
+  expect(patrol.reportFor(scoped.actions,'A')).toBeUndefined();
+  lab.rows[1].file.stat.mtime++;
+  expect(patrol.reportFor(scoped.actions,'B')).toBeUndefined();
+  expect(mock).toHaveBeenCalledOnce();
+});
+
+it('keeps local lines on a failed scheduled analysis without a second request',async()=>{
+  const {patrol,actions,route}=adviceFixture();
+  const {mock}=fakeHttp(503);
+  patrol.selectAnalysis({...route,advice:route});
+  patrol.setEnabled(true);
+  await vi.advanceTimersByTimeAsync(1001);
+  expect(patrol.reportFor(actions)).toMatchObject({ai:false,receipt:{reason:'failed',calls:1}});
+  expect(patrol.adviceFor(actions)).toBeUndefined();
+  expect(patrol.remaining).toBe(0);
+  await patrol.run();
+  expect(mock).toHaveBeenCalledOnce();
+  patrol.setEnabled(false);
+});
+
+import type {BatchRoute} from '@/app/projects/PatrolBatch';
+
+import {patrolDecision} from '../../../../src/services/memory-search';
+function batchFixture(){
+  const {app}=fixture();
+  const {gateway,rows,permissions,api,app:lab}=setup();
+  Object.assign(permissions,{allowReadProject:true,allowReadNotes:true,scope:'all-projects'});
+  Object.assign(gateway.patrol,{decision:(home:string,data:Parameters<typeof patrolDecision>[2])=>patrolDecision(lab,home,data)});
+  rows[0].raw=JSON.stringify({...JSON.parse(rows[0].raw),workMemory:[{id:'local',reason:'确认',updatedAt:'2026-12-01',state:'decision',text:'先校验单位'}]});
+  Object.assign(app.vault,{getFiles:()=>rows.map(r=>r.file),read:async(f:TFile)=>rows.find(r=>r.file===f)!.raw});
+  const execute=vi.fn<BatchRoute['execute']>(async({items,projects},_signal,_authorized,start)=>{
+    start();
+    return {groups:[items,...projects].map(group=>group.map((_,index)=>({index,text:'复核数据单位'}))),
+      usage:{inputTokens:1800,outputTokens:650,totalTokens:2450}};
+  });
+  const batch={provider:'fixture · High',valid:()=>true,execute};
+  const create=()=>{
+    const patrol=new StewardPatrol(app,gateway.patrol,undefined,gateway.overview.bind(gateway),()=>batch);
+    onTestFinished(()=>patrol.stop());
+    return patrol;
+  };
+  return {app,api,create,patrol:create(),batch,gateway,rows,execute};
+}
+
+it('previews real scoped evidence and publishes one scheduled report shared across tabs and reloads',async()=>{
+  const {create,patrol,batch,gateway,execute}=batchFixture();
+  const panel=document.body.appendChild(document.createElement('div'));
+  onTestFinished(()=>panel.remove());
+  renderStewardSettings(panel,patrol,gateway.patrol,()=>({}));
+  const select=panel.querySelector<HTMLSelectElement>('select[aria-label="后台提供商及模型"]')!;
+  select.value=batch.provider;
+  select.dispatchEvent(new Event('change'));
+  await vi.advanceTimersByTimeAsync(5);
+  expect(panel.querySelector('pre')?.textContent).toContain('先校验单位');
+  expect(panel.querySelector('pre')?.textContent).toContain('校验A');
+  expect(execute).not.toHaveBeenCalled();
+  Array.from(panel.querySelectorAll('button')).find(b=>b.textContent?.includes('本次加载期间自动分析'))!.click();
+  expect(patrol.enabled).toBe(false);
+  patrol.setEnabled(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(execute).toHaveBeenCalledOnce();
+  const global=await gateway.overview();
+  const local=await gateway.overview('B');
+  const report=patrol.reportFor(global.actions);
+  expect(report).toMatchObject({ai:true,receipt:{calls:1,meter:{totalTokens:2450}}});
+  expect(report?.runId).toBe(patrol.messages().at(-1)?.id);
+  expect(patrol.reportFor(local.actions,'B')).toMatchObject({ai:true,runId:report?.runId,revision:report?.revision});
+  gateway.invalidateAccess();
+  expect(patrol.reportFor(local.actions,'B')).toBeUndefined();
+  const fresh=await gateway.overview('B');
+  const restored=create();
+  expect(restored.selectedAnalysis).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(5);
+  expect(restored.reportFor(fresh.actions,'B')?.lines[0].text).toBe('复核数据单位');
+  expect(await restored.run()).toMatchObject({status:'unchanged',providerCalls:0});
+  expect(execute).toHaveBeenCalledOnce();
+});
+
+it.each(['grant','home','stop'])('rejects late batch results after %s changes',async(change)=>{
+  const {patrol,batch,execute,rows,gateway}=batchFixture();
+  let finish!:()=>void;
+  const hold=new Promise<void>(resolve=>finish=resolve);
+  execute.mockImplementationOnce(async({items,projects},_signal,_authorized,start)=>{
+    start();await hold;
+    return {groups:[items,...projects].map(group=>group.map((_,index)=>({index,text:'不应出现此建议'}))),
+      usage:{inputTokens:2000,outputTokens:600,totalTokens:2600}};
+  });
+  const preview=await patrol.previewBatch(batch);
+  const run=preview.enable(true);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(execute).toHaveBeenCalledOnce();
+  if(change==='grant')patrol.invalidate(true);
+  if(change==='stop')patrol.stop();
+  if(change==='home'){rows[0].file.stat.mtime++;patrol.invalidate();}
+  finish();
+  await run;
+  expect(patrol.reportFor((await gateway.overview()).actions)?.ai).not.toBe(true);
+  expect(patrol.selectedAnalysis).toBeUndefined();
+});
+
+it('sends only the changed project plus the global candidates and preserves the other source time',async()=>{
+  const {patrol,batch,gateway,rows,execute}=batchFixture();
+  (await patrol.previewBatch(batch)).enable();
+  await patrol.run();
+  const scoped=await gateway.overview('B');
+  const before=patrol.reportFor(scoped.actions,'B');
+  await vi.advanceTimersByTimeAsync(3000);
+  rows[0].raw=rows[0].raw.replace('校验A','复核A');
+  rows[0].file.stat.mtime++;
+  patrol.invalidate();
+  expect(await patrol.run()).toMatchObject({providerCalls:1});
+  expect(execute.mock.calls[1][0].projects.map(group=>group[0].projectId)).toEqual(['A']);
+  const after=patrol.reportFor(scoped.actions,'B');
+  expect(after?.at).toBe(before?.at);
+  expect(after?.runId).not.toBe(before?.runId);
+  expect(patrol.remaining).toBe(0);
+});
+
+it('keeps cross-year ranges, point dates and unscheduled evidence local to the calendar',async()=>{
+  const {gateway,rows,execute}=batchFixture();
+  vi.setSystemTime(new Date(2026,11,31,12));
+  const row=rows[0];
+  row.raw=JSON.stringify({...JSON.parse(row.raw),tasks:[
+    {id:'span',startDate:'2026-12-31',due:'2027-01-02'},
+    {id:'point',due:'2027-01-01'},
+    {id:'start',startDate:'2027-01-02'},
+    {id:'later'}, {id:'past',due:'2026-12-30'}, {id:'done',completed:true}
+  ].map(t=>({text:'排期'+t.id,completed:false,...t}))});
+  const snapshot=await gateway.overview('A',false,false,true);
+  expect(snapshot.week.map(d=>d.scheduled)).toEqual([1,2,2,0,0,0,0]);
+  expect(snapshot.agenda?.map(({item,start,end})=>[item.taskId,start,end])).toEqual([
+    ['span','2026-12-31','2027-01-02'],['point','2027-01-01','2027-01-01'],
+    ['start','2027-01-02','2027-01-02'],['later',undefined,undefined]
+  ]);
+  const previous=await gateway.overview('A',false,false,true,-1);
+  expect(previous.week[6]).toMatchObject({day:'2026-12-30',scheduled:1,deadlines:1});
+  expect(previous.agenda?.map(row=>row.item.taskId)).toEqual(['later','past']);
+  expect(await gateway.overview('A')).not.toHaveProperty('agenda');
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it('binds scheduled weekly advice to its verified decision across reload, edit and source deletion',async()=>{
+  const {patrol,batch,rows,execute,gateway,create}=batchFixture();
+  const row=rows[0];
+  const edit=(label:string)=>{
+    const data=JSON.parse(row.raw);
+    data.tasks[0].text='整理周报';
+    Object.assign(data.workMemory[0],{text:'周报采用方案'+label,source:row.note.path,sourceMtime:row.note.stat.mtime});
+    data.workMemory.push({id:'other',state:'decision',text:'旅游先订票',updatedAt:'2026-12-02',reason:'无关'});
+    row.raw=JSON.stringify(data);
+  };
+  edit('A');
+  execute.mockImplementation(async({items,projects,verify},_signal,_authorized,start)=>{
+    expect(await verify?.()).toBe(true);
+    start();
+    const label=projects[0][0].facts?.decision;
+    return {groups:[items,...projects].map(group=>group.map((task,index)=>({index,text:task.projectId==='A'?label!:'独立建议'}))),
+      usage:{inputTokens:100,outputTokens:20,totalTokens:120}};
+  });
+  (await patrol.previewBatch(batch)).enable();
+  patrol.setEnabled(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  const tasks=(await gateway.overview('A')).actions;
+  const other=(await gateway.overview('B')).actions;
+  const current=(p=patrol)=>p.reportFor(tasks,'A')?.lines[0]?.text;
+  expect(current()).toBe('周报采用方案A');
+  const before=patrol.reportFor(other,'B')?.at;
+  const restored=create();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(current(restored)).toBe('周报采用方案A');
+  restored.stop();
+  await vi.advanceTimersByTimeAsync(3600000);
+  expect(execute).toHaveBeenCalledOnce();
+  expect(patrol.watchesDecision(row.note.path)).toBe(true);
+  row.note.stat.mtime++;
+  patrol.invalidate();
+  expect(current()).toBeUndefined();
+  edit('B');
+  patrol.invalidate();
+  await vi.advanceTimersByTimeAsync(3600000);
+  expect(current()).toBe('周报采用方案B');
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(execute.mock.calls[1][0].projects).toHaveLength(1);
+  expect(patrol.reportFor(other,'B')?.at).toBe(before);
+  row.note.path='deleted.md';
+  patrol.invalidate();
+  const cold=create();
+  await vi.advanceTimersByTimeAsync(5);
+  for(const p of [patrol,cold]){
+    expect(current(p)).toBeUndefined();
+    expect(p.reportFor(other,'B')?.lines[0].text).toBe('独立建议');
+    expect(p.history().at(-1)?.summary).toBeUndefined();
+    expect(p.messages().some(e=>e.current)).toBe(false);
+    expect(p.adviceFor((await gateway.overview()).actions)).toBeUndefined();
+  }
+  expect(execute).toHaveBeenCalledTimes(2);
+});
+
+it('drops an in-flight decision even when the project file and task timestamps do not change',async()=>{
+  const {patrol,batch,execute,rows,gateway,create}=batchFixture();
+  const row=rows[0],data=JSON.parse(row.raw);
+  Object.assign(data.workMemory[0],{source:row.note.path,sourceMtime:17,text:'校验周报方案A'});
+  row.raw=JSON.stringify(data);
+  execute.mockImplementationOnce(async({items,projects,verify},_signal,_authorized,start)=>{
+    start();
+    expect(projects[0][0].facts?.decision).toContain('方案A');
+    row.note.stat.mtime++;
+    expect(await verify?.()).toBe(false);
+    Object.assign(data.workMemory[0],{sourceMtime:18,text:'校验周报方案B'});
+    row.raw=JSON.stringify(data);
+    return {groups:[items,...projects].map(group=>group.map((_,index)=>({index,text:'旧方案A'}))),
+      usage:{inputTokens:100,outputTokens:20,totalTokens:120}};
+  });
+  (await patrol.previewBatch(batch)).enable();
+  expect(await patrol.run()).toMatchObject({status:'stale'});
+  const cold=create();
+  await vi.advanceTimersByTimeAsync(5);
+  const tasks=(await gateway.overview()).actions;
+  expect(cold.reportFor(tasks)).toBeUndefined();
+  expect(patrol.reportFor(tasks)).toBeUndefined();
+  cold.stop();
+  await patrol.run();
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(execute.mock.calls[1][0].projects[0][0].facts?.decision).toContain('方案B');
 });

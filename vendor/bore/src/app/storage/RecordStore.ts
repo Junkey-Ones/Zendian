@@ -47,6 +47,10 @@ export class RecordStore<T extends { readonly id: string }> {
     return { records, invalidCount: read.length - records.length };
   }
 
+  protected readRecord(id: string): Promise<T | null> {
+    return this.#read(this.#path(id), id);
+  }
+
   async save(record: T): Promise<void> {
     await this.adapter.ensureManagedFolder(this.folder);
     await this.adapter.writeManagedFile(this.#path(record.id), `${JSON.stringify(record, null, 2)}\n`);

@@ -1,50 +1,83 @@
-import { type App, Notice, setIcon } from 'obsidian';
+import { Notice, setIcon } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
-import { type ProfileInput, ProfileNameError, type Profiles, type ProfileSetup } from '@/core/types/Profile';
+import { type Profile, ProfileChangedError, type ProfileInput, ProfileNameError, type Profiles, type ProfileSetup } from '@/core/types/Profile';
 import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
-import { EditorModal, FieldError } from '@/shared/modals/EditorModal';
+import type { FeatureHost } from '@/features/FeatureHost';
+import { FieldError } from '@/shared/modals/EditorModal';
 import { describeProfile, profileChoices, profileModelLabel, profileModels } from '@/shared/profiles/profileOptions';
 
 interface ProfileEditorHost {
-  app: App;
+  openBorePanel?: FeatureHost['openBorePanel'];
   settings: Readonly<ClaudianSettings>;
   profiles: Profiles;
 }
 
 const recordOf = (initial?: ProfileInput | ProfileSetup) => initial && 'name' in initial ? initial : undefined;
 
-/** Laid out as the composer the profile sets up: its prompt is the message, over the model, effort and permission mode. */
-export class ProfileEditor extends EditorModal {
+const drafts = new WeakMap<HTMLElement, { source: string; input: ProfileInput }>();
+const triggers = new WeakMap<HTMLElement, number>();
+const pending = new WeakSet<HTMLElement>();
+let nextId = 0;
+
+export class ProfileEditor {
+  private saving = false;
+  private finished = false;
+  private disposed = false;
+  private keepDraft?: () => void;
+
   constructor(
     private readonly host: ProfileEditorHost,
     private readonly initial?: ProfileInput | ProfileSetup,
-    private readonly onSaved?: () => void,
-  ) {
-    super(host.app, t(recordOf(initial)?.id ? 'settings.profiles.title' : 'settings.profiles.add'), 'claudian-profile-modal');
+    private readonly onSaved?: (saved: Profile) => void,
+    private readonly source?: Profile,
+  ) {}
+
+  open(trigger: HTMLElement): void {
+    if (!this.host.openBorePanel || !trigger.isConnected || pending.has(trigger)) return;
+    const original = recordOf(this.initial);
+    if (!triggers.has(trigger)) triggers.set(trigger, ++nextId);
+    const key = original?.id ? 'profile:edit:' + original.id : 'profile:create:' + triggers.get(trigger);
+    const title = t(original?.id ? 'settings.profiles.title' : 'settings.profiles.add');
+    let first: HTMLInputElement | undefined;
+    void this.host.openBorePanel({
+      kind: 'profile', key, title, trigger,
+      mount: (main, actions, close) => {
+        first = this.mount(trigger, main, actions, close);
+        first.focus();
+        return () => this.saving;
+      },
+      dispose: () => {
+        this.disposed = true;
+        if (!this.finished) this.keepDraft?.();
+      },
+    }).then(() => {
+      if (!first || first.ownerDocument === trigger.ownerDocument) return;
+      trigger.ownerDocument.defaultView?.setTimeout(() => {
+        if (first?.isConnected && first.ownerDocument.activeElement === first.ownerDocument.body) first.focus();
+      }, 250);
+    }).catch(() => new Notice(t('settings.profiles.failure')));
   }
 
-  onOpen(): void {
-    const { initial, contentEl } = this;
-    contentEl.classList.add('zendian-settings-wrapper', 'zd-settings-layout', 'zd-bore-native');
+  private mount(trigger: HTMLElement, main: HTMLElement, actions: HTMLElement, close: () => void) {
+    const source = JSON.stringify(this.initial ?? null);
+    const draft = drafts.get(trigger);
+    const initial = draft?.source === source ? draft.input : this.initial;
     const record = recordOf(initial);
-    const head = contentEl.createDiv({ cls: 'claudian-profile-head' });
-    const tile = head.createDiv({ cls: 'claudian-profile-tile', attr: { 'aria-hidden': 'true' } });
-    const about = head.createDiv({ cls: 'claudian-profile-about' });
     const nameLabel = t('settings.profiles.name');
+    const about = main.createEl('label', { cls: 'zd-profile-field' });
+    about.createSpan({text: nameLabel});
     const input = about.createEl('input', {
-      cls: 'zd-profile-name', attr: { type: 'text', 'aria-label': nameLabel, placeholder: nameLabel },
+      cls: 'zd-profile-name', attr: { type: 'text', 'aria-label': nameLabel, required: 'true' },
     });
     input.value = record?.name ?? '';
     const nameError = new FieldError(input, about);
-    const description = this.#text(about, t('settings.profiles.description'), record?.description, 'claudian-profile-description');
-
-    const composer = contentEl.createDiv({ cls: 'zendian-section-card zd-settings-card' });
-    const prompt = this.#text(composer, t('settings.profiles.prompt'), record?.prompt, 'claudian-profile-prompt');
+    const description = this.#text(main, t('settings.profiles.description'), record?.description, 2);
+    const bar = main.createDiv({ cls: 'zd-profile-options' });
+    const prompt = this.#text(main, t('settings.profiles.prompt'), record?.prompt, 5);
     prompt.setAttribute('aria-description', t('settings.profiles.hint'));
-    const bar = composer.createDiv({ cls: 'setting-item-control' });
-    contentEl.createDiv({ cls: 'claudian-editor-note', text: t('settings.profiles.hint'), attr: { 'aria-hidden': 'true' } });
+    main.createDiv({ cls: 'zd-panel-caption', text: t('settings.profiles.hint') });
 
     const { settings } = this.host;
     const models = profileModels(settings);
@@ -68,16 +101,19 @@ export class ProfileEditor extends EditorModal {
 
     const effort = this.#choice(bar, t('settings.profiles.effort'));
     const permission = this.#choice(bar, t('chat.permissionMode.label'));
-    permission.el.addClass('claudian-profile-permission');
     setIcon(permission.icon, 'shield-check');
     const drawEffort = () => drawLevel(effort.icon, effort.select.selectedIndex, effort.select.options.length);
     effort.select.addEventListener('change', drawEffort);
     const selectedModel = () => model.value ? models[Number(model.value)] : undefined;
+    const signature = (options: ReturnType<typeof profileChoices>) =>
+      JSON.stringify([options.efforts.map(o => o.value), options.modes.map(o => o.value)]);
+    let shownChoices: string | undefined;
     let previousProvider: string | undefined;
     const updateChoices = (initialSetup?: ReturnType<typeof profileChoices> | null) => {
       const selected = selectedModel();
       const setup = initialSetup ?? (selected && profileChoices(settings, selected.providerId, selected.value));
       // An unavailable profile has no setup to show, but a replacement model must still keep its choices.
+      shownChoices = setup && signature(setup);
       const next = setup ?? initial;
       const keeps = (options: readonly { value: string }[] | undefined, value: string) =>
         next?.providerId === previousProvider && !!options?.some(option => option.value === value);
@@ -88,59 +124,89 @@ export class ProfileEditor extends EditorModal {
       // A closed menu reads out only the option, not the group that names its provider.
       model.setAttribute('aria-description', selected?.providerLabel ?? '');
       const logo = selected ? selected.providerIcon : current?.icon;
-      for (const [parent, size] of [[tile, 26], [modelIcon, 14]] as const) {
-        parent.empty();
-        if (logo) {
-          createProviderIconSvg(logo, {
-            width: size, height: size, parent, className: 'claudian-profile-icon', dataProvider: selected?.providerId ?? initial?.providerId,
-          });
-        }
+      modelIcon.empty();
+      if (logo) {
+        createProviderIconSvg(logo, {
+            width: 16, height: 16, parent: modelIcon, className: 'claudian-profile-icon', dataProvider: selected?.providerId ?? initial?.providerId,
+        });
       }
     };
     updateChoices(current?.setup);
     model.addEventListener('change', () => updateChoices());
-    const submit = async () => {
+    const cancel = actions.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
+    const save = actions.createEl('button', { cls: 'mod-cta', text: t('common.save'), attr: { type: 'button' } });
+    save.disabled = model.disabled;
+    const finish = () => {
+      this.finished = true;
+      drafts.delete(trigger);
+      if (!this.disposed) close();
+    };
+    cancel.addEventListener('click', () => { if (!this.saving) finish(); });
+
+    const initialValues = [model.value, effort.value(), permission.value()];
+    const read = (): ProfileInput | undefined => {
       const selected = selectedModel();
-      const selection = selected ? {
+      const unchanged = model.value === initialValues[0] && effort.value() === initialValues[1] && permission.value() === initialValues[2];
+      const selection = initial && unchanged ? initial : selected && {
         providerId: selected.providerId, model: selected.value,
         reasoning: effort.value() || null, permissionMode: permission.value() || null,
-      } : initial;
+      };
       if (!selection) return;
-      saveButton.disabled = true;
+      return { ...selection, id: record?.id, name: input.value, description: description.value, prompt: prompt.value };
+    };
+    this.keepDraft = () => {
+      const value = read();
+      if (value) drafts.set(trigger, { source, input: value });
+    };
+
+    const choices = (state: Readonly<ClaudianSettings>, providerId: string, value: string) => {
+      if (!profileModels(state).some(m => m.providerId === providerId && m.value === value)) return null;
+      const options = profileChoices(state, providerId, value);
+      return signature(options);
+    };
+    const submit = async () => {
+      if (this.saving || this.finished || this.disposed || save.disabled) return;
+      const value = read();
+      if (!value) return;
+      pending.add(trigger);
+      this.saving = save.disabled = cancel.disabled = main.inert = true;
+      let saved: Profile;
       try {
-        await this.host.profiles.save({
-          ...selection, id: record?.id, name: input.value, description: description.value, prompt: prompt.value,
-        });
+        const selected = selectedModel();
+        if (selected && shownChoices !==
+          choices(this.host.settings, selected.providerId, selected.value)) throw new ProfileChangedError();
+        saved = await this.host.profiles.save(value, this.source);
       } catch (cause) {
-        saveButton.disabled = false;
+        this.saving = save.disabled = cancel.disabled = main.inert = false;
         if (cause instanceof ProfileNameError) {
           nameError.show(t(cause.reason === 'duplicate' ? 'settings.profiles.duplicateName' : 'settings.profiles.required'));
         } else {
-          new Notice(t('settings.profiles.failure'));
+          new Notice(t(cause instanceof ProfileChangedError ? 'settings.profiles.changed' : 'settings.profiles.failure'));
         }
         return;
+      } finally {
+        pending.delete(trigger);
       }
-      this.close();
-      this.onSaved?.();
+      finish();
+      if (trigger.isConnected) this.onSaved?.(saved);
     };
-    const { saveButton } = this.addFooter(() => { void submit(); });
-    saveButton.disabled = model.disabled;
-    input.focus();
+    save.addEventListener('click', () => { void submit(); });
+    return input;
   }
 
-  /** Grows with its text. */
-  #text(parent: HTMLElement, label: string, value: string | undefined, cls: string): HTMLTextAreaElement {
-    const field = parent.createEl('textarea', {
-      cls: 'zd-profile-text', attr: { rows: cls.endsWith('prompt') ? '6' : '3', 'aria-label': label, placeholder: label },
-    });
+  #text(parent: HTMLElement, label: string, value: string | undefined, rows: number): HTMLTextAreaElement {
+    const group = parent.createEl('label', { cls: 'zd-profile-field' });
+    group.createSpan({ text: label });
+    const field = group.createEl('textarea', { attr: { rows: String(rows), 'aria-label': label } });
     field.value = value ?? '';
     return field;
   }
 
   #picker(parent: HTMLElement, label: string) {
-    const el = parent.createDiv({ cls: 'setting-item' });
-    el.createSpan({ cls: 'setting-item-name', text: label });
-    const icon = el.createSpan({ cls: 'claudian-profile-picker-icon', attr: { 'aria-hidden': 'true' } });
+    const el = parent.createEl('label', { cls: 'zd-profile-field' });
+    const caption = el.createSpan();
+    const icon = caption.createSpan({ cls: 'claudian-profile-picker-icon', attr: { 'aria-hidden': 'true' } });
+    caption.createSpan({ text: label });
     return { el, icon, select: el.createEl('select', { cls: 'dropdown', attr: { 'aria-label': label } }) };
   }
 

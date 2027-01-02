@@ -129,6 +129,7 @@ export class SessionMessagingService {
     () => this.deps.getHost().storage.repeatingTasks, this.scheduled, () => this.deps.onScheduledChanged?.(),
   );
   readonly scheduledPrompts: ScheduledPrompts = {
+    isBlocked: () => this.deps.blockUnattended === true,
     list: () => this.tasks.list(),
     save: (draft, id) => this.track(this.shutdown.signal, async signal => {
       this.requireUnattended();
@@ -208,6 +209,24 @@ export class SessionMessagingService {
         return () => { run?.lifetime.abort(); if(currentRun === run) currentRun = undefined; };
       },
       port: {
+        workspace: async (request,signal) => {
+          const run=currentRun;
+          if(!run?.interactive||!run.scope.workspace)throw Error('仅允许用户主动发起的业务请求');
+          const stop=AbortSignal.any([signal,binding.signal,run.signal,run.lifetime.signal,this.shutdown.signal]);
+          const valid=()=>{
+            if(stop.aborted||currentRun!==run)return false;
+            const record=this.deps.getHost().getConversationSummary(conversationId);
+            return !!record && (run.scope.kind==='project'
+              ? record.projectId===run.scope.projectId && record.boreKind!=='steward'
+              : !record.projectId && (record.boreKind==='steward')===!!run.scope.dedicatedSteward);
+          };
+          if(!valid())throw Error('会话授权或项目已变化');
+          const result=await run.scope.workspace(request,{signal:stop,owner:run.owner,valid});
+          if(!valid())throw Error('授权已变化，请核对本地操作结果');
+          if(request.action==='project'&&run.scope.kind==='project'&&result&&typeof result==='object'
+            &&'version' in result&&typeof result.version==='number')run.revision=result.version;
+          return result;
+        },
         stewardContext: async (signal,notePath) => {
           const run = currentRun;
           const valid = () => !!run && currentRun === run && !binding.signal.aborted && !signal.aborted && !run.signal.aborted;
@@ -224,11 +243,16 @@ export class SessionMessagingService {
           if (!valid() || run?.scope.kind !== 'project') throw Error('请先绑定有效的 ZENdian 项目');
           if(notePath!==undefined&&!run.interactive)throw Error('只允许主动查询笔记');
           projectId();
-          const result = await run.scope.read(notePath,AbortSignal.any([signal,binding.signal,run.signal,run.lifetime.signal,this.shutdown.signal]));
+          const stop=AbortSignal.any([signal,binding.signal,run.signal,run.lifetime.signal,this.shutdown.signal]);
+          const delegated=notePath!==undefined && run.scope.workspace;
+          const note=delegated?await delegated({action:'readNote',path:notePath},{signal:stop,owner:run.owner,
+            valid:()=>{try{projectId();return valid();}catch{return false;}}}):undefined;
+          const result = await run.scope.read(delegated?undefined:notePath,stop);
           projectId();
           if (!valid()) throw Error('执行已结束');
           if(result && typeof result==='object' && 'version' in result && typeof result.version==='number') {
             run.revision=result.version;
+            if(delegated)return {...result,note};
             if(!run.interactive) return {...result,allowed:{manageProject:false,manageTasks:false,readNotes:false}};
           }
           return result;

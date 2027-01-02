@@ -490,13 +490,15 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       const sessionId = this.providerSessionId!;
       const previousStep = await this.#readPromptAnchor(owner, sessionId);
       if (this.#isCancellationRequested(active)) return;
+      const memory=active.request.recall?await active.request.recall():"";
+      if (this.#isCancellationRequested(active)) return;
       active.turn.beginLiveOutput();
       const closed = new Promise<never>((_resolve, reject) => {
         unsubscribeClose = owner.native.onClose(error => reject(new Error('Antigravity transport closed', { cause: error })));
       });
       const blocks = compact
         ? [{ text: `/compact${compact.instructions ? ` ${compact.instructions}` : ''}`, type: 'text' as const }]
-        : buildPromptBlocks(active.request);
+        : buildPromptBlocks(active.request,memory);
       // agy's own reply to an earlier run keeps that run's policy until this prompt reaches agy.
       this.latestPolicy = approvalPolicyOf(active.request);
       if (previousStep !== undefined) active.promptId = encodeAntigravityPromptId(previousStep);
@@ -1230,9 +1232,9 @@ function getInputText(request: ProviderExecutionRequest): string {
   return request.input.filter(block => block.type === 'text').map(block => block.text).join('\n');
 }
 
-function buildPromptBlocks(request: ProviderExecutionRequest): ACPContentBlock[] {
+function buildPromptBlocks(request: ProviderExecutionRequest,memory=''): ACPContentBlock[] {
   const blocks: ACPContentBlock[] = [];
-  const text = appendExecutionContext(getInputText(request), request.context);
+  const text = appendExecutionContext(getInputText(request), request.context)+memory;
   if (text) blocks.push({ text, type: 'text' });
   for (const block of request.input) {
     if (block.type === 'image' && block.image.data) {

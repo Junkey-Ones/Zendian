@@ -81,7 +81,7 @@ export function isAgentLifecycleTool(name: string): boolean {
 }
 
 export const SESSION_TOOLS = [
-  'zendian_get_steward_context', 'zendian_preview_project_change', 'zendian_commit_project_change',
+  'zendian_workspace', 'zendian_get_steward_context', 'zendian_preview_project_change', 'zendian_commit_project_change',
   TOOL_CLAUDIAN_LIST_DESTINATIONS, TOOL_CLAUDIAN_SEND_MESSAGE, TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_LIST_PROFILES, TOOL_CLAUDIAN_CREATE_SESSION, TOOL_CLAUDIAN_LIST_TASKS, TOOL_CLAUDIAN_MANAGE_TASK,
 ] as const;

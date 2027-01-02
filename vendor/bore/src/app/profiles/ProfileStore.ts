@@ -7,6 +7,11 @@ export class ProfileStore extends RecordStore<Profile> {
   constructor(adapter: RecordFileAdapter) {
     super(adapter, PROFILES_PATH, decodeProfile);
   }
+
+  async matches(expected: Profile): Promise<boolean> {
+    const stored = await this.readRecord(expected.id);
+    return stored !== null && (Object.keys(stored) as (keyof Profile)[]).every(key => stored[key] === expected[key]);
+  }
 }
 
 function decodeProfile(value: unknown, id: string): Profile | null {

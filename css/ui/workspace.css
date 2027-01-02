@@ -276,7 +276,6 @@
   overflow-x: auto;
   border-bottom: 1px solid var(--rule);
   margin-bottom: 20px;
-  scrollbar-width: thin;
 }
 .zendian-homepage .zd-workspace :is(.zd-work-nav button,.zd-project-open,.zd-tile-details,.zd-section-link,.zd-side-row,.homepage-card-icon-btn) {
   display: flex;
@@ -319,6 +318,7 @@
 }
 .zendian-homepage .zd-workspace button:focus:not(:focus-visible) { outline: none; }
 .zendian-homepage .zd-workspace button:focus-visible,
+.zendian-homepage .zd-workspace .homepage-sticky-note:focus-visible,
 .zendian-homepage .zd-workspace input:focus-visible {
   outline: 2px solid var(--jade);
   outline-offset: -2px;
@@ -1099,7 +1099,6 @@
     flex: 1 0 auto;
     max-height: max(410px, 48vh);
     overflow-y: auto;
-    scrollbar-width: thin;
   }
   .zd-workspace .zd-side-card:has(.zd-activity) { display: flex; flex-direction: column; }
   .zd-workspace .zd-activity { display: grid; grid-template-columns: minmax(0,1fr); flex: 1; align-content: start; }
@@ -1273,9 +1272,6 @@
   .zd-workspace .zd-work-nav { margin-bottom: 12px; }
   .zd-workspace .zd-task-mode-actions { margin-left: 0; }
 }
-@media (hover: none) {
-  .zc-root .zc-row .zc-del { opacity: 1; }
-}
 @media (prefers-reduced-motion: reduce) {
   .zendian-homepage .zd-workspace * {
     transition-duration: 0.01ms !important;
@@ -1371,7 +1367,6 @@
   .zd-workspace .zd-finder-summary, .zd-workspace .zd-finder-row { --columns: minmax(0,1fr) 55px; }
   .zd-workspace :is(.zd-finder-progress,.zd-finder-summary span:nth-child(3)) { display: none; }
 }
-.zd-workspace .zd-finder-overview { margin-inline-start: auto; }
 .zd-workspace .zd-finder-row .zd-project-status-tag { justify-self: start; }
 .zendian-homepage .zd-workspace button.zd-finder-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -2px; }
 @container zendian-home (width < 580px) {
@@ -1463,12 +1458,12 @@
   .zd-workspace .zd-rhythm-metrics { column-gap: 10px; }
 }
 
-.zd-console-primary[data-project-kind="course"] { --project-art: url("../overlays/project-art/course.jpg"); }
-.zd-console-primary[data-project-kind="research"] { --project-art: url("../overlays/project-art/research.jpg"); }
-.zd-console-primary[data-project-kind="competition"] { --project-art: url("../overlays/project-art/competition.jpg"); }
-.zd-console-primary[data-project-kind="skill"] { --project-art: url("../overlays/project-art/skill.jpg"); }
-.zd-console-primary[data-project-kind="life"] { --project-art: url("../overlays/project-art/life.jpg"); }
-.zd-console-primary[data-project-kind="generic"] { --project-art: url("../overlays/project-art/generic.jpg"); }
+:is(.zd-console-primary, .zd-preview, .zd-proj-form)[data-project-kind="course"] { --project-art: url("../overlays/project-art/course.jpg"); }
+:is(.zd-console-primary, .zd-preview, .zd-proj-form)[data-project-kind="research"] { --project-art: url("../overlays/project-art/research.jpg"); }
+:is(.zd-console-primary, .zd-preview, .zd-proj-form)[data-project-kind="competition"] { --project-art: url("../overlays/project-art/competition.jpg"); }
+:is(.zd-console-primary, .zd-preview, .zd-proj-form)[data-project-kind="skill"] { --project-art: url("../overlays/project-art/skill.jpg"); }
+:is(.zd-console-primary, .zd-preview, .zd-proj-form)[data-project-kind="life"] { --project-art: url("../overlays/project-art/life.jpg"); }
+:is(.zd-console-primary, .zd-preview, .zd-proj-form)[data-project-kind="generic"] { --project-art: url("../overlays/project-art/generic.jpg"); }
 
 /* 白纸黑墨，扣除纸白后由主题色着墨。 */
 .zc-root.zd-console-root .zd-console-hero[data-kind]::before {
@@ -1507,3 +1502,251 @@
 .zd-home-hint strong { color: var(--jade); max-width: 48%; }
 .zd-home-hint:hover strong { text-decoration: underline; }
 .zd-home-hint small { flex: none; margin-inline-start: auto; color: var(--text-muted); }
+
+/* 桌面仪表盘以叶窗格为边界。窄分屏和低窗口保留整页滚动。 */
+body:not(.is-mobile) :is(.zendian-homepage .zd-workspace, .zc-root.zd-console-root) {
+  container-type: size;
+}
+body:not(.is-mobile) .zd-agenda .homepage-project-list,
+body:not(.is-mobile) .zd-console-root .zd-proj-overview .zd-proj-overview__items {
+  max-height: 320px;
+  overflow-y: auto;
+  align-content: start;
+}
+@container zd-pane (min-width: 930px) and (min-height: 820px) {
+  .zd-workspace .zd-work-main:has([data-work-page="home"]:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    max-width: none;
+    height: 100%;
+    padding-block: 12px;
+  }
+  .zd-workspace .zd-work-section[data-work-page="home"]:not([hidden]) {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .zd-workspace .zd-rhythm { padding-block: 10px; }
+  .zd-workspace :is(.zd-plan-layout, .zd-agenda, .zd-work-stack, .zd-week-host) {
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    row-gap: 10px;
+  }
+  .zd-workspace .zd-agenda .zd-projects {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 148px;
+  }
+  .zd-workspace .zd-work-main:has([data-work-page="home"]:not([hidden])) .zd-work-nav {
+    flex: none;
+    margin-bottom: 12px;
+  }
+  .zd-workspace .zd-agenda .homepage-project-list {
+    min-height: 0;
+    max-height: none;
+    scroll-snap-type: y proximity;
+  }
+  .zd-agenda .zd-project-tile { scroll-snap-align: start; }
+  .zd-workspace .zd-week-host .zd-week-plan__empty {
+    overflow: auto;
+    justify-content: safe center;
+    padding-block: 8px;
+  }
+  .zd-workspace .zd-week-host .zd-week-plan { min-height: 0; }
+  .zd-workspace .zd-week-host .zd-week-plan .zd-week-plan__body {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+  .zd-workspace .zd-plan-layout .zd-work-stack {
+    grid-template-rows: auto minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+  .zd-workspace .zd-work-stack .zd-side-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+  }
+  .zd-workspace .zd-work-stack .zd-side-card :is(.zd-focus,.zd-activity) {
+    min-height: 0;
+    overflow-y: auto;
+    align-content: start;
+  }
+}
+
+@container zd-pane (min-width: 930px) and (min-height: 1120px) {
+  .zd-workspace .zd-agenda .zd-projects { max-height: 268px; }
+}
+
+@container zd-console (min-width: 930px) and (min-height: 820px) {
+  .zc-root.zd-console-root .zd-console-shell:has(.zc-project-overview-host, .zc-unified-tasks-host):not(:has(.has-drawer)) {
+    height: 100%;
+    max-width: none;
+    padding-bottom: 12px;
+    & .zd-console-layout {
+      height: 100%;
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    & :is(.zd-console-primary,.zd-console-section,.zd-console-body,.zc-project-overview-host,.zd-proj-overview,.zd-proj-overview__grid) {
+      min-height: 0;
+      flex: 1 1 0;
+    }
+    & :is(.zc-project-overview-host,.zd-proj-overview) { height: 100%; }
+    & .zd-proj-overview__grid {
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    & :is(.zd-proj-overview__main-col,.zd-proj-overview__side-col) {
+      min-height: 0;
+      & > * {
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: none;
+        overflow: auto;
+      }
+      & .zd-snapshot { flex-grow: 2.4; }
+      & .zd-snapshot-head {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--paper-card, var(--background-primary));
+      }
+      & .zd-project-brief:not([open]) { flex: none; }
+      & .is-checklist { flex-grow: 2.6; }
+      & .zd-proj-overview__res-section { flex: 0 0 114px; }
+      & .zd-proj-overview__plan { flex-grow: 3; }
+      & .zd-proj-overview__stage-section { padding-block: 10px; }
+      & .zd-proj-overview__res-section { padding-block: 10px; }
+      & .zd-project-plan { min-height: 0; overflow: auto; }
+      & .zd-project-plan .zd-tl-view { max-height: none; }
+      & .is-slot:has(.zd-ov-mini-heat) { flex: none; }
+      & .is-exam { flex: 0 0 130px; }
+      & .zd-proj-overview__card {
+        display: flex;
+        flex-direction: column;
+      }
+      & :is(.zd-proj-overview__items,.zd-proj-overview__resources,.zd-proj-overview__memo) {
+        max-height: none;
+        min-height: 0;
+        overflow-y: auto;
+      }
+      & :is(.zd-proj-overview__card-head,.zd-proj-overview__items > *) { flex-shrink: 0; }
+    }
+  }
+}
+
+/* 月历按实际周数取高，避免旧版 222px 上限裁掉统计行。 */
+body:not(.is-mobile) .zc-root.zd-console-root .zd-proj-overview[data-kind="course"] .zd-proj-overview__side-card.is-slot {
+  max-height: none;
+}
+
+@container zd-pane (min-width: 930px) and (min-height: 820px) {
+  .zd-workspace[data-page="tasks"] {
+    & .zd-work-main, & .zd-page-body > div {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-width: none;
+      padding-block: 0;
+    }
+    & .zd-work-main { padding-block: 12px; }
+    & .zd-page-body, & .zd-task-workspace { flex: 1; min-height: 0; }
+    & .zd-task-workspace {
+      grid-template-columns: minmax(0, 1fr) clamp(270px, 27cqi, 340px);
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    & :is(.zd-task-side-col, .zd-task-main-col, .zd-task-main-col > div, .zd-task-side-default, .zd-work-drawer) {
+      height: 100%;
+      min-height: 0;
+      overflow: auto;
+    }
+    & .zd-unscheduled-card, & .zd-task-cal-side-host:not([hidden]) {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+    & .zd-task-cal-side-host :is(.zd-month-cal--side-only, .zd-month-cal__side) {
+      height: 100%;
+      min-height: 0;
+    }
+    & .zd-month-cal__item-list { min-height: 0; overflow-y: auto; }
+    & .zd-month-cal__item { flex-shrink: 0; }
+    & .zd-unscheduled-card__list { max-height: none; }
+    & .zd-unscheduled-card__item { flex-shrink: 0; }
+  }
+}
+@container zd-console (min-width: 930px) and (min-height: 820px) {
+  .zc-root.zd-console-root .zd-console-body:has(.zc-unified-tasks-host) {
+    display: flex;
+    flex-direction: column;
+    & .zc-unified-tasks-host {
+      flex: 1;
+      min-height: 0;
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    & .zc-unified-tasks-main { min-height: 0; overflow: auto; }
+  }
+}
+@container (min-height: 820px) and (min-width: 930px) {
+  body:not(.is-mobile) :is(.zd-task-main-col, .zc-root.zd-console-root .zc-unified-tasks-host) {
+    & :is(.zd-task-list, .zd-month-cal, .zd-week-plan.zd-tl-view) {
+      height: 100%;
+      max-height: none;
+      box-sizing: border-box;
+      overflow: auto;
+    }
+    & :is(.zd-task-list,.zd-week-plan.zd-tl-view) { display: flex; flex-direction: column; }
+    & .zd-tl-view__scroller { min-height: 0; overflow: auto; }
+    & .zd-month-cal__layout { height: 100%; grid-template-rows: minmax(0,1fr); }
+    & .zd-month-cal__main { display: flex; flex-direction: column; }
+    & .zd-month-cal__grid { flex: 1 0 auto; }
+    & .zd-month-cal__item { flex-shrink: 0; }
+    & .zd-task-list__body { min-height: 0; flex: 1; overflow-y: auto; }
+    & :is(.zd-task-list__header,.zd-task-list__toolbar,.zd-task-list__group) { flex-shrink: 0; }
+    & :is(.zd-month-cal__main,.zd-month-cal__side) { min-height: 0; overflow-y: auto; }
+  }
+}
+
+/* 卡片内保留 8px 拖动范围，只绘制靠右的 3px。 */
+.zendian-scrollbar-overlay.is-card-scroll {
+  transform: none;
+  transition: opacity 180ms ease;
+}
+.zendian-scrollbar-overlay.is-card-scroll .zendian-scrollbar-overlay-thumb {
+  width: 8px;
+  box-sizing: border-box;
+  border-left: 5px solid transparent;
+  background: var(--zd-shanyin-pine, var(--interactive-accent)) padding-box;
+  box-shadow: none;
+  opacity: .55;
+}
+.zendian-scrollbar-overlay.is-card-scroll:is(:hover,.is-dragging) .zendian-scrollbar-overlay-thumb {
+  opacity: .9;
+}
+
+/* 项目页是全库唯一项目清单。汇总始终反映全库，表头计数反映筛选。 */
+.zd-finder-totals {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  padding: var(--zd-space-4) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.zd-finder-totals div {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--zd-space-2);
+  font-size: var(--zd-text-sm);
+  color: var(--muted);
+}
+.zd-finder-totals div + div { border-inline-start: 1px solid var(--rule); }
+.zd-finder-totals strong { font-size: var(--zd-text-2xl); color: var(--jade); font-variant-numeric: tabular-nums; }
+@container (max-width: 600px) {
+  .zd-finder-totals div { align-items: center; flex-direction: column; gap: var(--zd-space-1); }
+}

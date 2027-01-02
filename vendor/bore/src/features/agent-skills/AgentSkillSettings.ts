@@ -1,5 +1,6 @@
 import { type App, Notice, setIcon } from 'obsidian';
 
+import type { FeatureHost } from '@/features/FeatureHost';
 import { extractFirstParagraph } from '@/core/commands/slashCommand';
 import type { AgentSkillDiagnostic, AgentSkillDocument } from '@/features/agent-skills/AgentSkill';
 import { extraFrontmatterKeys } from '@/features/agent-skills/AgentSkillCodec';
@@ -87,6 +88,8 @@ class AgentSkillDeleteModal extends AccessibleModal {
 }
 
 export interface AgentSkillSettingsOptions {
+  openPanel?: FeatureHost['openBorePanel'];
+  commit?<T>(operation: () => Promise<T>): Promise<T>;
   /** Describes the managed folder. */
   help?: string;
   /** Renders extra controls before the refresh and add buttons. */
@@ -202,11 +205,11 @@ export class AgentSkillSettings {
     });
     setIcon(addButton.createSpan(), 'plus');
     addButton.createSpan({ text: '新建技能' });
-    addButton.addEventListener('click', () => this.#openSkillEditor(null));
+    addButton.addEventListener('click', () => this.#openSkillEditor(addButton, null));
   }
 
   #renderSkill(list: HTMLElement, skill: AgentSkillDocument): void {
-    const actions = this.#renderRow(list, skill.name, skill.description, () => this.#openSkillEditor(skill));
+    const actions = this.#renderRow(list, skill.name, skill.description, button => this.#openSkillEditor(button, skill));
     this.#actionButton(actions, t('common.delete'), 'trash-2', () => {
       this.#openDelete({
         title: t('settings.agentSkills.delete.title'),
@@ -219,11 +222,11 @@ export class AgentSkillSettings {
   }
 
   /** A click anywhere on the row outside the returned actions opens it. */
-  #renderRow(list: HTMLElement, name: string, description: string, open: () => void): HTMLElement {
+  #renderRow(list: HTMLElement, name: string, description: string, open: (button: HTMLElement) => void): HTMLElement {
     const item = list.createDiv({ cls: 'setting-item' });
     const info = item.createDiv({ cls: 'setting-item-info' });
     // The keyboard and accessible control for opening the row; its click bubbles to the row's.
-    info.createEl('button', {
+    const edit = info.createEl('button', {
       text: name,
       cls: 'mod-quiet',
       attr: { type: 'button', 'aria-label': t('settings.agentSkills.edit', { name }) },
@@ -231,7 +234,7 @@ export class AgentSkillSettings {
     if (description) info.createDiv({ text: description, cls: 'setting-item-description' });
     const actions = item.createDiv({ cls: 'setting-item-control' });
     item.addEventListener('click', (event) => {
-      if (!actions.contains(event.target as Node)) open();
+      if (!actions.contains(event.target as Node)) open(edit);
     });
     return actions;
   }
@@ -251,13 +254,13 @@ export class AgentSkillSettings {
         list,
         `/${command.name}`,
         command.description,
-        () => this.#openCommandEditor(command),
+        button => this.#openCommandEditor(button, command),
       );
       this.#actionButton(
         actions,
         t('settings.skills.commands.convert'),
         'package',
-        () => this.#openConvertEditor(command),
+        button => this.#openConvertEditor(button, command),
       );
       this.#actionButton(actions, t('common.delete'), 'trash-2', () => {
         this.#openDelete({
@@ -280,8 +283,8 @@ export class AgentSkillSettings {
     if (name === undefined) return;
 
     const actions = item.createDiv({ cls: 'setting-item-control' });
-    this.#actionButton(actions, t('settings.agentSkills.fix'), 'wrench', () => {
-      void this.#openRepairEditor(name);
+    this.#actionButton(actions, t('settings.agentSkills.fix'), 'wrench', button => {
+      void this.#openRepairEditor(button, name, diagnostic.repairRevision);
     });
     const revision = diagnostic.repairRevision;
     if (revision !== undefined) {
@@ -297,7 +300,8 @@ export class AgentSkillSettings {
     }
   }
 
-  async #openRepairEditor(name: string): Promise<void> {
+  async #openRepairEditor(trigger: HTMLElement, name: string, revision?: string): Promise<void> {
+    const generation = this.renderGeneration;
     let draft;
     try {
       draft = await this.coordinator.readForRepair(name);
@@ -305,8 +309,9 @@ export class AgentSkillSettings {
       new Notice(t('settings.agentSkills.saveFailed', { message: storageErrorMessage(error) }));
       return;
     }
-    if (this.renderGeneration === null) return;
-    this.#openEditor({
+    if (this.renderGeneration !== generation || !trigger.isConnected) return;
+    if (revision !== undefined && draft.revision !== revision) return void new Notice(t('settings.agentSkills.staleConflict'));
+    this.#openEditor(trigger, {
       title: t('settings.agentSkills.modal.titleFix'),
       file: this.#skillFile,
       initial: draft.input,
@@ -316,22 +321,36 @@ export class AgentSkillSettings {
     });
   }
 
-  #openEditor(options: AgentSkillEditorOptions): void {
-    new AgentSkillEditor(this.app, {
+  #openEditor(trigger: HTMLElement, options: AgentSkillEditorOptions): void {
+    if (!trigger.isConnected || !this.options.openPanel) return;
+    const generation = this.renderGeneration;
+    new AgentSkillEditor(this.options.openPanel, {
       ...options,
-      save: async input => this.#renderAfter(await options.save(input)),
-    }).open();
+      save: async input => this.#renderAfter(await this.#commit(generation, () => options.save(input))),
+    }).open(trigger);
+  }
+
+  #commit<T>(generation: number | null, operation: () => Promise<T>): Promise<T> {
+    const checked = () => {
+      if (generation === null || this.renderGeneration !== generation || !this.rootEl.isConnected) {
+        throw new AgentSkillRevisionConflictError('');
+      }
+      return operation();
+    };
+    return this.options.commit ? this.options.commit(checked) : checked();
   }
 
   #openDelete(options: AgentSkillDeleteOptions): void {
+    const generation = this.renderGeneration;
     new AgentSkillDeleteModal(this.app, {
       ...options,
-      remove: async () => this.#renderAfter(await options.remove()),
+      remove: async () => this.#renderAfter(await this.#commit(generation, options.remove)),
     }).open();
   }
 
   #renderAfter<T>(result: T): T {
-    void this.render();
+    if (this.options.onRefresh) this.options.onRefresh();
+    else void this.render();
     return result;
   }
 
@@ -339,7 +358,7 @@ export class AgentSkillSettings {
     container: HTMLElement,
     label: string,
     icon: string,
-    onClick: () => void,
+    onClick: (button: HTMLElement) => void,
     extraClass = '',
   ): void {
     const button = container.createEl('button', {
@@ -347,7 +366,7 @@ export class AgentSkillSettings {
       attr: { type: 'button', 'aria-label': label },
     });
     setIcon(button, icon);
-    button.addEventListener('click', onClick);
+    button.addEventListener('click', () => onClick(button));
   }
 
   get #skillFile(): AgentSkillEditorOptions['file'] {
@@ -358,8 +377,8 @@ export class AgentSkillSettings {
     return this.coordinator.frontmatterPolicy === 'portable' ? extraFrontmatterKeys(frontmatter) : [];
   }
 
-  #openSkillEditor(existing: AgentSkillDocument | null): void {
-    this.#openEditor({
+  #openSkillEditor(trigger: HTMLElement, existing: AgentSkillDocument | null): void {
+    this.#openEditor(trigger, {
       title: t(existing ? 'settings.agentSkills.modal.titleEdit' : 'settings.agentSkills.modal.titleAdd'),
       file: this.#skillFile,
       initial: existing,
@@ -376,8 +395,8 @@ export class AgentSkillSettings {
     });
   }
 
-  #openCommandEditor(command: ClaudeCommandDocument): void {
-    this.#openEditor({
+  #openCommandEditor(trigger: HTMLElement, command: ClaudeCommandDocument): void {
+    this.#openEditor(trigger, {
       title: t('settings.skills.commands.editTitle'),
       file: { before: `${CLAUDE_COMMANDS_ROOT}/`, after: '.md' },
       initial: command,
@@ -390,8 +409,8 @@ export class AgentSkillSettings {
     });
   }
 
-  #openConvertEditor(command: ClaudeCommandDocument): void {
-    this.#openEditor({
+  #openConvertEditor(trigger: HTMLElement, command: ClaudeCommandDocument): void {
+    this.#openEditor(trigger, {
       title: t('settings.skills.commands.convertTitle'),
       file: this.#skillFile,
       replaces: command.filePath,

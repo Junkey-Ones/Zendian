@@ -416,7 +416,8 @@ describe('CodexExecutionBackend', () => {
     const approval=vi.spyOn(port,'requestApproval');
     const session=createBackend(await createPlugin()).createSession(createSessionConfig({interactionPort:port}));
     const request=createRequest();
-    const output=collectEvents(session.execute({...request,configuration:{...request.configuration,permissionMode:'yolo'},
+    const recall=vi.fn(async()=>'RECALL-DATA');
+    const output=collectEvents(session.execute({...request,recall,configuration:{...request.configuration,permissionMode:'yolo'},
       toolPolicy:{kind:'provider-default',bore:'project'}}).events);
     try{
       if(confirmed){
@@ -439,6 +440,8 @@ describe('CodexExecutionBackend', () => {
       }));
       const turns=nativeRequest.mock.calls.filter(([method])=>method==='turn/start');
       expect(turns).toHaveLength(confirmed?1:0);
+      expect(recall).toHaveBeenCalledTimes(confirmed?1:0);
+      if(confirmed)expect(JSON.stringify(turns[0][1])).toContain('RECALL-DATA');
       if(confirmed) expect(turns[0][1]).toMatchObject({sandboxPolicy:{type:'readOnly',networkAccess:false}});
     }finally{await session.dispose();}
   });

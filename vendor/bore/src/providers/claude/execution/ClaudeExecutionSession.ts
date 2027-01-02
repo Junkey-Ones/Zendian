@@ -975,7 +975,9 @@ ClaudeExecutionStrategySink {
         await cancellation.settled;
         if (this.activeRun !== active || active.run.isTerminal) return;
       }
-      await this.strategy.startTurn(encoded, active.queryToken);
+      const memory=request.recall?await request.recall():"";
+      if (this.activeRun !== active || active.run.isTerminal) return;
+      await this.strategy.startTurn(memory?{...encoded,prompt:encoded.prompt+memory}:encoded, active.queryToken);
     } catch (error) {
       if (this.activeRun === active && !active.run.isTerminal) {
         if (active.abortController.signal.aborted) {

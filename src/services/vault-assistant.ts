@@ -20,6 +20,8 @@ export type NoteAction = "listFiles" | "searchNotes" | "readNote" | "inspectLink
   | "createNote" | "appendNote" | "replaceText";
 
 interface AssistantContext {
+  allowContent?:(body:string)=>boolean;
+  allowPath?:(path:string)=>boolean;
   app: App;
   settings: () => AiBridgeSettings;
   current: () => string | null;
@@ -46,7 +48,7 @@ export async function runNoteAction(ctx: AssistantContext, action: NoteAction, r
       (!write || (initial !== "readonly" && s.allowEditNotes === true));
   };
   const allowed = (p: string) => isPortableProjectPath(p) && under(p, root || "") &&
-    p !== vault.configDir && !under(p, vault.configDir);
+    p !== vault.configDir && !under(p, vault.configDir) && (!ctx.allowPath || ctx.allowPath(p));
   if (!authorized()) return denied("未授权笔记操作或没有活动项目");
   if (folder && !isPortableProjectPath(folder)) return denied("目录路径无效");
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) return denied("分页范围无效");
@@ -74,7 +76,7 @@ export async function runNoteAction(ctx: AssistantContext, action: NoteAction, r
         const page = <T>(items: T[]) => ({ count: items.length, items: items.slice(offset, offset + limit) });
         return success({ files: files.length, notes: notes.length, broken: page(broken), noIncomingInScope: page(orphans), duplicates: page(duplicates) });
       }
-      if (action === "listFiles") return success({ total: files.length, files: files.slice(offset, offset + limit).map(summary) });
+      if (action === "listFiles") return success({ total: files.length, files: files.slice(offset, offset + limit).map(summary), nextOffset:offset+limit<files.length?offset+limit:null });
       const keyword = request.keyword?.trim().toLowerCase();
       if (!keyword) return denied("搜索词不能为空");
       const hits = [];
@@ -86,7 +88,8 @@ export async function runNoteAction(ctx: AssistantContext, action: NoteAction, r
         if (!authorized() || !allowed(file.path)) return denied("授权或文件路径发生变化");
         const original = file.path;
         const body = await vault.cachedRead(file);
-        if (file.path !== original || !authorized()) return denied("授权或文件路径发生变化");
+        if (file.path !== original || !authorized() || !allowed(original)) return denied("授权或文件路径发生变化");
+        if(ctx.allowContent && !ctx.allowContent(body)){skipped++;continue;}
         const at = body.toLowerCase().indexOf(keyword);
         if (at >= 0 || original.toLowerCase().includes(keyword)) {
           hits.push({ ...summary(file), excerpt: body.slice(Math.max(0, at - 64), at + 160) });
@@ -106,12 +109,13 @@ export async function runNoteAction(ctx: AssistantContext, action: NoteAction, r
       return success({ outgoing: page(outgoing), incoming: page(incoming), unresolved: page(unresolved) });
     }
     if (action === "readNote" && file) {
-      const inScope = () => request.projectRoot === undefined ||
-        (isPortableProjectPath(request.projectRoot) && ownsProjectNote(ctx.app, request.projectRoot, path));
+      const inScope = () => allowed(path) && (request.projectRoot === undefined ||
+        (isPortableProjectPath(request.projectRoot) && ownsProjectNote(ctx.app, request.projectRoot, path)));
       if (!inScope()) return denied("笔记不属于当前项目");
       const mtime = file.stat.mtime;
       const body = await vault.read(file);
       if (!inScope() || vault.getFileByPath(path) !== file || !authorized() || file.path !== path || file.stat.mtime !== mtime) return denied("读取期间授权或文件发生变化");
+      if(ctx.allowContent && !ctx.allowContent(body))return denied("笔记含敏感信息，未提供正文");
       const content = body.slice(offset, offset + 8000);
       return success({ ...summary(file), content, nextOffset: offset + content.length < body.length ? offset + content.length : null });
     }
@@ -120,6 +124,7 @@ export async function runNoteAction(ctx: AssistantContext, action: NoteAction, r
     const create = action === "createNote";
     if (create ? !!file : !file || file.stat.mtime !== expectedMtime) return denied("文件已存在、缺失或已变化，请重新读取");
     const before = file ? await vault.read(file) : "";
+    if(ctx.allowContent && !ctx.allowContent(before))return denied("笔记含敏感信息，禁止修改");
     if (action === "replaceText" && (!find || before.indexOf(find) < 0 || before.indexOf(find) !== before.lastIndexOf(find))) {
       return denied("原文必须精确且唯一匹配");
     }
@@ -128,7 +133,7 @@ export async function runNoteAction(ctx: AssistantContext, action: NoteAction, r
     const canCommit = async () => {
       const projects = await ctx.projects(path);
       if (root && !projects.some(p => p.path === root)) return false;
-      return authorized() && (!file || (file.path === path && file.stat.mtime === expectedMtime)) &&
+      return authorized() && allowed(path) && (!file || (file.path === path && file.stat.mtime === expectedMtime)) &&
         !projects.some(p => p.archived && under(path, p.path));
     };
     if (!await canCommit()) return denied("项目已归档、授权或文件发生变化");
@@ -138,7 +143,7 @@ export async function runNoteAction(ctx: AssistantContext, action: NoteAction, r
     if (!await canCommit()) return denied("确认期间授权或文件发生变化");
     if (file) {
       await vault.process(file, current => {
-        if (current !== before || file.path !== path || !authorized()) throw Error("conflict");
+        if (current !== before || file.path !== path || !authorized() || !allowed(path)) throw Error("conflict");
         return after;
       });
     } else await vault.create(path, after);

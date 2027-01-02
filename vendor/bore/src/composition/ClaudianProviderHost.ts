@@ -55,6 +55,7 @@ export interface ClaudianProviderHostDeps {
  * only this narrow host, never plugin lifecycle, views, or conversation ownership.
  */
 export class ClaudianProviderHost implements ProviderHost {
+  openBorePanel?: import('@/features/FeatureHost').FeatureHost['openBorePanel'];
   readonly app: App;
   readonly manifest?: { version?: string };
   readonly executionLifecycleRegistry: ProviderExecutionLifecycleRegistry;

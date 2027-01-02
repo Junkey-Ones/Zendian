@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -503,6 +504,60 @@ const legacyReview = buildDailyReviewModel({
   onOpenPath() {}, onOpenProject() {}, onPrevDay() {}, onNextDay() {},
 });
 assert.ok(legacyReview.dateLabel.includes("仅有历史汇总"));
+// 同一笔记跨本地午夜手改，热力图与日志的统计单位不同。
+{
+  const { HomepageStatsService } = load("src/homepage/HomepageStatsService.ts");
+  const after = new Date();
+  after.setHours(0, 1, 0, 0);
+  const before = new Date(after.getTime() - 120000);
+  const files = ["甲/周报.md", "乙/周报.md"].map(path => ({
+    path, stat: { ctime: +before, mtime: +after },
+  }));
+  const heat = new HomepageStatsService({ vault: { getMarkdownFiles: () => files } });
+  const log = new ActivityLogService(logApp);
+  const first = log.formatDate(before), last = log.formatDate(after);
+  for (const [field, expected] of [["ctime", [2, 0]], ["mtime", [0, 2]]]) {
+    const grid = heat.getHeatmapData(14, field);
+    assert.deepEqual([first, last].map(key => grid.find(d => d.date === key).count), expected);
+  }
+  const projects = ["乙", "甲"].map(folderPath => ({ name: "同名", projectId: folderPath, folderPath }));
+  const clock = Date.now;
+  try {
+    for (const time of [before, after]) {
+      log.getToday = () => log.formatDate(time);
+      Date.now = () => +time;
+      log.logActivity("note_edited", files[0].path);
+    }
+    log.logActivity("note_edited", files[1].path);
+    for (const type of ["task_completed", "task_reopened"]) {
+      log.logActivity(type, "甲", { taskId: "1", projectId: "甲" });
+    }
+  } finally { Date.now = clock; }
+  assert.equal(log.getRangeStats(first, first).uniqueFiles, 1);
+  const period = log.getRangeStats(first, last);
+  assert.deepEqual([period.uniqueFiles, period.editEvents, period.taskCompleted, period.taskReopened], [2, 3, 1, 1]);
+  const opened = [];
+  const options = {
+    projects, tasks: projects.map(p => ({ id: "1", projectPath: p.folderPath, text: p.name, completed: false })),
+    onOpenPath: path => opened.push(path), onOpenProject: p => opened.push(p.projectId),
+  };
+  const review = buildDailyReviewModel({ ...options, dateKey: last, dateLabel: last, range: log.getRangeStats(last, last) });
+  assert.equal(review.completedCount, 0);
+  const group = review.groups.find(g => g.key === "甲");
+  group.rows.find(r => r.kind === "edit").onOpen();
+  group.rows.find(r => r.kind === "complete").onOpen();
+  assert.deepEqual(opened.splice(0), ["甲/周报.md", "甲"]);
+  const stats = buildStatsPanelModel({ ...options, range: period, ranges: [], expandedProjectKeys: new Set(["甲"]) });
+  assert.equal(stats.completedTasks, 1);
+  assert.equal(stats.rows.length, 2);
+  const row = stats.rows.find(r => r.key === "甲");
+  assert.deepEqual([row.completedTasks, row.updatedNotes, row.focusLabel], [0, 1, "未记录"]);
+  row.files[0].onOpen();
+  row.onOpenProject();
+  assert.deepEqual(opened, ["甲/周报.md", "甲"]);
+  console.log("✓ 洞悉跨午夜、同名项目文件下钻、重开任务事件与当前状态分离");
+}
+
 // UTC+8 凌晨 02:30 (前一日 18:30Z) 必须归入本地次日
 const prevTZ = process.env.TZ;
 process.env.TZ = "Asia/Shanghai";
@@ -621,9 +676,58 @@ try {
   const cp2 = await gitSvc.commitCheckpoint(projRel, "补充换算截面", { notes: "9.2 小节" });
   assert.equal(cp2.ok, true);
   fs.writeFileSync(path.join(projAbs, "第09章.md"), "# 未提交临时改动\n", "utf8");
-  const restored = await gitSvc.restoreToCommit(projRel, hash1);
+  fs.writeFileSync(path.join(projAbs,"新增资料.txt"),"需保留");
+  const beforePreview = (await execGit(["status","--porcelain"],projAbs)).stdout;
+  const preview = await gitSvc.previewRestore(projRel, hash1);
+  assert(preview.preserve.includes("新增资料.txt"));
+  assert(preview.overwrite.includes("第09章.md"));
+  assert.equal((await execGit(["status","--porcelain"],projAbs)).stdout,beforePreview);
+  assert.equal((await gitSvc.restoreToCommit(projRel, hash1, { preview:{...preview,head:"stale"} })).ok,false);
+  assert.equal((await gitSvc.restoreToCommit(projRel, hash1, {guard:async()=>false})).ok,false);
+  assert.equal(fs.readFileSync(path.join(projAbs,"第09章.md"),"utf8"),"# 未提交临时改动\n");
+  fs.writeFileSync(path.join(projAbs,"第09章.md"),"临时外部修改");
+  assert.equal((await gitSvc.restoreToCommit(projRel,hash1,{preview})).ok,false);
+  assert.equal(fs.readFileSync(path.join(projAbs,"第09章.md"),"utf8"),"临时外部修改");
+  fs.writeFileSync(path.join(projAbs,"第09章.md"),"# 未提交临时改动\n");
+  gitSvc.runtimeOverride.execGit=async(args,cwd)=>{
+    if(args[0]==="commit")throw Error("模拟备份失败");
+    return execGit(args,cwd);
+  };
+  const failedBackup=await gitSvc.restoreToCommit(projRel,hash1,{preview});
+  assert.match(failedBackup.message,/模拟备份失败/);
+  assert.equal(fs.readFileSync(path.join(projAbs,"第09章.md"),"utf8"),"# 未提交临时改动\n");
+  gitSvc.runtimeOverride.execGit=execGit;
+  const restoring = gitSvc.restoreToCommit(projRel,hash1,{preview});
+  assert.equal((await gitSvc.commitCheckpoint(projRel,"不能并发")).ok,false);
+  const restored = await restoring;
   assert.equal(restored.ok, true);
   assert.ok(restored.backupHash);
+  assert.equal(fs.readFileSync(path.join(projAbs,"新增资料.txt"),"utf8"),"需保留");
+  assert.equal((await execGit(["show",restored.backupHash+":第09章.md"],projAbs)).stdout,"# 未提交临时改动\n");
+  const ignorePath = path.join(projAbs, ".gitignore");
+  let saves=0;
+  const persist=async()=>{saves++;return true};
+  const wrong=await gitSvc.saveIgnoreRules(projRel,{guard:async()=>false},persist);
+  assert.equal(wrong.ok,false);
+  assert.equal((await gitSvc.saveIgnoreRules(projRel,{gitIgnore:["# >>> ZENdian managed ignore >>>"]},persist)).ok,false);
+  assert.equal(saves,0);
+  const rules=await gitSvc.saveIgnoreRules(projRel,{gitIgnore:["*.bak"]},persist);
+  assert.equal(rules.ok,true);assert.equal(saves,1);
+  assert(fs.readFileSync(ignorePath,"utf8").includes("*.bak"));
+  assert(fs.readFileSync(ignorePath,"utf8").includes("*.psd"));
+  const originalExec=gitSvc.runtimeOverride.execGit;
+  gitSvc.runtimeOverride.execGit=async()=>{throw Error("git 缺失")};
+  assert.equal((await gitSvc.getProjectState(projRel)).available,false);
+  assert.equal((await gitSvc.saveIgnoreRules(projRel,{},persist)).ok,false);
+  gitSvc.runtimeOverride.execGit=async(args,cwd)=>args[0]==="ls-files"&&args[1]==="-u"?{stdout:"conflict"}:originalExec(args,cwd);
+  assert.equal((await gitSvc.commitCheckpoint(projRel,"不应提交")).ok,false);
+  await assert.rejects(gitSvc.previewRestore(projRel,hash1),/冲突/);
+  gitSvc.runtimeOverride.execGit=originalExec;
+  const malformed=fs.readFileSync(ignorePath,"utf8")+"# <<< ZENdian managed ignore <<<\n";
+  fs.writeFileSync(ignorePath,malformed);
+  assert.equal((await gitSvc.saveIgnoreRules(projRel,{},persist)).ok,false);
+  assert.equal(fs.readFileSync(ignorePath,"utf8"),malformed);
+  assert.equal(saves,1);
   assert.equal(fs.readFileSync(path.join(projAbs, "第09章.md"), "utf8"), "# 初稿\n");
   assert.equal(fs.existsSync(path.join(projAbs, ".git")), true);
 
@@ -709,6 +813,20 @@ assert.equal(bindings[0].status, "connected");
 assert.equal(bindings[1].status, "disconnected");
 assert.equal(extSvc.removeBinding("proj-r1", "30_研究/黄土高原", bindings[0].id), true);
 assert.equal(extSvc.getBindings("proj-r1", "30_研究/黄土高原").length, 1);
+
+{
+  const folder = { label: "模拟", localPath: "/Volumes/LiveDisk" };
+  const path = "甲/同名";
+  assert.equal(extSvc.addBinding(null, path, folder).ok, true);
+  assert.equal(extSvc.addBinding("a", path, folder).ok, false);
+  assert.equal(extSvc.addBinding("a", path, { ...folder, localPath: "/Volumes/Offline" }).ok, true);
+  assert.equal(extSvc.getBindings("a", path).length, 2);
+  assert.equal(extSvc.addBinding("b", "乙/同名", folder).ok, true);
+  const blocked = new ExternalFolderService({ ...extApp, saveLocalStorage() { throw Error("只读"); } });
+  assert.equal(blocked.removeBinding("a", path, extSvc.getBindings("a", path)[0].id), false);
+  assert.equal(extSvc.getBindings("a", path).length, 2);
+  assert.equal(extSvc.getBindings("b", "乙/同名").length, 1);
+}
 
 const courseOverview = buildProjectOverviewModel({
   data: { name: "混凝土结构", type: "课程", description: "", tasks: [], deliverables: [], createdAt: "2026-12-01" },
@@ -865,4 +983,99 @@ console.log("✓ P4 外部目录按设备绑定、五类专属概览（空模块
   assert.equal(next.groups[0].key, second.key);
   assert.equal(next.groups[0].name, "同行");
   console.log("✓ 首页七日计划：同名项目跨周身份、开始与截止独立、跨年截断保留原始日期");
+}
+
+// 只将概览编辑应用到仍匹配的项目字段，保留同项目其他写入。
+{
+  const { overviewDraft, applyOverviewDraft } = load("src/homepage/components/OverviewEditor.ts");
+  const data = { projectId: "a", type: "科研", name: "同名", metadata: { deadline: "2027-05-15", tags: ["保留"] },
+    overview: { markdown: "原文", extra: 1 }, researchStages: [
+      { id: "old", commitHash: "old", state: "done", label: "早期" },
+      { id: "latest", commitHash: "c", state: "current", label: "检查点" },
+      { id: "m", label: "手动", state: "todo", hint: "保留" },
+    ] };
+  const write = (draft, action = "save") => applyOverviewDraft(data, "a", "科研", draft, action);
+  const memo = overviewDraft(data, { kind: "memo", title: "研究备忘" });
+  memo.value = "更新";
+  for (const patch of [{projectId:"b"}, {archived:true}, {type:"生活"}, {overview:{markdown:"冲突"}}]) {
+    const other = {...data, ...patch}, before = structuredClone(other);
+    assert.equal(applyOverviewDraft(other, "a", "科研", memo, "save"), false);
+    assert.deepEqual(other, before);
+  }
+  assert.equal(write(memo), true);
+  assert.equal(data.overview.markdown, "更新");
+  assert.equal(data.overview.extra, 1);
+  const clearMemo = overviewDraft(data, { kind: "memo", title: "研究备忘" });
+  clearMemo.value = "";
+  assert.equal(write(clearMemo), true);
+  assert.ok(data.overview.migratedAt);
+  const exam = overviewDraft(data, { kind: "date" });
+  assert.equal(write(exam, "clear"), true);
+  assert.equal(data.metadata.deadline, undefined);
+  assert.deepEqual(data.metadata.tags, ["保留"]);
+  const stages = overviewDraft(data, { kind: "stages" });
+  stages.commits = ["c", "b"].map((hash,i) => ({hash, shortHash:hash, message:hash, timestamp:20-i}));
+  stages.selected.add("b");
+  assert.equal(write(stages), true);
+  assert.deepEqual(data.researchStages.map(s => s.id), ["old","git-b","latest","m"]);
+  assert.equal(data.researchStages[2].state, "current");
+  assert.equal(data.researchStages[3].hint, "保留");
+  assert.equal(write(stages), false);
+  const question = overviewDraft(data, {kind:"question"});
+  assert.equal(write(question), false);
+  question.text = "合成问题";
+  assert.equal(write(question), true);
+  const item = data.researchQuestions[0];
+  item.linkedNote = "原始记录.md";
+  const edit = overviewDraft(data, {kind:"question", id:item.id});
+  edit.status = "verified";
+  edit.conclusion = "可复现";
+  assert.equal(write(edit), true);
+  assert.equal(item.linkedNote, "原始记录.md");
+  assert.equal(item.conclusion, "可复现");
+  assert.equal(write(edit, "delete"), false);
+  assert.equal(write(overviewDraft(data, {kind:"question", id:item.id}), "delete"), true);
+  assert.equal(data.researchQuestions.length, 0);
+  console.log("✓ 概览表单：日期清空、备忘保留、阶段顺序与历史提交、问题增改删、身份归档与冲突");
+}
+
+{
+  const { JSDOM } = createRequire(new URL("../vendor/bore/package.json", import.meta.url))("jsdom");
+  const { renderSearchResultsPanel } = load("src/homepage/components/SearchResultsPanel.ts");
+  const { window } = new JSDOM("<main></main>");
+  const host = window.document.querySelector("main");
+  const calls = [];
+  const hits = ["甲", "乙", "任务"].map((id, i) => ({
+    id, kind: i === 2 ? "task" : "heading", title: "同名", relativePath: id + "/同名.md",
+    onSelect: () => calls.push("open-" + id), onSplit: () => calls.push("split-" + id),
+  }));
+  const draw = (results, query = "同名") => renderSearchResultsPanel(host, {query, hits:results,totalCount:results.length});
+  const rows = () => host.querySelectorAll(".zd-search-panel__hit");
+  const splits = () => host.querySelectorAll(".zd-search-panel__secondary-btn");
+  const preview = () => host.querySelector("aside").textContent;
+  draw(hits);
+  assert.equal(splits().length, 2);
+  assert.match(preview(), /甲/);
+  rows()[1].parentElement.dispatchEvent(new window.MouseEvent("mouseenter"));
+  assert.match(preview(), /乙/);
+  const stale = splits()[1];
+  stale.focus();
+  stale.click();
+  rows()[1].click();
+  draw([hits[0],hits[2],hits[1]]);
+  assert.equal(window.document.activeElement, splits()[1]);
+  assert.match(preview(), /乙/);
+  rows()[1].focus();
+  assert.match(preview(), /任务/);
+  rows()[1].click();
+  draw(hits, "新查询");
+  assert.match(preview(), /甲/);
+  stale.click();
+  const old = rows()[0];
+  draw([]);
+  old.click();
+  assert.equal(host.querySelector("aside"), null);
+  assert.deepEqual(calls, ["split-乙","open-乙","open-任务"]);
+  window.close();
+  console.log("✓ 同名结果分栏与直达独立、任务无分栏、悬停与键盘预览、重新排序保焦及旧行失效");
 }

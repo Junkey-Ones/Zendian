@@ -33,6 +33,12 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
     onDrop: (id, targetId, placement) => move(id, { targetId, placement }),
   });
 
+  const afterSave = ({id}: {id: string}) => {
+    render();
+    const row = Array.from(container.querySelectorAll<HTMLElement>('[data-profile-id]')).find(el => el.dataset.profileId === id);
+    row?.querySelector<HTMLElement>('button.mod-quiet')?.focus({preventScroll:true});
+  };
+
   const render = (): void => {
     if (sorter.deferRender(render)) return;
     // A card moved with the keyboard keeps focus on the button it was moved from.
@@ -45,7 +51,7 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
     const card = container.createDiv({ cls: 'zendian-section-card zd-settings-card zd-profile-list' });
     const header = new Setting(card).setName(t('settings.tabs.profiles')).setDesc(t('settings.profiles.help'));
     header.addButton(button => button.setButtonText(t('settings.profiles.add')).setCta()
-      .onClick(() => new ProfileEditor(host, undefined, render).open()));
+      .onClick(() => new ProfileEditor(host, undefined, afterSave).open(button.buttonEl)));
     const list = card.createDiv({ cls: 'zendian-section-content zd-settings-card-body' });
     const models = profileModels(host.settings);
     for (const profile of host.profiles.list()) {
@@ -75,7 +81,7 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
       });
       edit.createSpan({ cls: 'setting-item-name', text: name, attr: { title: name } });
       item.addEventListener('click', (event) => {
-        if (!actions.contains(event.target as Node)) new ProfileEditor(host, profile, render).open();
+        if (!actions.contains(event.target as Node)) new ProfileEditor(host, profile, afterSave, profile).open(edit);
       });
       if (description) info.createDiv({ cls: 'setting-item-description', text: description, attr: { title: description } });
       const setup = info.createDiv({ cls: 'setting-item-description', attr: { title: detail } });
@@ -86,7 +92,7 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
       });
       settingsMenu(more, menu => {
         menu.addItem(entry => entry.setIcon('copy').setTitle(t('settings.profiles.duplicate', { name })).onClick(() => {
-          if (item.isConnected) new ProfileEditor(host, { ...profile, id: undefined, name: '' }, render).open();
+          if (item.isConnected) new ProfileEditor(host, { ...profile, id: undefined, name: '' }, afterSave, profile).open(more);
         }));
         menu.addItem(entry => entry.setIcon('trash-2').setWarning(true)
           .setTitle(t('settings.profiles.delete', { name })).onClick(async () => {

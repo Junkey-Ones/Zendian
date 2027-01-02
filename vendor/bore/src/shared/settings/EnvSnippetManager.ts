@@ -1,10 +1,7 @@
-import type { App } from 'obsidian';
 import { Notice, setIcon } from 'obsidian';
 
 import type { SettingsTextEdits } from '@/core/providers/types';
 import { SettingsPostCommitError } from '@/core/types/settings';
-import { AccessibleModal } from '@/shared/modals/AccessibleModal';
-import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 
 import {
   getEnvironmentScopeUpdates,
@@ -16,141 +13,132 @@ import { t } from '../../i18n/i18n';
 import { confirmDelete } from '../modals/ConfirmModal';
 import { applyEnvironmentEdits, environmentText } from './environmentEdits';
 
-export class EnvSnippetModal extends AccessibleModal {
-  snippet: EnvSnippet | null;
-  snippetScope: EnvironmentScope;
-  onSave: (snippet: EnvSnippet) => void | Promise<void>;
+class StaleSnippet extends Error {}
+const drafts = new WeakMap<HTMLElement, { values: EnvSnippet; initial: EnvSnippet }>();
+const keys = new WeakMap<HTMLElement, number>();
+let sequence = 0;
 
+function current(trigger: HTMLElement): boolean {
+  const provider = trigger.closest('.claudian-settings-provider-content');
+  const tab = trigger.closest('.claudian-settings-tab-content');
+  const details = trigger.closest<HTMLDetailsElement>('details.zd-environment');
+  return trigger.isConnected && (!details || details.open)
+    && (!tab || tab.classList.contains('claudian-settings-tab-content--active'))
+    && (!provider || (provider.classList.contains('claudian-settings-provider-content--active')
+      && !provider.classList.contains('claudian-settings-provider-content--disabled')));
+}
+
+function checkedIndex(list: EnvSnippet[], original: EnvSnippet): number {
+  const index = list.findIndex(item => item.id === original.id);
+  if (index < 0 || list.some((item, i) => i !== index && item.id === original.id)
+    || list[index].name !== original.name || list[index].description !== original.description
+    || list[index].envVars !== original.envVars || list[index].scope !== original.scope
+    || JSON.stringify(list[index].modelAliases) !== JSON.stringify(original.modelAliases)) throw new StaleSnippet();
+  return index;
+}
+
+export class EnvSnippetModal {
   constructor(
-    app: App,
-    private readonly initialText: string,
-    snippet: EnvSnippet | null,
-    scope: EnvironmentScope,
-    onSave: (snippet: EnvSnippet) => void | Promise<void>,
-  ) {
-    super(app);
-    this.snippet = snippet;
-    this.snippetScope = scope;
-    this.onSave = onSave;
-  }
+    private readonly openPanel: NonNullable<ProviderHost['openBorePanel']>,
+    private readonly initial: EnvSnippet,
+    private readonly editing: boolean,
+    private readonly onSave: (snippet: EnvSnippet) => Promise<void>,
+  ) {}
 
-  onOpen() {
-    const { contentEl } = this;
-    this.setTitle(this.snippet ? t('settings.envSnippets.modal.titleEdit') : t('settings.envSnippets.modal.titleSave'));
-
-    this.modalEl.addClass('claudian-env-snippet-modal');
-    contentEl.classList.add('zendian-settings-wrapper', 'zd-settings-layout', 'zd-bore-native');
-
-    let nameEl: HTMLInputElement;
-    let descEl: HTMLInputElement;
-    let envVarsEl: HTMLTextAreaElement;
-
-    // !e.isComposing for IME support (Chinese, Japanese, Korean, etc.)
-    let saving = false;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && !e.isComposing) {
-        e.preventDefault();
-        void saveSnippet();
-      }
-    };
-
-    const saveSnippet = async () => {
-      if (saving) return;
-      const name = nameEl.value.trim();
-      if (!name) {
-        new Notice(t('settings.envSnippets.nameRequired'));
-        return;
-      }
-
-      const snippet: EnvSnippet = {
-        id: this.snippet?.id || `snippet-${Date.now()}`,
-        name,
-        description: descEl.value.trim(),
-        envVars: envVarsEl.value,
-        scope: resolveEnvironmentSnippetScope(
-          envVarsEl.value,
-          this.snippet?.scope ?? this.snippetScope,
-        ),
-        // Aliases saved by earlier versions are kept; the editor no longer derives them from the environment.
-        modelAliases: this.snippet?.modelAliases,
-      };
-
-      saving = true;
-      const controls = contentEl.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(
-        'input, textarea, button:not(.claudian-cancel-btn)',
-      );
-      for (const control of controls) control.disabled = true;
-      try {
-        await this.onSave(snippet);
-        this.close();
-      } catch (error) {
-        const committed = error instanceof SettingsPostCommitError;
-        new Notice(t(committed ? 'settings.envSnippets.refreshFailed'
-          : this.snippet ? 'settings.envSnippets.updateFailed' : 'settings.envSnippets.saveFailed'));
-        if (committed) this.close();
-      } finally {
-        saving = false;
-        for (const control of controls) control.disabled = false;
-      }
-    };
-
-    new AccessibleSetting(contentEl)
-      .setName(t('settings.envSnippets.modal.name'))
-      .setDesc(t('settings.envSnippets.modal.namePlaceholder'))
-      .addText((text) => {
-        nameEl = text.inputEl;
-        nameEl.setAttribute('aria-label', t('settings.envSnippets.modal.name'));
-        text.setValue(this.snippet?.name || '');
-                text.inputEl.addEventListener('keydown', handleKeyDown);
-      });
-
-    new AccessibleSetting(contentEl)
-      .setName(t('settings.envSnippets.modal.description'))
-      .setDesc(t('settings.envSnippets.modal.descPlaceholder'))
-      .addText((text) => {
-        descEl = text.inputEl;
-        descEl.setAttribute('aria-label', t('settings.envSnippets.modal.description'));
-        text.setValue(this.snippet?.description || '');
-                text.inputEl.addEventListener('keydown', handleKeyDown);
-      });
-
-    const details = contentEl.createEl('details');
-    details.createEl('summary', { text: '查看或编辑环境变量（可能显示明文密钥）' });
-    const envVarsSetting = new AccessibleSetting(details)
-      .setName(t('settings.envSnippets.modal.envVars'))
-      .setDesc(t('settings.envSnippets.modal.envVarsPlaceholder'))
-      .addTextArea((text) => {
-        envVarsEl = text.inputEl;
-        envVarsEl.setAttribute('aria-label', t('settings.envSnippets.modal.envVars'));
-        text.setValue(this.initialText);
-        text.inputEl.rows = 8;
-      });
-    envVarsSetting.settingEl.addClass('claudian-env-snippet-setting');
-    envVarsSetting.controlEl.addClass('claudian-env-snippet-control');
-
-    const buttonContainer = contentEl.createDiv({ cls: 'claudian-snippet-buttons' });
-
-    const cancelBtn = buttonContainer.createEl('button', {
-      text: t('settings.envSnippets.modal.cancel'),
-      cls: 'claudian-cancel-btn',
-      attr: { type: 'button' },
-    });
-    cancelBtn.addEventListener('click', () => this.close());
-
-    const saveBtn = buttonContainer.createEl('button', {
-      text: this.snippet ? t('settings.envSnippets.modal.update') : t('settings.envSnippets.modal.save'),
-      cls: 'mod-cta',
-      attr: { type: 'button' },
-    });
-    saveBtn.addEventListener('click', () => { void saveSnippet(); });
-
-    // Focus name input after modal is rendered (timeout for Windows compatibility)
-    contentEl.ownerDocument.defaultView?.setTimeout(() => { if (nameEl.isConnected) nameEl.focus(); }, 50);
-  }
-
-  onClose() {
-    const { contentEl } = this;
-    contentEl.empty();
+  open(trigger: HTMLElement): void {
+    if (!keys.has(trigger)) keys.set(trigger, ++sequence);
+    let dispose = () => {};
+    void this.openPanel({
+      kind: 'environment', key: 'environment:' + keys.get(trigger), trigger,
+      title: t(this.editing ? 'settings.envSnippets.modal.titleEdit' : 'settings.envSnippets.modal.titleSave'),
+      mount: (page, actions, close) => {
+        const draft = drafts.get(trigger)?.values ?? this.initial;
+        let saving = false;
+        let disposed = false;
+        let done = false;
+        const field = (key: 'name' | 'description', placeholder: 'namePlaceholder' | 'descPlaceholder') => {
+          const label = page.createEl('label', { cls: 'zd-env-field' });
+          const title = t(`settings.envSnippets.modal.${key}`);
+          label.createSpan({ text: title });
+          const input = label.createEl('input', { attr: {
+            type: 'text', autocomplete: 'off', 'aria-label': title,
+            placeholder: t(`settings.envSnippets.modal.${placeholder}`),
+          } });
+          input.value = draft[key];
+          return input;
+        };
+        const name = field('name','namePlaceholder');
+        const desc = field('description','descPlaceholder');
+        const details = page.createEl('details', { cls: 'zd-env-secret' });
+        details.createEl('summary', { text: t('settings.envSnippets.modal.warning') });
+        const env = details.createEl('textarea', { attr: {
+          rows: '6', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off',
+          placeholder: t('settings.envSnippets.modal.envVarsPlaceholder'),
+          'aria-label': t('settings.envSnippets.modal.envVars'),
+        } });
+        env.value = draft.envVars;
+        const caption = page.createDiv({ cls: 'zd-panel-caption' });
+        const scope = () => resolveEnvironmentSnippetScope(env.value, this.initial.scope ?? 'shared');
+        const update = () => {
+          const target = scope();
+          const label = !target || target === 'shared' ? t('settings.envSnippets.modal.shared') : target.slice('provider:'.length);
+          caption.setText(t('settings.envSnippets.modal.destination', { scope: label }));
+        };
+        env.addEventListener('input', update);
+        update();
+        const cancel = actions.createEl('button', { text: t('common.cancel') });
+        const submit = actions.createEl('button', { cls: 'mod-cta',
+          text: t(this.editing ? 'settings.envSnippets.modal.update' : 'settings.envSnippets.modal.save') });
+        const values = (): EnvSnippet => ({ ...this.initial, name: name.value, description: desc.value, envVars: env.value });
+        const finish = () => {
+          done = true;
+          drafts.delete(trigger);
+          if (!disposed) close();
+        };
+        dispose = () => {
+          disposed = true;
+          if (!done) drafts.set(trigger, { values: values(), initial: this.initial });
+          env.value = '';
+        };
+        const save = async () => {
+          if (saving || disposed || done) return;
+          if (!name.value.trim()) {
+            new Notice(t('settings.envSnippets.nameRequired'));
+            name.focus();
+            return;
+          }
+          const controls = [name, desc, env, cancel, submit];
+          saving = true;
+          controls.forEach(control => { control.disabled = true; });
+          try {
+            await this.onSave({ ...values(), name: name.value.trim(), description: desc.value.trim(), scope: scope() });
+            finish();
+          } catch (error) {
+            if (error instanceof SettingsPostCommitError) {
+              new Notice(t('settings.envSnippets.refreshFailed'));
+              finish();
+            } else {
+              new Notice(t(error instanceof StaleSnippet ? 'settings.envSnippets.modal.stale'
+                : this.editing ? 'settings.envSnippets.updateFailed' : 'settings.envSnippets.saveFailed'));
+            }
+          } finally {
+            saving = false;
+            if (!disposed) controls.forEach(control => { control.disabled = false; });
+          }
+        };
+        for (const field of [name,desc]) field.addEventListener('keydown', event => {
+          if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void save(); }
+        });
+        cancel.addEventListener('click', () => { if (!saving && !disposed) finish(); });
+        submit.addEventListener('click', () => void save());
+        name.focus();
+        page.ownerDocument.defaultView?.setTimeout(() => {
+          if (!disposed && name.isConnected && page.ownerDocument.activeElement === page.ownerDocument.body) name.focus();
+        }, 250);
+        return () => saving;
+      },
+      dispose: () => dispose(),
+    }).catch(() => new Notice(t('settings.envSnippets.saveFailed')));
   }
 }
 
@@ -182,7 +170,7 @@ export class EnvSnippetManager {
       setIcon(emptyBtn.createSpan(), 'plus');
       emptyBtn.createSpan({ text: t('settings.envSnippets.saveCurrent') });
       emptyBtn.addEventListener('click', () => {
-        void this.#saveCurrentEnv();
+        this.#open(emptyBtn);
       });
       return;
     }
@@ -193,12 +181,13 @@ export class EnvSnippetManager {
     });
     setIcon(saveBtn, 'plus');
     saveBtn.addEventListener('click', () => {
-      void this.#saveCurrentEnv();
+      this.#open(saveBtn);
     });
 
     const listEl = this.containerEl.createDiv({ cls: 'claudian-snippet-list' });
 
-    for (const snippet of snippets) {
+    for (const source of snippets) {
+      const snippet = structuredClone(source);
       const itemEl = listEl.createDiv({ cls: 'setting-item' });
 
       const infoEl = itemEl.createDiv({ cls: 'setting-item-info' });
@@ -228,7 +217,7 @@ export class EnvSnippetManager {
       });
       setIcon(editBtn, 'pencil');
       editBtn.addEventListener('click', () => {
-        this.#editSnippet(snippet);
+        this.#open(editBtn, snippet);
       });
 
       const deleteBtn = actionsEl.createEl('button', {
@@ -250,28 +239,53 @@ export class EnvSnippetManager {
     }
   }
 
-  async #saveCurrentEnv() {
-    const modal = new EnvSnippetModal(
-      this.plugin.app,
-      environmentText(this.plugin, this.textEdits, this.scope),
-      null,
-      this.scope,
-      async (snippet) => {
-        try {
-          await this.plugin.mutateSettings((settings) => {
-            settings.envSnippets.push(snippet);
-          });
-        } finally {
-          // The committed snapshot may have advanced even when publication failed.
-          this.render();
-        }
-        new Notice(t('settings.envSnippets.saved', { name: snippet.name }));
+  #open(trigger: HTMLElement, original?: EnvSnippet) {
+    if (!current(trigger) || !this.plugin.openBorePanel) return;
+    const initial = drafts.get(trigger)?.initial ?? original ?? {
+      id: 'snippet-' + Date.now() + '-' + (++sequence), name: '', description: '',
+      envVars: environmentText(this.plugin, this.textEdits, this.scope), scope: this.scope,
+    };
+    new EnvSnippetModal(this.plugin.openBorePanel, initial, !!original, async snippet => {
+      if (!current(trigger)) throw new StaleSnippet();
+      try {
+        await this.plugin.mutateSettings(settings => {
+          if (!current(trigger)) throw new StaleSnippet();
+          const list = settings.envSnippets;
+          if (original) {
+            const index = checkedIndex(list, original);
+            list[index] = snippet;
+          } else {
+            if (list.some(item => item.id === snippet.id)
+              || environmentText(this.plugin, this.textEdits, this.scope) !== initial.envVars) throw new StaleSnippet();
+            list.push(snippet);
+          }
+        });
+      } catch (error) {
+        if (error instanceof SettingsPostCommitError) this.#refreshAfterSave();
+        throw error;
       }
-    );
-    modal.open();
+      this.#refreshAfterSave();
+      new Notice(t(original ? 'settings.envSnippets.updated' : 'settings.envSnippets.saved', { name: snippet.name }));
+    }).open(trigger);
+  }
+
+  #refreshAfterSave() {
+    this.render();
+    const doc = this.containerEl.ownerDocument;
+    doc.defaultView?.setTimeout(() => {
+      if (doc.activeElement === doc.body && this.containerEl.isConnected) {
+        this.containerEl.querySelector<HTMLButtonElement>('.claudian-snippet-header button')?.focus({ preventScroll: true });
+      }
+    }, 150);
   }
 
   async #insertSnippet(snippet: EnvSnippet) {
+    try {
+      checkedIndex(this.plugin.settings.envSnippets, snippet);
+    } catch {
+      new Notice(t('settings.envSnippets.modal.stale'));
+      return;
+    }
     const snippetContent = snippet.envVars.trim();
     const updates = getEnvironmentScopeUpdates(
       snippetContent,
@@ -283,35 +297,9 @@ export class EnvSnippetManager {
     }
   }
 
-  #editSnippet(snippet: EnvSnippet) {
-    const modal = new EnvSnippetModal(
-      this.plugin.app,
-      snippet.envVars,
-      snippet,
-      this.scope,
-      async (updatedSnippet) => {
-        const exists = this.plugin.settings.envSnippets.some(s => s.id === snippet.id);
-        if (exists) {
-          try {
-            await this.plugin.mutateSettings((settings) => {
-              const index = settings.envSnippets.findIndex(s => s.id === snippet.id);
-              if (index !== -1) {
-                settings.envSnippets[index] = updatedSnippet;
-              }
-            });
-          } finally {
-            this.render();
-          }
-          new Notice(t('settings.envSnippets.updated', { name: updatedSnippet.name }));
-        }
-      }
-    );
-    modal.open();
-  }
-
   async #deleteSnippet(snippet: EnvSnippet) {
     await this.plugin.mutateSettings((settings) => {
-      settings.envSnippets = settings.envSnippets.filter(s => s.id !== snippet.id);
+      settings.envSnippets.splice(checkedIndex(settings.envSnippets, snippet), 1);
     });
     this.render();
     new Notice(t('settings.envSnippets.deleted', { name: snippet.name }));

@@ -1,3 +1,4 @@
+import { turnLabel } from '@/core/types/BoreTurn';
 import { Menu, Notice, setIcon } from 'obsidian';
 
 import type { ChatRewindMode } from '@/core/execution';
@@ -106,6 +107,8 @@ export class MessageActions {
     if (answer !== null && this.callbacks.fork && msg.assistantMessageId) {
       this.#addForkButton(msgEl, msg.id);
     }
+    const label = turnLabel(msg);
+    if (label) toolbar.createSpan({cls:'claudian-turn-model',text:label,attr:{'aria-label':'请求模型与耗时 · '+label}});
     const stats = msg.turnStats;
     if (msg.role === 'assistant' && !msg.isInterrupt && stats && this.getCapabilities().supportsResponseThroughput) {
       const rate = (stats.outputTokens / (stats.durationMs / 1000)).toFixed(1);

@@ -19,23 +19,25 @@ const STORAGE_KEY = "zendian:external-folders-v1";
 
 type BindingMap = Record<string, ExternalFolderBinding[]>;
 
-function loadAllBindings(app: App): BindingMap {
+function loadAllBindings(app: App): BindingMap | null {
   try {
     const raw = app.loadLocalStorage?.(STORAGE_KEY);
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
       return raw as BindingMap;
     }
   } catch {
-    // ignore storage errors
+    return null;
   }
   return {};
 }
 
-function saveAllBindings(app: App, map: BindingMap): void {
+function saveAllBindings(app: App, map: BindingMap): boolean {
   try {
-    app.saveLocalStorage?.(STORAGE_KEY, map);
+    if (!app.saveLocalStorage) return false;
+    app.saveLocalStorage(STORAGE_KEY, map);
+    return true;
   } catch {
-    // ignore storage errors
+    return false;
   }
 }
 
@@ -70,8 +72,21 @@ export class ExternalFolderService {
     this.existsOverride = options?.existsSync;
   }
 
+  private forUpdate(projectId: string | null | undefined, projectPath: string): BindingMap | null {
+    const stored = loadAllBindings(this.app);
+    if (!stored) return null;
+    const map = { ...stored };
+    const key = bindingKey(projectId, projectPath);
+    const legacy = bindingKey(null, projectPath);
+    if (key !== legacy && !map[key] && Array.isArray(map[legacy])) {
+      map[key] = map[legacy];
+      delete map[legacy];
+    }
+    return map;
+  }
+
   getBindings(projectId: string | null | undefined, projectPath: string): ResolvedExternalFolder[] {
-    const map = loadAllBindings(this.app);
+    const map = loadAllBindings(this.app) ?? {};
     const key = bindingKey(projectId, projectPath);
     const raw = map[key] ?? (projectId ? map[`path:${projectPath}`] : undefined) ?? [];
     return raw.map((item) => {
@@ -99,9 +114,13 @@ export class ExternalFolderService {
     if (!label || !localPath) {
       return { ok: false, message: "请填写显示名称与本机目录路径" };
     }
-    const map = loadAllBindings(this.app);
+    const map = this.forUpdate(projectId, projectPath);
+    if (!map) return { ok: false, message: "无法读取本机绑定，请重试" };
     const key = bindingKey(projectId, projectPath);
     const list = Array.isArray(map[key]) ? [...map[key]] : [];
+    if (list.some(item => item.localPath === localPath)) {
+      return { ok: false, message: "此目录已绑定到当前项目" };
+    }
     const binding: ExternalFolderBinding = {
       id: `ext-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       label,
@@ -110,12 +129,13 @@ export class ExternalFolderService {
     };
     list.push(binding);
     map[key] = list;
-    saveAllBindings(this.app, map);
+    if (!saveAllBindings(this.app, map)) return { ok: false, message: "无法保存本机绑定，请重试" };
     return { ok: true, message: "已在本机绑定外部目录（不写入 .home，不随迁移包传输）", binding };
   }
 
   removeBinding(projectId: string | null | undefined, projectPath: string, id: string): boolean {
-    const map = loadAllBindings(this.app);
+    const map = this.forUpdate(projectId, projectPath);
+    if (!map) return false;
     const key = bindingKey(projectId, projectPath);
     const list = map[key];
     if (!Array.isArray(list)) return false;
@@ -123,8 +143,7 @@ export class ExternalFolderService {
     if (next.length === list.length) return false;
     if (next.length === 0) delete map[key];
     else map[key] = next;
-    saveAllBindings(this.app, map);
-    return true;
+    return saveAllBindings(this.app, map);
   }
 
   openBinding(localPath: string): boolean {

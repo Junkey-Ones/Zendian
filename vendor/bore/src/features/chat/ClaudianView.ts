@@ -73,7 +73,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     return this.nav?.tabBar ?? null;
   }
 
-  constructor(leaf: WorkspaceLeaf, plugin: ChatFeatureHost, private readonly showPatrol?:(target?:HTMLElement)=>void, private readonly overview?:OverviewSource, private readonly patrolLog?:()=>string, private readonly patrol?:import('@/app/projects/StewardPatrol').StewardPatrol, private readonly openAdvice?:()=>void) {
+  constructor(leaf: WorkspaceLeaf, plugin: ChatFeatureHost, private readonly showPatrol?:(target?:HTMLElement)=>void, private readonly overview?:OverviewSource, private readonly patrolLog?:()=>string, private readonly patrol?:import('@/app/projects/StewardPatrol').StewardPatrol) {
     super(leaf);
     this.plugin = plugin;
     this.mentionDataProvider = new VaultMentionDataProvider(plugin.app);
@@ -88,7 +88,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       navigation: {
         getConversationStatus: id => this.sessionNavigation.getConversationStatus(id),
         // Zen offers the history menu in either layout.
-        openConversation: (id, options) => this.openSession(id, options),
+        openConversation: (id, options) => {
+          const tab=this.tabManager?.getActiveTab();
+          const preserve=tab&&(tab.conversationId||!tab.controllers.drafts.isEmpty||tab.session.runtime.isWorking
+            ||tab.state.messages.length||sessionProjectId(tab.session.runtime));
+          return this.openSession(id,options??(preserve?{preferNewTab:true}:undefined));
+        },
         openSessionConversation: async (id) => {
           await this.tabManager?.viewerSlot.show(id);
         },
@@ -103,8 +108,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
             await tabManager.viewerSlot.startDraft({ projectId });
             return;
           }
-          // Compact: the active tab starts a new conversation, as New does there, and its draft joins the project.
-          await tabManager.createNewConversation({ projectId });
+          await this.requestNewConversation(projectId);
         },
         contentExists: contentPath => this.sessionNavigation.contentExists(contentPath),
       },
@@ -377,24 +381,22 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     await this.tabWorkspace.completeOpen(opening);
   }
 
-  private previousChat?:string;
+
   private async toggleSteward(){
     const manager=this.tabManager;
     if(!manager)return;
     const active=manager.getActiveTab();
     if(active?.conversationId&&this.plugin.getConversationSummary(active.conversationId)?.boreKind==='steward'){
-      const last=this.previousChat?manager.getTab(this.previousChat):undefined;
-      const previous=last&&last!==active?last:manager.getAllTabs().find(t=>t!==active);
-      if(previous)await manager.switchToTab(previous.id);
-      else await manager.createTab(null,undefined,{activate:true,seed:{}});
+      this.contentEl.querySelector('.claudian-chat-panel')?.dispatchEvent(new Event('bore-open-dashboard'));
       return;
     }
     const provider=this.resolveBrandProviderId()??DEFAULT_CHAT_PROVIDER_ID;
     const model=active?getSessionSettingsSnapshot(active.session.runtime,this.plugin).model:undefined;
     const id=await stewardSession(this.plugin,provider,model);
     if(this.tabManager!==manager||manager.getActiveTab()!==active)return;
-    this.previousChat=active?.id;
     await this.openSession(id,{preferNewTab:true});
+    if(manager.getActiveTab()?.conversationId===id)
+      this.contentEl.querySelector('.claudian-chat-panel')?.dispatchEvent(new Event('bore-open-dashboard'));
   }
   private stopPatrolBadge?:()=>void;
   private stopOverview?:()=>void;
@@ -489,11 +491,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       return {id:sessionProjectId(tab.session.runtime),messages:tab.dom.messagesEl,steward,conversationId:tab.conversationId};
     },this.showPatrol,this.patrolLog,text=>{
       const tab=this.tabManager?.getActiveTab();
-      if(!tab?.conversationId||this.plugin.getConversationSummary(tab.conversationId)?.boreKind!=='steward')return;
+      if(!tab||tab.session.runtime.isWorking)return;
       if(!tab.controllers.drafts.isEmpty){new Notice('输入区已有草稿，请先处理当前内容。');return;}
+      chatPanelEl.removeClass('bore-dashboard-open');
       tab.composer.appendText(text);
       tab.composer.focus();
-    },this.patrol,this.openAdvice);
+    },this.patrol);
     const tabContentEl = chatPanelEl.createDiv({ cls: 'claudian-tab-content-container' });
     this.presentation.mount(chatPanelEl);
 
@@ -544,7 +547,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         cls: 'claudian-input-nav-btn',
         attr: { type: 'button', 'aria-label': '智能管家' },
       });
-      setIcon(bell, 'bot');
+      setIcon(bell, 'bell');
       const badge=()=>{
         const unread=this.patrol?.messages().some(row=>row.current&&!row.action)??false;
         bell.classList.toggle('bore-patrol-unread',unread);
@@ -556,6 +559,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       bell.addEventListener('click',async()=>{
         if(bell.disabled)return;
         bell.disabled=true;
+        this.sessions.closeHistoryMenu();
         try{await this.toggleSteward();}
         catch{new Notice('无法打开管家会话，请检查可用模型和标签页上限。');}
         finally{bell.disabled=false;}
@@ -563,20 +567,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     }
 
     const newTabButtonEl = navActionsEl.createEl('button', {
-      cls: 'claudian-input-nav-btn claudian-new-tab-btn',
-      attr: { type: 'button' },
-    });
-    setIcon(newTabButtonEl, 'square-plus');
-    newTabButtonEl.setAttribute('aria-label', t('chat.tabNavigation.newTab'));
-    newTabButtonEl.addEventListener('click', () => this.requestNewTab());
-
-    const newBtn = navActionsEl.createEl('button', {
       cls: 'claudian-input-nav-btn claudian-new-conversation-btn',
-      attr: { type: 'button' },
+      attr: { type:'button','aria-label':t('chat.tabNavigation.newConversation') },
     });
-    setIcon(newBtn, 'square-pen');
-    newBtn.setAttribute('aria-label', t('chat.tabNavigation.newConversation'));
-    newBtn.addEventListener('click', () => this.requestNewConversation());
+    setIcon(newTabButtonEl,'square-pen');
+    newTabButtonEl.addEventListener('click',()=>void this.requestNewConversation());
 
     this.sessions.mountHistoryControl(navActionsEl);
 
@@ -590,15 +585,25 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.tabBar?.restoreScrollPosition();
   }
 
-  private requestNewTab(): void {
-    void this.createNewTab().catch(() => new Notice(t('chat.tabNavigation.createTabFailed')));
-  }
-
-  private requestNewConversation(): void {
-    void (async () => {
-      await this.tabManager?.createNewConversation();
-      this.sessions.invalidate();
-    })().catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
+  private creatingConversation=false;
+  private async requestNewConversation(projectId?:string){
+    const manager=this.tabManager;
+    if(!manager||this.creatingConversation)return;
+    this.sessions.closeHistoryMenu();
+    const active=manager.getActiveTab();
+    const seed=projectId?{projectId}:this.inheritedDraftSeed();
+    if(active&&!active.conversationId&&!active.state.messages.length&&active.controllers.drafts.isEmpty
+      &&active.session.runtime.isIdle&&!active.session.runtime.isWorking
+      &&!active.session.runtime.model.conversationController.hasBranchDraft
+      &&sessionProjectId(active.session.runtime)===seed.projectId){
+      active.composer.focus();
+      return;
+    }
+    this.creatingConversation=true;
+    try{
+      if(!manager.canCreateTab()||!await this.createNewTab(seed))new Notice('无法新建会话，请关闭空闲标签后重试。');
+    }catch{new Notice(t('chat.tabNavigation.createConversationFailed'));}
+    finally{this.creatingConversation=false;}
   }
 
   private requestDualNew(): void {
@@ -713,14 +718,21 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   /** Renames a tab or group whose control may only now be entering the bar. */
+  private visibleTabItems(){
+    const manager=this.tabManager!;
+    const hidden=new Set(manager.getTabIdentities().filter(tab=>tab.conversationId&&
+      this.plugin.getConversationSummary(tab.conversationId)?.boreKind==='steward').map(tab=>tab.id));
+    return manager.getTabBarItems().filter(item=>!hidden.has(item.id));
+  }
+
   private beginTabBarRename(key: string): boolean {
     if (!this.tabManager || !this.tabBar) return false;
-    this.tabBar.update(this.tabManager.getTabBarItems());
+    this.tabBar.update(this.visibleTabItems());
     return this.tabBar.beginRename(key);
   }
 
-  async createNewTab(): Promise<AssembledTabRuntime | null> {
-    const tab = await this.tabManager?.createTab(null, undefined, { seed: this.inheritedDraftSeed() });
+  async createNewTab(seed=this.inheritedDraftSeed()): Promise<AssembledTabRuntime | null> {
+    const tab = await this.tabManager?.createTab(null, undefined, { seed });
     if (!tab) return null;
     this.updateTabBarVisibility();
     tab.composer.focus();
@@ -734,7 +746,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     nav.pendingUpdate = scheduleAnimationFrame(() => {
       nav.pendingUpdate = undefined;
       if (!this.tabManager) return;
-      nav.tabBar.update(this.tabManager.getTabBarItems());
+      nav.tabBar.update(this.visibleTabItems());
       this.updateTabBarVisibility();
     }, this.containerEl.ownerDocument.defaultView ?? null);
   }

@@ -268,6 +268,23 @@ export class ClaudeSkillSync {
     const blocking = this.getBlockingReasons(plan, resolutions);
     if (blocking.size > 0) throw new SkillSyncBlockedError(blocking);
 
+    // Detect changes anywhere in the selection before making the first move.
+    // Per-item checks below still protect the interval during execution.
+    const fresh = await this.plan();
+    const sources = new Map(fresh.items.map(item => [item.id, item]));
+    if (fresh.state !== plan.state || sources.size !== plan.items.length || plan.items.some(item => {
+      const source = sources.get(item.id);
+      return source?.kind !== item.kind || source.fingerprint !== item.fingerprint;
+    })) throw new SkillSyncStaleError();
+    for (const item of plan.items) {
+      const decision = resolutions.get(item.id);
+      if (isMovable(item) && decision?.action !== 'skip') {
+        await this.#checkedMatches(this.#resolveInput(item, decision).name, plan.shared);
+      } else if (item.issues.some(issue => issue.code === 'already-shared')) {
+        await this.#checkedMatches(path.posix.basename(item.id), plan.shared);
+      }
+    }
+
     for (const item of plan.items) {
       try {
         await this.#executeItem(item, resolutions.get(item.id), plan.shared, result);

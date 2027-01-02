@@ -26,10 +26,27 @@ export class ScrollbarModule implements IFeatureModule {
     if (target && this.isScrollable(target)) this.showFor(target);
   };
 
+  // The scrollable list is often inset by the card padding. Keep the thumb
+  // on that card, without jumping across a neighbouring column or nested pane.
+  private cardEdge(target: HTMLElement, right: number): number | null {
+    const card = target.closest(
+      ".zd-task-list, .zd-unscheduled-card, .zd-side-card, .zd-snapshot, .zd-proj-overview__card, " +
+      ".zd-month-cal__main, .zd-month-cal__side, .zd-projects, .zd-week-plan"
+    );
+    if (!card) return null;
+    const edge = card.getBoundingClientRect().right;
+    return edge >= right - 1 && edge <= right + 24 ? edge : right;
+  }
+
   private readonly onPointerMove = (event: MouseEvent): void => {
     if (this.dragging) return;
     const target = this.findScrollableTarget(event.target);
-    if (target) this.showFor(target);
+    if (!target) return;
+    if (target.closest(".zendian-homepage, .zd-console-root")) {
+      const right = target.getBoundingClientRect().right;
+      if (event.clientX < right - 12) return;
+    }
+    this.showFor(target);
   };
 
   private readonly onWheel = (event: WheelEvent): void => {
@@ -200,7 +217,9 @@ export class ScrollbarModule implements IFeatureModule {
 
     const overlayWidth = 8;
     const inset = 2;
-    const overlayLeft = Math.min(rect.right - overlayWidth - inset, window.innerWidth - overlayWidth - inset);
+    const edge = this.cardEdge(target, rect.right);
+    this.overlay.classList.toggle("is-card-scroll", edge !== null);
+    const overlayLeft = Math.min((edge ?? rect.right) - overlayWidth - inset, window.innerWidth - overlayWidth - inset);
     this.overlay.style.left = `${Math.round(Math.max(rect.left, overlayLeft))}px`;
     this.overlay.style.top = `${Math.round(top)}px`;
     this.overlay.style.height = `${Math.round(height)}px`;
@@ -209,7 +228,7 @@ export class ScrollbarModule implements IFeatureModule {
     this.overlay.addClass("is-visible");
 
     if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
-    this.hideTimer = window.setTimeout(() => this.hideOverlay(), 900);
+    this.hideTimer = window.setTimeout(() => this.hideOverlay(), edge === null ? 900 : 650);
   }
 
   private hideOverlay(): void {

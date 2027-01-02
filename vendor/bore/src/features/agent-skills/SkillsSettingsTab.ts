@@ -1,7 +1,7 @@
 import { type App, Notice } from 'obsidian';
 
 import { normalizeHiddenCommandList } from '@/core/providers/commands/hiddenCommands';
-import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
+import type { FolderLinkState, VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ClaudianSettings } from '@/core/types/settings';
 import { AgentSkillManagementCoordinator } from '@/features/agent-skills/AgentSkillManagementCoordinator';
 import {
@@ -11,7 +11,7 @@ import {
 } from '@/features/agent-skills/AgentSkillRepository';
 import { AgentSkillSettings, type AgentSkillSettingsOptions } from '@/features/agent-skills/AgentSkillSettings';
 import { ClaudeCommandRepository } from '@/features/agent-skills/ClaudeCommandRepository';
-import { ClaudeSkillSync } from '@/features/agent-skills/ClaudeSkillSync';
+import { ClaudeSkillSync, SkillSyncStaleError } from '@/features/agent-skills/ClaudeSkillSync';
 import { SkillSyncModal } from '@/features/agent-skills/SkillSyncModal';
 import type { FeatureHost } from '@/features/FeatureHost';
 import { t } from '@/i18n/i18n';
@@ -19,10 +19,12 @@ import type { TranslationKey } from '@/i18n/types';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import type { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
 
+// Prevent overlapping edits, conversions and link changes across settings windows.
+const busy = new WeakSet<App>();
 type SkillsSubTab = 'claude' | 'shared';
 
 /** Capabilities the skills panel uses; it publishes vault skill changes through its host. */
-export interface SkillsSettingsHost extends Pick<FeatureHost, 'settings' | 'mutateSettings'> {
+export interface SkillsSettingsHost extends Pick<FeatureHost, 'settings' | 'mutateSettings' | 'openBorePanel'> {
   notifyAgentSkillsChanged(): Promise<void>;
 }
 
@@ -32,6 +34,7 @@ export interface SkillsSettingsHost extends Pick<FeatureHost, 'settings' | 'muta
  * every render because a folder link is per device.
  */
 export class SkillsSettingsTab {
+  private state?: FolderLinkState;
   private activeSubTab: SkillsSubTab = 'claude';
   /** A disposed tab has no generation. Its last panels stay mounted during a refresh. */
   private renderGeneration: number | null = 0;
@@ -84,6 +87,7 @@ export class SkillsSettingsTab {
       return;
     }
     const { state } = result;
+    this.state = state;
     // The vault-wide flag says whether this vault was unified; the link on this
     // device is checked separately, so another device that lost the link gets Resync.
     const linked = state === 'linked';
@@ -163,14 +167,29 @@ export class SkillsSettingsTab {
     );
   }
 
+  async #commit<T>(state: FolderLinkState | undefined, current: () => boolean, operation: () => Promise<T>): Promise<T> {
+    if (busy.has(this.app) || !current()) throw new SkillSyncStaleError();
+    busy.add(this.app);
+    try {
+      if (await this.sync.readState() !== state || !current()) throw new SkillSyncStaleError();
+      return await operation();
+    } finally {
+      busy.delete(this.app);
+    }
+  }
+
   #renderSyncButton(container: HTMLElement, labelKey: TranslationKey): void {
     const button = container.createEl('button', {
       cls: 'mod-cta',
       text: t(labelKey),
       attr: { type: 'button' },
     });
+    const generation = this.renderGeneration;
+    const state = this.state;
+    const current = () => this.renderGeneration === generation && button.isConnected;
     button.addEventListener('click', () => {
-      new SkillSyncModal(this.app, this.sync, result => {
+      if (!current() || !this.host.openBorePanel) return;
+      new SkillSyncModal(this.host.openBorePanel, this.sync, result => {
         void (async () => {
           if (result?.linked && !this.host.settings.skillsSynced) {
             await this.host.mutateSettings(settings => { settings.skillsSynced = true; }).catch(() => undefined);
@@ -180,7 +199,7 @@ export class SkillsSettingsTab {
         void this.host.notifyAgentSkillsChanged().catch(() => {
           new Notice(t('settings.agentSkills.savedRefreshFailed'));
         });
-      }).open();
+      }, operation => this.#commit(state, current, operation)).open(button);
     });
   }
 
@@ -196,8 +215,12 @@ export class SkillsSettingsTab {
       commands,
     );
     // Refresh re-reads the link state too, which can change outside Obsidian.
+    const generation = this.renderGeneration;
+    const state = this.state;
     this.panels.push(new AgentSkillSettings(container, coordinator, this.app, {
       ...options,
+      openPanel: this.host.openBorePanel,
+      commit: operation => this.#commit(state, () => generation === this.renderGeneration && container.isConnected, operation),
       onRefresh: () => void this.render(),
     }));
   }

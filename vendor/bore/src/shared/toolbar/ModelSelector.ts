@@ -98,7 +98,8 @@ export class ModelSelector {
       });
     }
     const label = modelInfo?.label || (currentModel ? t('chat.modelPicker.unavailable') : t('chat.modelPicker.setup'));
-    this.labelEl.setText(label);
+    this.labelEl.setText(settings.boreProvider && modelInfo?.providerLabel
+      ? modelInfo.providerLabel + ' · ' + label : label);
     const name = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;
     const { details, available } = this.panel.update(settings, label);
     this.menu.buttonEl.setAttribute('aria-label', [name, ...details].join(', '));
@@ -146,7 +147,7 @@ export class ModelSelector {
     action('chevron-left', t('settings.profiles.back'), () => this.#collapse());
     const title = t('settings.tabs.profiles');
     header.createSpan({ text: title });
-    action('plus', t('settings.profiles.saveCurrent'), () => { this.menu.close(true); picker.add(); });
+    action('plus', t('settings.profiles.saveCurrent'), () => { this.menu.close(true); picker.add(this.menu.buttonEl); });
     action('sliders-horizontal', t('settings.profiles.manage'), () => { this.menu.close(true); picker.manage(); });
     const list = this.optionsEl.createDiv({ cls: 'claudian-model-list', attr: { role: 'listbox', 'aria-label': title } });
     const options = picker.options();

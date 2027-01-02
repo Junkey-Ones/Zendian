@@ -5,7 +5,7 @@
  * 仅负责将传入的只读模型渲染到目标容器，不包含业务逻辑，不读写 Vault。
  */
 
-import { createSelectMenu } from "./SelectMenu";
+import { detectProjectCategoryKind } from "../services/project-overview-service";
 
 export interface ProjectFormDraft {
   supplementTags?: boolean;
@@ -26,6 +26,7 @@ export interface ProjectFormPanelModel {
   conflictNotice?: string;
   validationError?: string;
   saving?: boolean;
+  readonly?: boolean;
   onChange: (patch: Partial<ProjectFormDraft>) => void;
   onCancel: () => void;
   onSubmit: () => void;
@@ -94,9 +95,14 @@ export function renderProjectFormPanel(
   const doc = container.ownerDocument;
   const heading = model.mode === "create" ? "新建项目" : "项目属性";
 
+  const previous = container.querySelector<HTMLElement>(".zd-proj-form__body");
+  const scroll = previous?.scrollTop ?? 0;
+  const active = doc.activeElement;
+  const focusCategory = previous?.contains(active) && active?.tagName === "SELECT";
   const root = doc.createElement("aside");
   root.className = "zd-proj-form";
   root.dataset.mode = model.mode;
+  root.dataset.projectKind = detectProjectCategoryKind(model.draft.category);
   root.setAttribute("aria-label", heading);
 
   const header = doc.createElement("header");
@@ -106,15 +112,12 @@ export function renderProjectFormPanel(
   title.className = "zd-proj-form__title";
   title.textContent = heading;
 
-  const closeBtn = doc.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "zd-proj-form__close-btn";
-  closeBtn.textContent = "×";
-  closeBtn.setAttribute("aria-label", "关闭");
-  closeBtn.addEventListener("click", () => model.onCancel());
-
   header.appendChild(title);
-  header.appendChild(closeBtn);
+  const subtitle = doc.createElement("div");
+  subtitle.className = "zd-panel-caption";
+  subtitle.textContent = model.mode === "create" ? "项目名称与存放目录决定创建位置" : model.readonly ? "项目已归档，仅供查看" : "编辑项目信息，保留原有文件位置";
+  subtitle.title = subtitle.textContent;
+  header.appendChild(subtitle);
   root.appendChild(header);
 
   if (model.conflictNotice || model.previewPath) {
@@ -137,6 +140,12 @@ export function renderProjectFormPanel(
   const body = doc.createElement("div");
   body.className = "zd-proj-form__body";
 
+  const fields = doc.createElement("div");
+  fields.className = "zd-proj-form__fields";
+  const location = doc.createElement("div");
+  location.className = "zd-proj-form__location";
+  body.append(fields, location);
+
   // 编辑模式：只读物理路径
   if (model.mode === "edit" && model.readonlyPath) {
     const pathField = doc.createElement("div");
@@ -158,7 +167,7 @@ export function renderProjectFormPanel(
     pathTip.textContent = "修改显示名称或分类不会移动文件夹。";
 
     pathField.append(pathLbl, pathBox, pathTip);
-    body.appendChild(pathField);
+    location.appendChild(pathField);
     const label = doc.createElement("label");
     label.className = "zd-proj-form__hint";
     const check = doc.createElement("input");
@@ -166,8 +175,10 @@ export function renderProjectFormPanel(
     check.checked = Boolean(model.draft.supplementTags);
     check.disabled = Boolean(model.saving);
     check.addEventListener("change", () => model.onChange({ supplementTags: check.checked }));
-    label.append(check, " 保存时为项目内 Markdown 补齐类别和项目名标签，保留原有标签");
-    body.appendChild(label);
+    const tagText = doc.createElement("span");
+    tagText.textContent = "保存时为项目内的 Markdown 补齐分类和项目名标签，保留已有标签";
+    label.append(check, tagText);
+    location.appendChild(label);
   }
 
   // 项目名称
@@ -177,6 +188,7 @@ export function renderProjectFormPanel(
   nameLbl.className = "zd-proj-form__label";
   nameLbl.textContent = model.mode === "create" ? "项目名称" : "显示名称";
   const nameInput = doc.createElement("input");
+  nameInput.autofocus = true;
   nameInput.type = "text";
   nameInput.className = "zd-proj-form__input";
   nameInput.value = model.draft.name;
@@ -184,7 +196,7 @@ export function renderProjectFormPanel(
   nameInput.addEventListener("input", () => model.onChange({ name: nameInput.value }));
   nameField.appendChild(nameLbl);
   nameField.appendChild(nameInput);
-  body.appendChild(nameField);
+  fields.appendChild(nameField);
 
   // 分类
   const catField = doc.createElement("div");
@@ -192,15 +204,19 @@ export function renderProjectFormPanel(
   const catLbl = doc.createElement("span");
   catLbl.className = "zd-proj-form__label";
   catLbl.textContent = model.mode === "create" ? "项目类型" : "分类";
-  const catSelect = createSelectMenu(doc, {
-    value: model.draft.category,
-    ariaLabel: catLbl.textContent,
-    options: model.categories.map((c) => ({ value: c, label: c })),
-    onChange: (value) => model.onChange({ category: value }),
-  });
+  const catSelect = doc.createElement("select");
+  catSelect.className = "zd-proj-form__select dropdown";
+  catSelect.setAttribute("aria-label", catLbl.textContent);
+  for (const category of new Set([...model.categories, model.draft.category])) {
+    const option = doc.createElement("option");
+    option.textContent = option.value = category;
+    catSelect.appendChild(option);
+  }
+  catSelect.value = model.draft.category;
+  catSelect.addEventListener("change", () => model.onChange({ category: catSelect.value }));
   catField.appendChild(catLbl);
   catField.appendChild(catSelect);
-  body.appendChild(catField);
+  fields.appendChild(catField);
 
   // 新建模式：存放目录（当宿主传入 parentPath 时显示）
   if (model.mode === "create" && model.draft.parentPath !== undefined) {
@@ -216,7 +232,7 @@ export function renderProjectFormPanel(
     parentInput.placeholder = "例如：1_课程";
     parentInput.addEventListener("input", () => model.onChange({ parentPath: parentInput.value }));
     parentField.append(parentLbl, parentInput);
-    body.appendChild(parentField);
+    fields.appendChild(parentField);
   }
 
   // 新建模式：将创建目录预览
@@ -299,7 +315,7 @@ export function renderProjectFormPanel(
     nameInput.addEventListener("input", updatePath);
     body.querySelector(".zd-proj-form__input--mono")?.addEventListener("input", updatePath);
     preview.appendChild(list);
-    body.appendChild(preview);
+    location.appendChild(preview);
   }
 
   // 简短介绍
@@ -316,7 +332,7 @@ export function renderProjectFormPanel(
   sumInput.addEventListener("input", () => model.onChange({ summary: sumInput.value }));
   sumField.appendChild(sumLbl);
   sumField.appendChild(sumInput);
-  body.appendChild(sumField);
+  fields.appendChild(sumField);
 
   // 目标与说明
   const notesField = doc.createElement("label");
@@ -332,9 +348,15 @@ export function renderProjectFormPanel(
   notesArea.addEventListener("input", () => model.onChange({ notes: notesArea.value }));
   notesField.appendChild(notesLbl);
   notesField.appendChild(notesArea);
-  body.appendChild(notesField);
+  fields.appendChild(notesField);
 
   root.appendChild(body);
+  body.addEventListener("input", () => root.querySelector(".zd-proj-form__alert--error")?.remove());
+  if (model.saving || model.readonly) {
+    for (const control of body.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")) {
+      control.disabled = true;
+    }
+  }
 
   const footer = doc.createElement("footer");
   footer.className = "zd-proj-form__footer";
@@ -342,7 +364,8 @@ export function renderProjectFormPanel(
   const cancelBtn = doc.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.className = "zd-proj-form__secondary-btn";
-  cancelBtn.textContent = "取消";
+  cancelBtn.textContent = model.readonly ? "关闭" : "取消";
+  cancelBtn.disabled = !!model.saving;
   cancelBtn.addEventListener("click", () => model.onCancel());
 
   const submitBtn = doc.createElement("button");
@@ -357,8 +380,14 @@ export function renderProjectFormPanel(
   submitBtn.addEventListener("click", () => model.onSubmit());
 
   footer.appendChild(cancelBtn);
-  footer.appendChild(submitBtn);
+  if (!model.readonly) footer.appendChild(submitBtn);
   root.appendChild(footer);
 
   container.replaceChildren(root);
+  body.scrollTop = scroll;
+  if (!model.saving) {
+    const target = model.readonly ? cancelBtn : focusCategory ? catSelect : nameInput;
+    target.focus({ preventScroll: true });
+    if (model.validationError && !nameInput.value.trim()) body.scrollTop = 0;
+  }
 }

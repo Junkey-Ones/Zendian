@@ -13,7 +13,7 @@ async function probe(app,id,capture){
   if(!q(live,'welcome')||!q(live,'input-nav-row')||q(live,'message')) throw Error('empty chat required');
   const measure=el=>{
     const bounds=el.getBoundingClientRect();
-    const boxes=['overview','input-nav-row','input-wrapper','input-toolbar','input-info-row','input-info-project','model-btn','permission-toggle','new-tab-btn','new-conversation-btn','scheduled-btn','history-btn'];
+    const boxes=['overview','input-nav-row','input-wrapper','input-toolbar','input-info-row','input-info-project','model-btn','permission-toggle','new-conversation-btn','scheduled-btn','history-btn'];
     const hidden=[],outside=[];
     for(const cls of boxes){
       const node=q(el,cls);
@@ -105,7 +105,7 @@ try{
     assert.deepEqual(row.hidden,[]);
     assert.deepEqual(row.outside,[]);
     assert.ok(row.nav && row.projectBelow);
-    assert.ok(['受控工具','仅对话'].includes(row.permission));
+    assert.ok(['只读','有限','审查','无限制','仅对话','未授权'].includes(row.permission));
   }
   assert.equal(result.actual.brand,true);
   for(const row of result.rows)assert.ok(row.tools && row.overflow<2);

@@ -365,7 +365,7 @@ export class SessionBrowser {
         });
         labelSectionBy(pinnedSection, pinnedHeader.createSpan({
           cls: 'claudian-history-section-label',
-          text: 'Pinned',
+          text: t('chat.sessions.pinned'),
         }));
         if (hasPinned) {
           pinnedList = pinnedSection.createDiv({
@@ -385,7 +385,7 @@ export class SessionBrowser {
         projectsList = this.#renderProjectsSection(list, model.projectSections, listOptions, model.conversationsByProject);
       }
 
-      const sessionsLabel = options.showArchivedSection ? 'Archived' : 'Sessions';
+      const sessionsLabel = t(options.showArchivedSection ? 'chat.sessionTools.archived' : 'chat.sessions.title');
       const sessionsSection = list.createDiv({
         cls: [
           'claudian-history-section',
@@ -417,7 +417,7 @@ export class SessionBrowser {
       options.renderSessionsHeaderActions?.(sessionsHeader);
     } else {
       const dropdownHeader = container.createDiv({ cls: 'claudian-history-header' });
-      dropdownHeader.createSpan({ text: options.historyHeaderLabel ?? 'Sessions' });
+      dropdownHeader.createSpan({ text: options.historyHeaderLabel ?? t('chat.sessions.title') });
       list = container.createDiv({ cls: 'claudian-history-list' });
       sessionList = list;
     }
@@ -579,7 +579,7 @@ export class SessionBrowser {
     if (section.kind === 'missing') {
       groupHeader.createSpan({
         cls: 'claudian-session-group-status',
-        text: 'Missing',
+        text: t('chat.sessions.missing'),
       });
     }
     groupStatus.place();

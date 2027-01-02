@@ -1,10 +1,10 @@
-import { type Keymap, type Modifier, Scope, setIcon } from 'obsidian';
+import { Platform, setIcon } from 'obsidian';
 
 import type { ImageAttachment } from '@/core/types';
 import { t } from '@/i18n/i18n';
-import { setModalAccessibility } from '@/shared/modals/AccessibleModal';
+import type { FeatureHost } from '@/features/FeatureHost';
 
-/** Any image the browser can load: a data URL for attachments or a vault resource URL. */
+/** Local sources only: a data URL for attachments or a vault resource URL. */
 export interface ImagePreviewSource {
   src: string;
   name: string;
@@ -26,14 +26,6 @@ const MAX_NATURAL_MULTIPLE = 4;
 /** Pointer travel below this is a click, not a pan. */
 const DRAG_THRESHOLD_PX = 3;
 
-function getFocusableActiveElement(ownerDocument: Document): HTMLElement | null {
-  const activeElement = ownerDocument.activeElement;
-  if (!activeElement || typeof (activeElement as HTMLElement).focus !== 'function') {
-    return null;
-  }
-  return activeElement as HTMLElement;
-}
-
 /**
  * The pointer gesture. A pan's release produces a click on the stage, and `panned` keeps that
  * click from dismissing the preview; the next press clears it.
@@ -48,13 +40,13 @@ type Gesture =
  * stage; `scale` multiplies that fit size and `x`/`y` offset the center.
  */
 class ImageZoom {
+  private resize?: ResizeObserver;
   private scale = 1;
   private x = 0;
   private y = 0;
   private gesture: Gesture = { phase: 'idle' };
 
   constructor(
-    private readonly ownerDocument: Document,
     private readonly stage: HTMLElement,
     private readonly image: HTMLImageElement,
     private readonly level: HTMLElement,
@@ -63,8 +55,18 @@ class ImageZoom {
     stage.addEventListener('wheel', this.onWheel, { passive: false });
     stage.addEventListener('mousedown', this.onMouseDown);
     image.addEventListener('dblclick', this.onDoubleClick);
-    // The stage fills the window, and CSS refits the image when the window resizes.
-    ownerDocument.defaultView?.addEventListener('resize', this.onResize);
+    this.observeSize();
+  }
+
+  private get ownerDocument(): Document { return this.stage.ownerDocument; }
+
+  // Obsidian can adopt the mounted leaf into its own document after render.
+  observeSize(): void {
+    this.resize?.disconnect();
+    const Observer = this.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver;
+    this.resize = new Observer(this.onResize);
+    this.resize.observe(this.stage);
+    this.onResize();
   }
 
   /** Fit-to-natural ratio, or null while the image has no decoded size or layout yet. */
@@ -122,7 +124,7 @@ class ImageZoom {
 
   dispose(): void {
     this.endDrag();
-    this.ownerDocument.defaultView?.removeEventListener('resize', this.onResize);
+    this.resize?.disconnect();
   }
 
   // A new fit size changes the maximum zoom, so re-apply it along with the pan limits.
@@ -204,94 +206,93 @@ class ImageZoom {
   }
 }
 
-/** Owns the DOM and focus lifecycle of one open image preview. */
+let previewId = 0;
+
+/** A preview never turns a remote Markdown URL into a new network request. */
+export function localImageSource(src: string): boolean {
+  if (/^data:image\/(?:png|jpeg|gif|webp|avif|bmp);base64,/i.test(src)) return true;
+  const prefix = Platform.resourcePathPrefix;
+  return !!prefix && prefix.startsWith('app://') && src.startsWith(prefix);
+}
+
 export class ImagePreviewModal {
   private closeCurrent: (() => void) | null = null;
 
-  open(ownerDocument: Document, image: ImagePreviewSource, keymap: Keymap): void {
+  open(trigger: HTMLElement, image: ImagePreviewSource, openPanel: FeatureHost['openBorePanel']): void {
+    if (!trigger.isConnected || !openPanel || !localImageSource(image.src)) return;
     this.close();
-
-    const previouslyFocusedElement = getFocusableActiveElement(ownerDocument);
-    const overlay = ownerDocument.body.createDiv({ cls: 'claudian-image-modal-overlay' });
-    // The dialog is the full-screen stage the image zooms within; its empty area is the backdrop.
-    const modal = overlay.createDiv({ cls: 'claudian-image-modal' });
-    setModalAccessibility(modal, t('chat.images.preview', { name: image.name }));
-
-    const imageEl = modal.createEl('img', {
-      attr: {
-        src: image.src,
-        alt: image.name,
-        draggable: 'false',
-      },
-    });
-
-    const closeButton = modal.createEl('button', {
-      cls: 'claudian-image-modal-close',
-      attr: {
-        'aria-label': t('chat.images.closePreview'),
-        type: 'button',
-      },
-    });
-    // An icon is centered geometrically; a text glyph sits on the font's baseline.
-    setIcon(closeButton, 'x');
-    const level = modal.createDiv({
-      cls: 'claudian-image-modal-zoom',
-      attr: { role: 'status', 'aria-live': 'polite' },
-    });
-    const zoom = new ImageZoom(ownerDocument, modal, imageEl, level);
-
-    // A modal scope takes precedence over the view scope in Obsidian's window-capture keymap.
-    const scope = new Scope();
-    let isClosed = false;
+    let disposed = false;
+    let dismiss: (() => void) | undefined;
+    let cleanup = () => {};
     const close = () => {
-      if (isClosed) return;
-      isClosed = true;
-      zoom.dispose();
-      keymap.popScope(scope);
-      overlay.remove();
-      if (this.closeCurrent === close) {
-        this.closeCurrent = null;
-      }
-      if (previouslyFocusedElement?.isConnected) {
-        previouslyFocusedElement.focus();
-      }
+      if (disposed) return;
+      disposed = true;
+      dismiss?.();
     };
-    scope.register(null, 'Escape', () => {
-      close();
-      return false;
-    });
-    scope.register(null, 'Tab', () => {
-      closeButton.focus();
-      return false;
-    });
-    // Unmodified only, so host shortcuts such as Mod+0 and Mod+= keep working.
-    const zoomKeys: Array<[Modifier[], string, () => void]> = [
-      [[], '=', () => zoom.zoomBy(KEY_ZOOM_STEP)],
-      [[], '+', () => zoom.zoomBy(KEY_ZOOM_STEP)],
-      [['Shift'], '+', () => zoom.zoomBy(KEY_ZOOM_STEP)],
-      [[], '-', () => zoom.zoomBy(1 / KEY_ZOOM_STEP)],
-      [[], '0', () => zoom.reset()],
-      // An arrow reveals more of the image in its direction.
-      [[], 'ArrowLeft', () => zoom.panBy(KEY_PAN_STEP_PX, 0)],
-      [[], 'ArrowRight', () => zoom.panBy(-KEY_PAN_STEP_PX, 0)],
-      [[], 'ArrowUp', () => zoom.panBy(0, KEY_PAN_STEP_PX)],
-      [[], 'ArrowDown', () => zoom.panBy(0, -KEY_PAN_STEP_PX)],
-    ];
-    for (const [modifiers, key, action] of zoomKeys) {
-      scope.register(modifiers, key, () => {
-        action();
-        return false;
-      });
-    }
-
-    closeButton.addEventListener('click', close);
-    overlay.addEventListener('click', (event) => {
-      if (zoom.consumePanClick()) return;
-      if (event.target === overlay || event.target === modal) close();
-    });
-    keymap.pushScope(scope);
     this.closeCurrent = close;
-    closeButton.focus();
+    void openPanel({
+      kind: 'image', key: 'image:' + ++previewId, trigger,
+      title: t('chat.images.preview', { name: image.name }),
+      mount: (page, actions, end) => {
+        if (disposed || !trigger.isConnected) { queueMicrotask(end); return () => false; }
+        dismiss = end;
+        const stage = page.createDiv({ cls: 'claudian-image-modal' });
+        const photo = stage.createEl('img', { attr: { alt: image.name, draggable: 'false', referrerpolicy: 'no-referrer' } });
+        const level = actions.createSpan({ cls: 'zd-image-level', attr: { role: 'status', 'aria-live': 'polite' } });
+        const zoom = new ImageZoom(stage, photo, level);
+        const control = (label: string, icon: string, action: () => void) => {
+          const button = actions.createEl('button', { attr: { type:'button', 'aria-label':label, title:label } });
+          setIcon(button, icon);
+          button.addEventListener('click', action);
+          return button;
+        };
+        const smaller = () => zoom.zoomBy(1 / KEY_ZOOM_STEP);
+        const larger = () => zoom.zoomBy(KEY_ZOOM_STEP);
+        control(t('chat.images.zoomOut'), 'minus', smaller);
+        const fit = control(t('chat.images.fit'), 'maximize', () => zoom.reset());
+        control(t('chat.images.zoomIn'), 'plus', larger);
+        const exit = control(t('chat.images.closePreview'), 'x', close);
+        const keys: Record<string, () => void> = {
+          '=': larger, '+': larger, '-': smaller, '0': () => zoom.reset(),
+          ArrowLeft: () => zoom.panBy(KEY_PAN_STEP_PX, 0),
+          ArrowRight: () => zoom.panBy(-KEY_PAN_STEP_PX, 0),
+          ArrowUp: () => zoom.panBy(0, KEY_PAN_STEP_PX),
+          ArrowDown: () => zoom.panBy(0, -KEY_PAN_STEP_PX),
+        };
+        const keydown = (event: KeyboardEvent) => {
+          if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing
+            || (event.shiftKey && event.key !== '+') || !Object.hasOwn(keys, event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          keys[event.key]();
+        };
+        actions.addEventListener('keydown', keydown);
+        stage.addEventListener('mousedown', () => fit.focus({preventScroll:true}));
+        stage.addEventListener('click', event => {
+          if (!zoom.consumePanClick() && event.target === stage) close();
+        });
+        cleanup = () => {
+          actions.removeEventListener('keydown', keydown);
+          zoom.dispose();
+          photo.removeAttribute('src');
+        };
+        photo.src = image.src;
+        fit.focus();
+        page.ownerDocument.defaultView?.setTimeout(() => {
+          if (disposed || !exit.isConnected) return;
+          zoom.observeSize();
+          const active = page.ownerDocument.activeElement;
+          if (active === page.ownerDocument.body
+            || active === page.closest('.modal') || active === page.closest('.modal-content')) fit.focus();
+        }, 250);
+        return () => false;
+      },
+      dispose: () => {
+        disposed = true;
+        cleanup();
+        if (this.closeCurrent === close) this.closeCurrent = null;
+      },
+    }).catch(() => { cleanup(); close(); });
   }
 
   close(): void {

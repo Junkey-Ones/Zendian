@@ -10,6 +10,15 @@ import type {
 
 /** Application capabilities consumed by user-facing features. */
 export interface FeatureHost {
+  openBorePanel?: (editor: {
+    kind: 'schedule' | 'profile' | 'skill' | 'sync' | 'environment' | 'image';
+    compact?: boolean;
+    key: string;
+    title: string;
+    trigger: HTMLElement;
+    mount(main: HTMLElement, actions: HTMLElement, close: () => void, setTitle?: (title: string) => void): () => boolean;
+    dispose(): void;
+  }) => Promise<void>;
   readonly app: App;
   readonly providerHost: ProviderHost;
   /** The last durable settings. Pending mutations stay private to the settings owner. */

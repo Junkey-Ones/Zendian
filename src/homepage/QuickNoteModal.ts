@@ -1,43 +1,11 @@
-/** QuickNoteModal - 便签添加/编辑面板 */
+import { createContentPanel } from "../ui/content-panel";
 
-import { App, Modal, Notice, Setting, TFolder } from "obsidian";
+import { App, Notice, Setting, TFolder } from "obsidian";
 import type { HomepageQuickNote } from "./types";
 
 type QuickNoteSaveCallback = (note: Omit<HomepageQuickNote, "id">) => Promise<void> | void;
 
 const FOLDER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2h7.5A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5Z"/></svg>`;
-
-export class QuickNoteModal extends Modal {
-  private form: QuickNoteFormController;
-
-  constructor(app: App, onSave: QuickNoteSaveCallback, existing?: HomepageQuickNote, fixedFolderPath = "") {
-    super(app);
-    this.form = new QuickNoteFormController(app, onSave, existing, fixedFolderPath, () => this.close());
-  }
-
-  onOpen(): void {
-    this.modalEl.addClass("zendian-shared-modal");
-    this.form.render(this.contentEl);
-  }
-
-  onClose(): void {
-    this.form.destroy();
-    this.contentEl.empty();
-  }
-}
-
-export function renderQuickNoteForm(
-  app: App,
-  container: HTMLElement,
-  onSave: QuickNoteSaveCallback,
-  existing: HomepageQuickNote | undefined,
-  fixedFolderPath: string,
-  close: () => void,
-): QuickNoteFormController {
-  const form = new QuickNoteFormController(app, onSave, existing, fixedFolderPath, close);
-  form.render(container);
-  return form;
-}
 
 export class QuickNoteFormController {
   private label = "";
@@ -52,35 +20,44 @@ export class QuickNoteFormController {
   constructor(
     private app: App,
     private onSave: QuickNoteSaveCallback,
-    existing: HomepageQuickNote | undefined,
-    fixedFolderPath: string,
+    private draft: { label: string; folder: string; fixed: string },
+    private changed: () => void,
     private close: () => void,
   ) {
-    this.fixedFolderPath = fixedFolderPath.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    this.fixedFolderPath = draft.fixed.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
     if (this.fixedFolderPath) this.folderPath = this.fixedFolderPath;
     this.folders = app.vault.getAllLoadedFiles()
       .filter((item): item is TFolder => item instanceof TFolder && Boolean(item.path))
       .map((folder) => folder.path)
       .sort((a, b) => a.localeCompare(b, "zh-CN"));
 
-    if (existing) {
-      this.label = existing.label;
-      const separator = existing.path.lastIndexOf("/");
-      this.folderPath = this.fixedFolderPath || (separator >= 0 ? existing.path.slice(0, separator) : "");
-    }
+    this.label = draft.label;
+    this.folderPath = this.fixedFolderPath || draft.folder;
   }
 
-  render(contentEl: HTMLElement): void {
-    contentEl.empty();
-    contentEl.addClass("zendian-quicknote-create-modal");
-    contentEl.createEl("h2", { text: "新建灵感速记" });
-    contentEl.createDiv({
-      cls: "zendian-quicknote-create-intro",
-      text: this.fixedFolderPath
-        ? `将自动保存到“${this.fixedFolderPath}”文件夹。`
-        : "选择仓库文件夹，速记将绑定到同名 Markdown 文件。",
-    });
+  private saving = false;
+  private folderInput?: HTMLInputElement;
 
+  back(): boolean {
+    if (this.folderInput?.getAttribute("aria-expanded") === "true") {
+      this.hideSuggestions(this.folderInput);
+      return true;
+    }
+    return this.saving;
+  }
+
+  private remember(): void {
+    this.draft.label = this.label;
+    this.draft.folder = this.folderPath;
+    this.changed();
+  }
+
+  render(host: HTMLElement): void {
+    const { panel, main: contentEl, actions } = createContentPanel(host, {
+      title: "新建灵感速记", icon: "sticky-note", actions: true,
+      subtitle: this.fixedFolderPath ? "保存到已设置的速记目录" : "绑定同名 Markdown 文件，已有内容会保留",
+    });
+    panel.addClasses(["zd-project-tool", "zd-sticky-form"]);
     new Setting(contentEl)
       .setName("标签名称")
       .addText((text) => {
@@ -89,6 +66,7 @@ export class QuickNoteFormController {
           .setValue(this.label)
           .onChange((value) => {
             this.label = value;
+            this.remember();
             this.updatePathPreview();
           });
         text.inputEl.addClass("zendian-quicknote-label-input");
@@ -100,7 +78,7 @@ export class QuickNoteFormController {
       folderSetting.controlEl.addClass("zendian-quicknote-folder-control");
       folderSetting.addText((text) => {
         text.setPlaceholder("输入路径搜索文件夹").setValue(this.folderPath || "/");
-        const input = text.inputEl;
+        const input = this.folderInput = text.inputEl;
         input.addClass("zendian-quicknote-folder-input");
         input.setAttribute("autocomplete", "off");
         input.setAttribute("spellcheck", "false");
@@ -116,6 +94,7 @@ export class QuickNoteFormController {
 
         const updateSuggestions = (): void => {
           this.folderPath = normalizeFolderInput(input.value);
+          this.remember();
           this.activeSuggestion = 0;
           this.renderFolderSuggestions(input);
           this.updatePathPreview();
@@ -130,11 +109,17 @@ export class QuickNoteFormController {
     this.previewEl = contentEl.createDiv({ cls: "zendian-quicknote-path-preview" });
     this.updatePathPreview();
 
-    const actions = contentEl.createDiv("zendian-popout-form-actions");
-    const cancel = actions.createEl("button", { text: "取消", attr: { type: "button" } });
+
+    const cancel = actions!.createEl("button", { text: "取消", attr: { type: "button" } });
     cancel.addEventListener("click", () => this.close());
-    const submit = actions.createEl("button", { cls: "mod-cta", text: "创建速记", attr: { type: "button" } });
-    submit.addEventListener("click", async () => this.saveNote());
+    const submit = actions!.createEl("button", { cls: "mod-cta", text: "创建速记", attr: { type: "button" } });
+    submit.addEventListener("click", async () => {
+      if (this.saving) return;
+      this.saving = submit.disabled = cancel.disabled = contentEl.inert = true;
+      try { await this.saveNote(); }
+      finally { this.saving = submit.disabled = cancel.disabled = contentEl.inert = false; }
+    });
+    contentEl.querySelector<HTMLInputElement>(".zendian-quicknote-label-input")?.focus();
   }
 
   destroy(): void {
@@ -177,6 +162,7 @@ export class QuickNoteFormController {
   }
 
   private handleFolderKeydown(event: KeyboardEvent, input: HTMLInputElement): void {
+    if (event.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!this.filteredFolders.length) this.renderFolderSuggestions(input);
@@ -202,6 +188,7 @@ export class QuickNoteFormController {
 
   private selectFolder(path: string, input: HTMLInputElement): void {
     this.folderPath = path;
+    this.remember();
     input.value = path || "/";
     this.hideSuggestions(input);
     this.updatePathPreview();
@@ -235,6 +222,10 @@ export class QuickNoteFormController {
       return;
     }
     const folderPath = normalizeFolderInput(this.folderPath);
+    if (folderPath.split("/").some(part => part === "." || part === "..")) {
+      new Notice("请选择仓库中已有的文件夹");
+      return;
+    }
     if (folderPath && !(this.app.vault.getAbstractFileByPath(folderPath) instanceof TFolder)) {
       new Notice("请选择仓库中已有的文件夹");
       return;

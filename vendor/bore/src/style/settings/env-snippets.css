@@ -64,53 +64,6 @@
   flex-shrink: 0;
 }
 
-/* Env Snippet Modal */
-.claudian-env-snippet-modal .modal-content {
-  width: 550px;
-  max-width: 100%;
-  padding: 16px;
-}
-
-.claudian-env-snippet-modal h2 {
-  margin: 0 0 16px 0;
-}
-
-.claudian-env-snippet-modal .setting-item {
-  padding: 8px 0;
-  margin: 0;
-}
-
-.claudian-env-snippet-modal .setting-item-info {
-  margin-bottom: 4px;
-}
-
-/* Full-width env vars textarea setting */
-.claudian-env-snippet-setting {
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.claudian-env-snippet-setting .setting-item-info {
-  width: 100%;
-  margin-bottom: 8px;
-}
-
-.claudian-env-snippet-control {
-  width: 100%;
-}
-
-.claudian-env-snippet-control textarea {
-  width: 100%;
-  min-width: 100%;
-}
-
-.claudian-snippet-buttons {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-
 .claudian-cancel-btn,
 .claudian-save-btn {
   padding: 6px 16px;
@@ -136,4 +89,31 @@
 
 .claudian-save-btn:hover {
   opacity: 0.9;
+}
+
+.zd-env-editor .zd-panel-main { overflow-wrap: anywhere; }
+.zd-env-editor .zd-panel-main > * + * { margin-block-start: var(--zd-space-3); }
+.zd-env-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--zd-space-1);
+  color: var(--text-muted);
+  font-size: var(--zd-text-sm);
+}
+.zd-env-editor :is(input, textarea) {
+  min-width: 0;
+  width: 100%;
+  font-size: var(--zd-text-base);
+  color: var(--text-normal);
+}
+.zd-env-secret summary { cursor: pointer; color: var(--text-warning); font-size: var(--zd-text-sm); }
+.zd-env-secret textarea {
+  margin-top: var(--zd-space-2);
+  font-family: var(--font-monospace);
+  resize: vertical;
+  min-height: 100px;
+}
+@media (max-height: 550px) {
+  .zd-env-editor :is(.zd-panel-head, .zd-panel-main, .zd-panel-actions) { padding-block: var(--zd-space-2); }
+  .zd-env-editor .zd-panel-main > * + * { margin-block-start: var(--zd-space-2); }
 }

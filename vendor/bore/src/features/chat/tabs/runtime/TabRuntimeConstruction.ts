@@ -33,6 +33,7 @@ export interface TabRuntimeFactoryOptions {
   /** A held draft session the new tab reattaches instead of starting a fresh draft. */
   draftSessionKey?: string;
   getProviderCatalogConfig: (tab: Readonly<TabIdentity>) => ProviderCatalogInfo;
+  captureActiveTab?: (tab: AssembledTabRuntime) => () => boolean;
   isRuntimeLive: (tab: AssembledTabRuntime) => boolean;
   forkRequestCallback?: (forkContext: ForkContext) => Promise<void>;
   /** Opens a session this tab's command picked; the manager binds it to this tab. */

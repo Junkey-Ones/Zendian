@@ -126,9 +126,10 @@ export class ProjectPackageService {
     if (manifest.historyIncluded !== entries.has("history/project.json") || (!manifest.historyIncluded && historyPaths.length) || historyPaths.some(path => path !== "history/project.json" && !/^history\/blobs\/(?:[a-f0-9]+|fnv-[a-f0-9]+)\.txt$/i.test(path))) throw new Error("项目包历史范围与清单不一致");
     return { entries, projectId: data.projectId!, name: data.name, originalPath: manifest.originalPath, historyIncluded: Boolean(manifest.historyIncluded) };
   }
-  async export(projectPath: string, includeHistory: boolean): Promise<Uint8Array> {
+  async export(projectPath: string, includeHistory: boolean, expectedId?: string): Promise<Uint8Array> {
     const record = await loadProjectHome(this.app, projectPath);
     if (!record?.data.projectId) throw new Error("请先为项目建立身份");
+    if (expectedId !== undefined && record.data.projectId !== expectedId) throw new Error("项目身份已变化，已停止导出");
     const prefix = projectPath + "/";
     const files = this.app.vault.getFiles().filter(file => file.path.startsWith(prefix));
     if (!isPortableProjectPath(projectPath) || files.some(file => !isPortableProjectPath(file.path.slice(prefix.length)))) throw new Error("项目含有无法跨平台导入的路径，请调整名称后导出");

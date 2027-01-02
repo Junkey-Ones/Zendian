@@ -114,6 +114,7 @@ export interface ChatMessage {
   isInterrupt?: boolean;
   /** Duration in seconds from user send to response completion. */
   durationSeconds?: number;
+  boreTurn?: import('./BoreTurn').BoreTurn;
   turnStats?: TurnStats;
   /** Flavor word used for duration display (e.g., "Baked", "Cooked"). */
   durationFlavorWord?: string;
@@ -195,6 +196,10 @@ export interface BoreRoute {
 
 export interface Conversation extends ConversationSelections {
   boreArchive?: string;
+  boreNativeScope?: string;
+  boreRestored?: boolean;
+  boreSegment?: number;
+  boreTurns?: string;
   boreTranscripts?: string;
   id: string;
   providerId: ProviderId;
@@ -242,7 +247,7 @@ export type ConversationMatchFields = Readonly<Pick<Conversation, 'id' | 'origin
 
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
-  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'boreArchive' | 'boreTranscripts' | 'boreKind' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'
+  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'boreArchive' | 'boreTranscripts' | 'boreTurns' | 'boreSegment' | 'boreNativeScope' | 'boreRestored' | 'boreKind' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'
 >>;
 
 /**
@@ -297,6 +302,10 @@ export interface ConversationMeta {
  */
 export interface SessionMetadata extends ConversationSelections {
   boreArchive?: string;
+  boreNativeScope?: string;
+  boreRestored?: boolean;
+  boreSegment?: number;
+  boreTurns?: string;
   boreTranscripts?: string;
   id: string;
   providerId?: ProviderId;

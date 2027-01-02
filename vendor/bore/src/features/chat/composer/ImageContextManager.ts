@@ -45,12 +45,13 @@ export class ImageContextManager {
   };
 
   constructor(
-    private readonly keymap: Keymap,
+    _keymap: Keymap,
     containerEl: HTMLElement,
     inputEl: ComposerInputElement,
     callbacks: ImageContextCallbacks,
     previewContainerEl?: HTMLElement,
     contextTray?: ComposerContextTray,
+    private readonly openPanel?: import('@/features/FeatureHost').FeatureHost['openBorePanel'],
   ) {
     this.containerEl = containerEl;
     this.inputEl = inputEl;
@@ -93,6 +94,7 @@ export class ImageContextManager {
   /** Replacing a draft invalidates both pending reads and the unread remainder of their batches. */
   setImages(images: ImageAttachment[]): void {
     if (this.draft.phase === 'destroyed') return;
+    this.imagePreviewModal.close();
     this.draft = { phase: this.draft.phase, images: new Map(images.map(image => [image.id, image])) };
     this.updateImagePreview();
   }
@@ -221,6 +223,10 @@ export class ImageContextManager {
     await this.attachBatch(files, 'paste');
   }
 
+  async attachPickedImages(files: File[]): Promise<void> {
+    await this.attachBatch(files.filter(file=>this.isImageFile(file)), 'drop');
+  }
+
   private async attachBatch(files: File[], source: 'paste' | 'drop'): Promise<void> {
     const draft = this.draft;
     if (!files.length || draft.phase === 'destroyed') return;
@@ -310,7 +316,7 @@ export class ImageContextManager {
       thumbnail: imageAttachmentPreview(image).src,
       ariaLabel: t('chat.images.attachment', { name: image.name, size: this.formatSize(image.size) }),
       preview: cardEl => this.#renderPreview(cardEl, image),
-      onActivate: () => this.showFullImage(image),
+      onActivate: trigger => this.showFullImage(trigger, image),
       onRemove: () => {
         draft.images.delete(id);
         this.updateImagePreview();
@@ -328,11 +334,10 @@ export class ImageContextManager {
     footerEl.createSpan({ cls: 'claudian-hover-card-detail', text: this.formatSize(image.size) });
   }
 
-  private showFullImage(image: ImageAttachment) {
+  private showFullImage(trigger: HTMLElement, image: ImageAttachment) {
     if (this.draft.phase === 'destroyed') return;
 
-    const ownerDocument = this.containerEl.ownerDocument ?? window.document;
-    this.imagePreviewModal.open(ownerDocument, imageAttachmentPreview(image), this.keymap);
+    this.imagePreviewModal.open(trigger, imageAttachmentPreview(image), this.openPanel);
   }
 
   private generateId(): string {

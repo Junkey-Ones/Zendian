@@ -17,7 +17,16 @@ export type StewardChange =
   | { expectedRevision:number; changesJson:string; reason:string; completeTaskId?:string }
   | { draftId:string };
 export type RunLease = {owner:object;signal:AbortSignal;valid():boolean};
-export type ProjectScope = Readonly<{kind:'vault';dedicatedSteward?:boolean;stewardRead?:(signal:AbortSignal)=>Promise<unknown>} | {
+export type WorkspaceRequest = {action:string;name?:string;category?:string;description?:string;projectId?:string;path?:string;keyword?:string;offset?:number;
+  expectedRevision?:number;changesJson?:string;text?:string;find?:string};
+export interface BoreRights {
+  readonly mode:'readonly'|'review'|'limited'|'unrestricted';
+  readonly tasks:boolean;
+  readonly records:boolean;
+  readonly editNotes:boolean;
+}
+type WorkspaceAccess = {recall?:(input:string,current:()=>boolean)=>Promise<string>;rights?:BoreRights;brief?:()=>Promise<string>;assertAccess?:()=>void;workspace?:(request:WorkspaceRequest,lease:RunLease)=>Promise<unknown>};
+export type ProjectScope = WorkspaceAccess & Readonly<{kind:'vault';dedicatedSteward?:boolean;stewardRead?:(signal:AbortSignal)=>Promise<unknown>} | {
   kind:'project'; projectId:string;
   read(notePath?:string,signal?:AbortSignal):Promise<unknown>;
   change(change:StewardChange,lease:RunLease):Promise<unknown>;
@@ -74,6 +83,9 @@ export interface ProjectUpdatePatch {
  * project, so consumers never trust a raw id.
  */
 export interface ProjectReader {
+  executionMode?(steward:boolean):{mode:BoreRights['mode'];legacy:boolean;locked:boolean}|undefined;
+  setExecutionMode?(steward:boolean,mode:string):Promise<void>;
+  captureHandoffGrant?(): (() => boolean) | null;
   captureScope?(id?:string|null,steward?:boolean): ProjectScope;
   list(): readonly ProjectRecord[];
   /** Undefined (no project id) resolves to null, like a missing or deleted project. */

@@ -7,6 +7,7 @@ import { ToolbarMenuGroup, type ToolbarMenus } from '@/shared/toolbar/ToolbarMen
 export function createInputToolbar(
   parentEl: HTMLElement,
   callbacks: ToolbarCallbacks,
+  statusEl:HTMLElement=parentEl,
 ): {
   modelSelector: ModelSelector;
   contextUsageMeter: ContextUsageMeter;
@@ -15,10 +16,10 @@ export function createInputToolbar(
 } {
   const menuGroup = new ToolbarMenuGroup();
   const modelSelector = new ModelSelector(parentEl, callbacks, menuGroup);
-  // The read-only context gauge sits right after the model picker.
-  const contextUsageMeter = new ContextUsageMeter(parentEl);
+  // The status row shares the composer menu group.
+  const contextUsageMeter = new ContextUsageMeter(statusEl);
   // Permission is the last control; CSS pushes it to the toolbar's far end.
-  const permissionToggle = new PermissionToggle(parentEl, callbacks, menuGroup);
+  const permissionToggle = new PermissionToggle(statusEl, callbacks, menuGroup);
 
   return {
     modelSelector,

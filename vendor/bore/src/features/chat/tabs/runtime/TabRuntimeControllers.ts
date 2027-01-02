@@ -1,4 +1,5 @@
-import type { Component } from 'obsidian';
+import { renderBoreHistory } from './BoreHistory';
+import { setIcon, type Component } from 'obsidian';
 
 import { detectSideChatCommand, isSideChatCommandSupported } from '@/core/commands/builtInCommands';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
@@ -54,6 +55,11 @@ export function buildTabRuntimeControllers(
     { navigate: (id, branchId) => conversationController.navigateBranch(id, branchId),
       isBusy: () => !core.session.canNavigateConversation },
     async id => { if (isRuntimeLive(runtimeRef.requirePublished())) await openConversation(id); });
+  renderer.renderPastSegments = () => {
+    const id = core.session.runtime.conversationId;
+    renderBoreHistory(dom.messagesEl,id ? plugin.getConversationMetadata(id) : null);
+  };
+  renderer.renderPastSegments();
   options.registerCleanup('tab message renderer', () => renderer.dispose());
   const sessionRuntime = core.session.runtime;
   const fullHeight = new FullHeightLease();
@@ -198,6 +204,10 @@ export function buildTabRuntimeControllers(
     switch (change) {
       case 'streaming':
         renderer.refreshBranchButtonState();
+        tab.dom.inputWrapper.querySelectorAll<HTMLElement>('.bore-send').forEach(button=>{
+          button.setAttribute('aria-label',state.isStreaming?'停止生成':'发送');
+          setIcon(button,state.isStreaming?'square':'arrow-up');
+        });
         options.onStreamingChanged?.(tab, state.isStreaming);
         break;
       case 'rewinding':

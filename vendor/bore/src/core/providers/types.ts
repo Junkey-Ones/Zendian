@@ -308,6 +308,8 @@ export interface ProviderModelPolicy {
 
 /** UI composition may reuse policy, but application code consumes ProviderModelPolicy. */
 export interface ProviderChatUIConfig extends Omit<ProviderModelPolicy, 'permissionModes' | 'getServiceTierPolicy'> {
+  /** Only return a connection stamp when the effective credential is explicit and stable. */
+  getBoreConnectionStamp?(settings: Record<string, unknown>): string | undefined;
   /** Presentation-only formatting of assistant Markdown; native history remains unchanged. */
   prepareAssistantMarkdown?(markdown: string): string;
   getPermissionModeOptions?(settings?: Record<string, unknown>): readonly ProviderPermissionModeOption[] | null;

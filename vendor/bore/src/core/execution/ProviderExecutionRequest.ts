@@ -83,6 +83,7 @@ export type ProviderToolPolicy =
     }
   | {
       readonly kind: 'provider-default';
+      readonly rights?: import('../types/project').BoreRights;
       readonly bore?: 'vault' | 'project' | 'steward';
     };
 
@@ -95,6 +96,8 @@ export type ProviderToolPolicy =
  * or opaque provider settings bag.
  */
 export interface ProviderExecutionRequest {
+  /** Single-use host callback. Never serialize it, persist its output or append it to system instructions. */
+  readonly recall?:()=>Promise<string>;
   /** Opaque caller identity a provider can return with a user-message echo, including a delayed steer. */
   readonly inputId?: string;
   readonly input: readonly ProviderExecutionInputBlock[];

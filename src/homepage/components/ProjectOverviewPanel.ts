@@ -407,6 +407,7 @@ function renderRichRow(doc: Document, item: OverviewRichRow): HTMLElement {
     content.className = "zd-proj-overview__rich-content";
     if (content instanceof HTMLButtonElement) {
       content.type = "button";
+      if (item.id) content.dataset.rowId = item.id;
       content.addEventListener("click", () => item.onOpen?.());
     }
 
@@ -652,6 +653,7 @@ function renderMainCard(doc: Document, spec: OverviewMainCard): HTMLElement {
 function renderSideCard(doc: Document, spec: OverviewSideCard): HTMLElement {
   const card = doc.createElement("section");
   card.className = `zd-proj-overview__card zd-proj-overview__side-card is-${spec.kind}`;
+  if (spec.id === "research-questions") card.dataset.overviewQuestions = "true";
   card.appendChild(
     makeCardHeader(doc, spec.title, {
       meta: spec.meta,

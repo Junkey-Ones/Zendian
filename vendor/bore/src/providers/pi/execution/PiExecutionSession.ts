@@ -766,12 +766,14 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         const estimate = recordOrEmpty(compaction).estimatedTokensAfter;
         if (typeof estimate === 'number' && Number.isFinite(estimate) && estimate >= 0) estimatedContextTokens = estimate;
       } else {
+        const memory=request.recall?await request.recall():"";
+        if (!this.isActive(active) || !this.kernel) return;
         active.phase = 'dispatched';
         const response = await this.kernel.request<{ disposition?: string } | undefined>(
           'prompt',
           {
             ...(input.images.length > 0 ? { images: input.images } : {}),
-            message: input.text,
+            message: input.text+memory,
             // An extension can start a run at any time; Pi rejects unqueued prompts while it streams.
             streamingBehavior: 'followUp',
           },

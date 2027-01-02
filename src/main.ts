@@ -1,3 +1,4 @@
+import {createMemorySearch,patrolDecision} from "./services/memory-search";
 import {findProjectHomeFile,isDirectVaultFile} from "./homepage/services/ProjectHomeFileResolver";
 import {clearAnalysis} from "./services/analysis-budget";
 import { watchBriefs, planningContext } from "./services/assistant-brief";
@@ -23,6 +24,9 @@ import { ActivityLogService } from "./services/ActivityLogService";
 import { ProjectMetadataService } from "./services/ProjectMetadataService";
 import { parseGitIgnoreList } from "./homepage/services/project-git-service";
 import { confirmAction } from "./ui/confirm-modal";
+import { createBoreWorkspace } from "./services/bore-workspace";
+import { mountMemory } from "./ui/bore-memory";
+import { createMemoryCenter, type LocalMemoryReader } from "./services/memory-center";
 import { boreProjectGateway } from "./services/bore-project-gateway";
 import { createZENdianAPI, type ZENdianAPIV1 } from "./services/zendian-api";
 import { TaskSyncService } from "./services/TaskSyncService";
@@ -71,22 +75,28 @@ import {
 } from "./homepage/ProjectConsoleView";
 import { destroyServiceManager, getServiceManager } from "./homepage/services";
 import { ProjectReconciler } from "./homepage/services/ProjectReconciler";
+import { closeProjectTools } from "./homepage/ProjectTools";
 import { ProjectMaintenanceModal } from "./homepage/ProjectMaintenanceModal";
 import { RegisterProjectModal } from "./homepage/RegisterProjectModal";
 import { ProjectImportModal } from "./homepage/ProjectImportModal";
 import { TaskFileLinkService } from "./homepage/services/TaskFileLinkService";
 
 // UI
+import { borePanels } from "./ui/bore-panels";
 import { ZENdianSettingTab } from "./ui/settings-tab";
 import { PopoutFormView, VIEW_TYPE_ZENDIAN_FORM_POPOUT } from "./ui/popout-form";
 
 interface BoreRuntime extends Plugin {
   ready:Promise<void>;
+  openBorePanel: ReturnType<typeof borePanels>["open"];
   openProjectQuestion(id:string,version:number,valid:()=>boolean):Promise<void>;
   refreshProjects():Promise<void>;
+  watchesDecision(path:string):boolean;
+  homeAdvice(items:Awaited<ReturnType<BoreRuntime["projectGateway"]["overview"]>>["actions"]):{at:number;index:number;text:string}|undefined;
   homeOrder(items:Awaited<ReturnType<BoreRuntime["projectGateway"]["overview"]>>["actions"]):number|undefined;
   invalidatePatrol(revoke?:boolean):void;
   projectGateway: ReturnType<typeof boreProjectGateway>;
+  memoryPanel?:(container:HTMLElement)=>()=>void;
   renderBoreSettings(el: HTMLElement): () => void;
 }
 declare function loadBoreDesktop(): {Runtime:new(app:Plugin["app"],manifest:Plugin["manifest"])=>BoreRuntime; css:string};
@@ -136,7 +146,14 @@ export default class ZENdianPlugin extends Plugin {
     this.activityLogService = new ActivityLogService(this.app, this.events);
     this.projectMetadataService = new ProjectMetadataService(this.app);
     this.taskSyncService = new TaskSyncService(this.app, this.activityLogService);
+    const autonomousRecords=new WeakSet<object>();
+    let readMemory!:LocalMemoryReader;
+    let search:ReturnType<typeof createMemorySearch>|undefined;
     const session: ZENdianAPIV1 = createZENdianAPI({
+      globalMemoryGranted:()=>!!search?.sharing.state("mcp"),
+      searchExternalMemory:async q=>search?search.external(q):{ok:false,error:"记忆检索尚未就绪"},
+      bindLocalMemory:read=>{readMemory=read;},
+      autonomousRecords,
       report: async (path, report) => {
         const { statistics, projectData, snapshots } = getServiceManager(this.app, this.taskSyncService);
         switch (report) {
@@ -208,14 +225,14 @@ export default class ZENdianPlugin extends Plugin {
     this.addCommand({
       id: "check-project-identities",
       name: "项目检查与关联",
-      callback: () => new ProjectMaintenanceModal(this.app, () => reconciler.reconcile(true)).open(),
+      callback: () => new ProjectMaintenanceModal(this.app, () => reconciler.reconcile(true)).open(this.settingsManager.getSettings().mobile.openPanelsInNewWindow ?? true),
     });
     this.addCommand({
       id: "register-project-folder",
       name: "将现有文件夹设为项目",
-      callback: () => new RegisterProjectModal(this.app, () => reconciler.reconcile(true)).open(),
+      callback: () => new RegisterProjectModal(this.app, () => reconciler.reconcile(true)).open(this.settingsManager.getSettings().mobile.openPanelsInNewWindow ?? true),
     });
-    this.addCommand({ id: "import-project-package", name: "导入项目迁移包", callback: () => new ProjectImportModal(this.app, () => reconciler.reconcile(true)).open() });
+    this.addCommand({ id: "import-project-package", name: "导入项目迁移包", callback: () => new ProjectImportModal(this.app, () => reconciler.reconcile(true)).open(this.settingsManager.getSettings().mobile.openPanelsInNewWindow ?? true) });
     this.app.workspace.onLayoutReady(() => {
       if (this.unloading) return;
       reconcile();
@@ -300,7 +317,7 @@ export default class ZENdianPlugin extends Plugin {
         homeSource: () => {
           const child = this.bore;
           if (!child || this.unloading) return;
-          return {gateway: child.projectGateway, revision: homeRevision, order: items => child.homeOrder(items)};
+          return {gateway: child.projectGateway, revision: homeRevision, order: items => child.homeOrder(items), advice: items => child.homeAdvice(items)};
         },
         reading,
         settingsManager: this.settingsManager,
@@ -458,12 +475,34 @@ export default class ZENdianPlugin extends Plugin {
         const style=document.head.createEl("style",{text:css});
         this.register(()=>style.remove());
         const child=new Runtime(this.app,{...this.manifest,id:"zendian-bore",name:"般若 Bore"});
+        const editors = borePanels(this.app, css, () => this.settingsManager.getSettings().mobile.openPanelsInNewWindow ?? true);
+        child.openBorePanel = editors.open;
+        this.register(editors.dispose);
+        const center=createMemoryCenter(this.app,readMemory,()=>this.api===session&&!this.unloading);
+        this.register(center.dispose);
+        const lookup=createMemorySearch(this.app,session,center.read);
         child.projectGateway=boreProjectGateway(session,async (id,taskId,authorized,current,milestone)=>{
           const {ProjectRegistry}=await import("./homepage/services/ProjectRegistry");
           await new ProjectRegistry(this.app).openRecommendation(id,taskId,authorized,current,milestone);
         },path=>findProjectHomeFile(this.app,path)?.stat.mtime,
-          (message,signal)=>confirmAction(this.app,{title:"向当前模型提供以下内容",message,signal,timeoutMs:60000,confirmText:"仅本次提供"}));
-        Object.assign(child.projectGateway.patrol,{direct:(path:string)=>isDirectVaultFile(this.app,path)});
+          (message,signal)=>confirmAction(this.app,{title:"向当前模型提供以下内容",message,signal,timeoutMs:60000,confirmText:"仅本次提供"}),
+          createBoreWorkspace({app:this.app,api:session,
+            management:{defaults:()=>{
+              const {projectCategories,projectSubfolders}=this.settingsManager.getSettings().homepage;
+              return {projectCategories,projectSubfolders};
+            },services:()=>getServiceManager(this.app,this.taskSyncService)},
+            memory:lookup.bore,captureRecall:lookup.captureRecall,settings:()=>this.settingsManager.getSettings().aiBridge,
+            save:s=>this.settingsManager.update("aiBridge",s),
+            completed:(path,task,id)=>this.taskSyncService.logCompletion(path,task,true,id),
+            confirm:(title,message,signal)=>confirmAction(this.app,{title,message,signal,timeoutMs:120000,confirmText:"确认授权或执行"})}),
+          autonomousRecords);
+        Object.assign(child.projectGateway.patrol,{decision:(home:string,data:import("./homepage/types").ProjectConsoleData)=>patrolDecision(this.app,home,data),direct:(path:string)=>isDirectVaultFile(this.app,path)});
+        let memory:ReturnType<typeof mountMemory>|undefined;
+        child.memoryPanel=container=>{
+          const panel=memory=mountMemory(container,session,center.read,lookup.sharing);
+          return ()=>{panel.dispose();if(memory===panel)memory=undefined;};
+        };
+        this.register(()=>memory?.dispose());
         this.addChild(child);
         try {
           await child.ready;
@@ -473,6 +512,7 @@ export default class ZENdianPlugin extends Plugin {
           throw error;
         }
         if (this.unloading) return;
+        search=lookup;
         this.bore=child;
         this.boreStyles=css;
         let refresh:number|undefined;
@@ -481,14 +521,27 @@ export default class ZENdianPlugin extends Plugin {
           refresh=window.setTimeout(()=>{ if(!this.unloading) void child.refreshProjects(); },150);
         };
         this.register(()=>window.clearTimeout(refresh));
+        // Changing execution modes invalidates live leases, not the journal's read authorization.
+        const accessSettings=()=>JSON.stringify({...this.settingsManager.getSettings().aiBridge,boreMode:undefined,stewardMode:undefined});
+        let priorAccess=accessSettings();
         this.register(this.events.on(Events.SETTINGS_CHANGED,(keys:string[])=>{
-          if(keys.includes("aiBridge")){ child.projectGateway.invalidateAccess(); child.invalidatePatrol(true); schedule(); }
+          if(keys.includes("aiBridge")){
+            const next=accessSettings();
+            lookup.invalidate();
+            memory?.invalidate();
+            child.projectGateway.invalidateAccess();
+            child.invalidatePatrol(next!==priorAccess);
+            priorAccess=next;
+            schedule();
+          }
         }));
         this.registerEvent(this.app.workspace.on("active-leaf-change",()=>{
-          if(this.settingsManager.getSettings().aiBridge.scope==="current-project") schedule();
+          if(this.settingsManager.getSettings().aiBridge.scope==="current-project") {lookup.invalidate();memory?.invalidate();schedule();}
         }));
         const onChange=(file:{path:string},old?:string)=>{
-          if(file.path.endsWith(".home")||old?.endsWith(".home")) { homeRevision++; child.invalidatePatrol(); schedule(); }
+          memory?.invalidate(file.path);
+          if(old)memory?.invalidate(old);
+          if(file.path.endsWith(".home")||old?.endsWith(".home")||child.watchesDecision(file.path)||(old&&child.watchesDecision(old))) { homeRevision++; child.invalidatePatrol(); schedule(); }
         };
         this.registerEvent(this.app.vault.on("create",onChange));
         this.registerEvent(this.app.vault.on("modify",onChange));
@@ -506,6 +559,7 @@ export default class ZENdianPlugin extends Plugin {
   }
 
   onunload() {
+    closeProjectTools();
     this.unloading = true;
     this.bore=undefined;
     this.api = undefined;

@@ -10,10 +10,13 @@ import {createPluginFixture} from '@test/helpers/ClaudianPluginFixture';
 import {modelCatalogCases} from '@test/helpers/providerModelCatalogs';
 import {FakeSession} from '@test/helpers/ChatExecutionHarness';
 import {ProviderRegistry} from '@/core/providers/ProviderRegistry';
-import {updateClaudeProviderSettings} from '@/providers/claude/settings';
+import {getClaudeProviderSettings,updateClaudeProviderSettings} from '@/providers/claude/settings';
 import {getProviderPickerModelOptions} from '@/shared/toolbar/providerPickerModelOptions';
 vi.mock('@/shared/modals/ConfirmModal',()=>({confirm:vi.fn(async()=>true)}));
-it.each([[false,false],[true,false],[false,true]])('routes the native toolbar steward=%s loadFailure=%s',async (steward,loadFailure)=>{
+it.each([
+  {steward:false},{steward:true},{steward:false,loadFailure:true},
+  ...['profile','config','revoke','content','model','inactive','expired','close','retry'].map(interference=>({steward:false,interference}))
+] as {steward:boolean;loadFailure?:boolean;interference?:string}[])('routes the native toolbar $steward $loadFailure $interference',async ({steward,loadFailure,interference})=>{
  const f=createPluginFixture(Bore);
  const adapter=f.app.vault.adapter;
  const file=(p:string)=>adapter.basePath+'/'+p;
@@ -34,13 +37,15 @@ it.each([[false,false],[true,false],[false,true]])('routes the native toolbar st
    return native;
  }}));
  const plugin=f.plugin;
- plugin.projectGateway={change:async()=>{throw Error()},access:()=>'allowed',list:async()=>[{projectId:'lab',path:'lab',name:'测试'}],context:async()=>{throw Error()}};
+ let grant='allowed';
+ const lookup=vi.fn(async(_text:string,current:()=>boolean)=>current()?'AUTO-MEMORY':'');
+ plugin.projectGateway={captureRecall:()=>lookup,change:async()=>{throw Error()},access:()=>grant,list:async()=>[{projectId:'lab',path:'lab',name:'测试'}],context:async()=>{throw Error()}};
  try{
  plugin.onload();await plugin.ready;
  await f.host.mutateSettings(s=>{
   for(const c of modelCatalogCases.slice(0,2)) c.populate(s);
   updateCodexProviderSettings(s,{environmentVariables:'OPENAI_API_KEY=placeholder-codex'});
-  updateClaudeProviderSettings(s,{discoveredModels:[{value:"sonnet",label:"Shared",description:"",supportedEffortLevels:["low","high"],reasoningMetadataResolved:true}],loadUserSettings:false,environmentVariables:'ANTHROPIC_DEFAULT_SONNET_MODEL=mimo-local\nANTHROPIC_BASE_URL=https://stub.invalid\nANTHROPIC_AUTH_TOKEN=placeholder-claude'});
+  updateClaudeProviderSettings(s,{visibleModels:["sonnet","opus"],discoveredModels:[{value:"sonnet",label:"Shared",description:"",supportedEffortLevels:["low","high"],reasoningMetadataResolved:true},{value:"opus",label:"Opus",description:""}],loadUserSettings:false,environmentVariables:'ANTHROPIC_DEFAULT_SONNET_MODEL=mimo-local\nANTHROPIC_DEFAULT_OPUS_MODEL=opus-local\nANTHROPIC_BASE_URL=https://stub.invalid\nANTHROPIC_AUTH_TOKEN=placeholder-claude'});
  });
  const models=getProviderPickerModelOptions(()=>plugin.settings);
  expect(models[0].label).toContain('mimo-local');
@@ -81,6 +86,25 @@ it.each([[false,false],[true,false],[false,true]])('routes the native toolbar st
  toolCalls:[{id:'call',name:'Read',input:{},status:'completed',result:'OLD-TOOL'}]}];
  await f.host.updateConversation(record.id,{sessionId:'OLD-NATIVE',providerState:{private:'OLD-STATE'},resumeAtMessageId:'OLD-CHECKPOINT'});
  expect(f.host.getConversationMetadata(record.id)?.sessionId).toBe('OLD-NATIVE');
+ const picker=tab.ui.modelSelector['callbacks'];
+ const before=f.host.getConversationMetadata(record.id)!;
+ const messages=structuredClone(runtime.model.state.messages);
+ await picker.onModelChange('missing','claude');
+ expect(f.host.getConversationMetadata(record.id)).toEqual(before);
+ const failedPick=vi.spyOn(f.host,"updateConversation").mockRejectedValueOnce(Error('local failure'));
+ await expect(picker.onModelChange('opus','claude')).rejects.toThrow();
+ failedPick.mockRestore();
+ expect(f.host.getConversationMetadata(record.id)).toEqual(before);
+ expect(runtime.model.inputController.canStartSessionMessage).toBe(true);
+ const switching=picker.onModelChange('opus','claude');
+ expect(runtime.model.inputController.canStartSessionMessage).toBe(false);
+ await switching;
+ expect(f.host.getConversationMetadata(record.id)).toMatchObject({...before,selectedModel:'opus',selectedReasoning:undefined});
+ expect(runtime.model.state.messages).toEqual(messages);
+ expect(tab.dom.inputEl.value).toBe('draft');
+ expect(sessions).toHaveLength(0);
+ await picker.onModelChange('sonnet','claude');
+ expect(f.host.getConversationMetadata(record.id)?.selectedModel).toBe('sonnet');
  const ready=async(provider:string)=>{
    await vi.waitFor(()=>expect(tab.providerId).toBe(provider));
    await vi.waitFor(()=>expect(runtime.admitsConversationOperations).toBe(true));
@@ -90,12 +114,11 @@ it.each([[false,false],[true,false],[false,true]])('routes the native toolbar st
    expect(metadata.boreTranscripts).toContain('OLD-NATIVE');
    expect(metadata.boreTranscripts).toContain('OLD-IMAGE.png');
    expect(metadata.boreTranscripts).toContain('OLD-TOOL');
-   const history=tab.dom.inputWrapper.previousElementSibling?.querySelector('details') as HTMLDetailsElement;
-   history.open=true;
-   history.dispatchEvent(new Event('toggle'));
+   const history=tab.dom.messagesEl.querySelector('.claudian-past-turns')!;
    expect(history.textContent).toContain('OLD-TOOL');
    expect(history.textContent).toContain('OLD-IMAGE.png');
-   expect(history.querySelector('button')?.textContent).toBe('恢复原生会话');
+   expect(history.textContent).toContain('OLD-PRIVATE');
+   expect(tab.dom.inputWrapper.previousElementSibling?.querySelector('textarea')).toBeNull();
    expect(JSON.stringify({...metadata,boreTranscripts:undefined})).not.toMatch(/OLD-NATIVE|OLD-STATE|OLD-CHECKPOINT/);
    expect(tab.dom.inputEl.value).toBe('draft');
    expect(tab.conversationId).toBe(record.id);
@@ -148,14 +171,64 @@ it.each([[false,false],[true,false],[false,true]])('routes the native toolbar st
  slider.dispatchEvent(new Event('change'));
  await vi.waitFor(()=>expect(f.host.getConversationSummary(record.id)?.selectedReasoning).toBe('low'));
  for(const p of profiles){
+   if(p.providerId==='codex'){
+     click('[data-menu-key=profiles]');
+     vi.mocked(confirm).mockResolvedValueOnce(false);
+     click('[data-menu-key="option:profile:'+p.id+'"]');
+     await new Promise(resolve=>setTimeout(resolve,0));
+     expect(tab.providerId).toBe('claude');
+     expect(vi.mocked(confirm).mock.calls.at(-1)?.[1]).toContain('B11-local');
+     expect(sessions.flatMap(x=>x.requests)).toHaveLength(2);
+   }
+   const change=p.providerId==='codex' && interference;
+   const execute=runtime.executionCoordinator.execute.bind(runtime.executionCoordinator);
+   if(change){
+     vi.spyOn(runtime.executionCoordinator,'execute').mockImplementationOnce(async(submission,signal)=>{
+       if(change==='profile') await f.host.profiles.save({...p,prompt:'replaced-after-approval'});
+       if(change==='config') await f.host.mutateSettings(s=>{updateCodexProviderSettings(s,{environmentVariables:'OPENAI_API_KEY=placeholder-codex-updated'});});
+       if(change==='revoke') grant='revoked';
+       if(change==='inactive') await view['tabManager']!.createTab(null);
+       if(change==='close') void view['tabManager']!.closeTab(tab.id);
+       if(change==='expired') vi.spyOn(Date,'now').mockReturnValue(Date.now()+130000);
+       if(change==='content' || change==='retry') return execute({...submission,canonicalText:'injected'},signal);
+       if(change==='model') return execute({...submission,configuration:{...submission.configuration,model:'injected'}},signal);
+       return execute(submission,signal);
+     });
+   }
    click('[data-menu-key=profiles]');
    click('[data-menu-key="option:profile:'+p.id+'"]');
+   if(change){
+     await vi.waitFor(()=>expect(runtime.executionCoordinator.execute).toHaveBeenCalled());
+     await vi.waitFor(()=>expect(runtime.isDisposed || runtime.isIdle || sessions.flatMap(s=>s.requests).length>2).toBe(true));
+     if(change==='expired') vi.mocked(Date.now).mockRestore();
+     expect(sessions.flatMap(s=>s.requests)).toHaveLength(2);
+     expect(f.host.getConversationMetadata(record.id)?.boreTranscripts).toContain('B11-local');
+     if(change!=='close'&&change!=='inactive') expect(tab.dom.inputEl.value).toBe('draft');
+     if(change!=='retry') return;
+     const retry=tab.dom.inputWrapper.previousElementSibling!.querySelector('button')!;
+     retry.click();retry.click();
+   }
    await ready(p.providerId);
    expect(f.host.getConversationSummary(record.id)?.profileId).toBe(p.id);
-   const sending=runtime.model.inputController.sendMessage({content:'B02-local'});
+   const linked=runtime.model.linkedContentController;
+   const frozen=vi.spyOn(linked,'getSnapshot').mockReturnValue({...linked.getSnapshot(),path:'OLD-LINK.md'});
+   const sending=p.providerId==='claude' ? runtime.model.inputController.sendMessage({content:'B02-local'}) : Promise.resolve();
    await vi.waitFor(()=>expect(sessions.some(x=>x.providerId===p.providerId&&x.requests.length)).toBe(true));
    const active=sessions.find(x=>x.providerId===p.providerId&&x.requests.length)!;
    const request=active.requests[0];
+   if(p.providerId==='codex'){
+     expect(request.recall).toBeUndefined();
+     const preview=vi.mocked(confirm).mock.calls.at(-1)![1];
+     expect(preview).toContain('可能产生模型费用');
+     expect(request.input).toHaveLength(1);
+     expect(request.input[0]).toMatchObject({type:'text',text:preview.split('\n\n').at(-1)});
+     expect(JSON.stringify(request)).toContain('B11-local');
+     expect(JSON.stringify(request)).not.toMatch(/OLD-|B02-local|placeholder-/);
+     expect(request.toolPolicy.kind).toBe('passive');
+     expect(tab.dom.inputEl.value).toBe('draft');
+   }
+   expect(request.context?.linkedContent).toBeUndefined();
+   frozen.mockRestore();
    const previousCalls=vi.mocked(confirm).mock.calls.length;
    click('[data-menu-key=profiles]');
    click('[data-menu-key="option:profile:'+profiles.find(x=>x!==p)!.id+'"]');
@@ -174,14 +247,41 @@ it.each([[false,false],[true,false],[false,true]])('routes the native toolbar st
    expect(request.configuration).toMatchObject({model:p.model,reasoning:p.reasoning});
    expect(JSON.stringify(request)).not.toMatch(/OLD-(PRIVATE|IMAGE|TOOL|NATIVE|CHECKPOINT)/);
    expect(request.configuration.systemInstructions.instructions).toContain(steward?'般若全库智能管家':p.prompt);
+   active.runs[0].emit({type:'turn_started',accepted:true});
    active.runs[0].emit({type:'text_delta',text:'local'});
-   active.runs[0].complete();active.runs[0].events.end();await sending; await vi.waitFor(()=>expect(runtime.isIdle).toBe(true));
+   active.runs[0].emit({type:'turn_completed',reason:'completed',nativeAssistantId:'native-a'});active.runs[0].events.end();await sending; await vi.waitFor(()=>expect(runtime.isIdle).toBe(true));
+   if(p.providerId==='claude'){
+     await picker.onModelChange('opus','claude');
+     expect(active.requests).toHaveLength(1);
+     expect(await active.requests[0].recall?.()).toBe('');
+     const next=runtime.model.inputController.sendMessage({content:'B11-local'});
+     await vi.waitFor(()=>expect(active.requests).toHaveLength(2));
+     expect(active.requests[1].configuration.model).toBe('opus');
+     expect(await active.requests[1].recall?.()).toBe('AUTO-MEMORY');
+     expect(active.requests[0].configuration.model).toBe('sonnet');
+     await picker.onModelChange('sonnet','claude');
+     expect(f.host.getConversationMetadata(record.id)?.selectedModel).toBe('opus');
+     active.runs[1].emit({type:'turn_started',accepted:true});
+     active.runs[1].emit({type:'text_delta',text:'local-2'});
+     active.runs[1].emit({type:'turn_completed',reason:'completed',nativeAssistantId:'native-b'});active.runs[1].events.end();await next;
+     await vi.waitFor(()=>expect(runtime.isIdle).toBe(true));
+     await picker.onModelChange('sonnet','claude');
+   }
    tab.dom.inputEl.value='draft';
  }
- expect(sessions.filter(s=>s.requests.length).map(s=>[s.providerId,s.requests.length])).toEqual([["claude",1],["codex",1]]);
+ expect(sessions.filter(s=>s.requests.length).map(s=>[s.providerId,s.requests.length])).toEqual([["claude",2],["codex",1]]);
+ const prior=f.host.getConversationMetadata(record.id)!;
+ expect(prior.title).toBe(record.title);
+ expect(prior.boreSegment).toBe(3);
+ expect(prior.boreTranscripts).toContain('mimo-local');
+ expect(prior.boreTranscripts).toContain('opus-local');
+ expect(tab.dom.inputEl.value).toBe('draft');
+ await vi.waitFor(()=>expect(plugin.settings.lastSelectedChatModel?.providerId).toBe('codex'));
  const blank=(await view['tabManager']!.createTab(null))!;
  expect(blank.providerId).toBe('codex');
  blank.dom.inputEl.value='new draft';
+ await blank.ui.modelSelector['callbacks'].onModelChange('removed-model','claude');
+ expect(blank.providerId).toBe('codex');
  const choose=(selector:string)=>blank.dom.inputWrapper.querySelector<HTMLButtonElement>(selector)!.click();
  choose('.claudian-model-btn');
  choose('[data-menu-key=back]');
@@ -202,14 +302,23 @@ it.each([[false,false],[true,false],[false,true]])('routes the native toolbar st
   ...(steward?{boreKind:'steward'}:{projectId:'lab'})
  });
  const reopened=second['chatHost'];
+ expect(reopened.getConversationMetadata(record.id)?.boreTurns).toContain('native-a');
+ expect(reopened.getConversationMetadata(record.id)?.boreSegment).toBe(3);
  const back={expected:reopened.getConversationMetadata(record.id)!,from:'codex',providerId:'claude',
    model:'sonnet',restoreIndex:0,archive:'local-only',selections:{selectedReasoning:'low'}};
  await expect(reopened.switchBoreRoute(record.id,{...back,providerId:'codex'})).rejects.toThrow();
  await expect(reopened.switchBoreRoute(record.id,{...back,profileId:profiles[0].id})).rejects.toThrow();
+ expect(reopened.findBoreResume?.(record.id,'claude','sonnet')).toBe(0);
+ const oldEnv=getClaudeProviderSettings(second.settings).environmentVariables;
+ await reopened.mutateSettings(s=>{updateClaudeProviderSettings(s,{environmentVariables:oldEnv.replace('placeholder-claude','other-account')});});
+ expect(reopened.findBoreResume?.(record.id,'claude','sonnet')).toBeUndefined();
+ await expect(reopened.switchBoreRoute(record.id,back)).rejects.toThrow();
+ expect(reopened.getConversationMetadata(record.id)?.providerId).toBe('codex');
+ await reopened.mutateSettings(s=>{updateClaudeProviderSettings(s,{environmentVariables:oldEnv});});
  await reopened.switchBoreRoute(record.id,back);
  expect(reopened.getConversationMetadata(record.id)).toMatchObject({providerId:'claude',sessionId:'OLD-NATIVE',
    resumeAtMessageId:'OLD-CHECKPOINT',providerState:{private:'OLD-STATE'}});
- expect(sessions.flatMap(session=>session.requests)).toHaveLength(2);
+ expect(sessions.flatMap(session=>session.requests)).toHaveLength(3);
  }finally{await f.dispose();document.body.replaceChildren();}
 });
 
@@ -254,23 +363,23 @@ it.each([false,true])('opens the AI choice in the correct same-name project draf
  try{
    plugin.onload();await plugin.ready;await plugin.refreshProjects();
    const suggest=vi.fn(async()=>({input:100,output:40,lines:[{index:1,text:'协调开工时间'},{index:0,text:'核对交付进度'}]}));
-   const openAdvice=vi.fn();
+
    const generate=async()=> (await patrol.previewAdvice({provider:'fixture',valid:()=>true,preview:()=>({}),suggest})).generate();
-   const view=new ClaudianView(new WorkspaceLeaf(),f.host,()=>{},plugin.projectGateway,undefined,patrol,openAdvice);
+   const view=new ClaudianView(new WorkspaceLeaf(),f.host,()=>{},plugin.projectGateway,undefined,patrol);
    document.body.append(view.containerEl);
    view.registerEvent=vi.fn();await view.onOpen();
    const manager=view['tabManager']!;
    const tab=steward?(await manager.createTab(await stewardSession(f.host,'claude')))!:
      manager.getActiveTab()??(await manager.createTab(null))!;
-   await vi.waitFor(()=>expect(tab.dom.messagesEl.textContent).toContain('生成 AI 建议'));
-   Array.from(tab.dom.messagesEl.querySelectorAll('button')).find(b=>b.textContent==='生成 AI 建议')!.click();
-   expect(openAdvice).toHaveBeenCalledOnce();
+   const surface=steward?document.querySelector('.bore-dashboard')!:tab.dom.messagesEl;
+   await vi.waitFor(()=>expect(surface.textContent).toContain('本地规则'));
+   expect(surface.textContent).not.toContain('生成 AI 建议');
    expect(suggest).not.toHaveBeenCalled();
    await generate();
-   expect(tab.dom.messagesEl.textContent).not.toContain('生成 AI 建议');
-   await vi.waitFor(()=>expect(tab.dom.messagesEl.textContent).toContain('AI 生成'),{timeout:2500});
-   expect(!!tab.dom.messagesEl.querySelector('.bore-brief')).toBe(steward);
-   const button=tab.dom.messagesEl.querySelector<HTMLButtonElement>('.claudian-local-tip button')!;
+   expect(surface.textContent).not.toContain('生成 AI 建议');
+   await vi.waitFor(()=>expect(surface.textContent).toContain('AI 生成'),{timeout:2500});
+   expect(!!surface.querySelector('.bore-brief')).toBe(steward);
+   const button=surface.querySelector<HTMLButtonElement>('.claudian-local-tip button')!;
    expect(button.textContent).toContain('协调开工时间');
    button.click();
    await vi.waitFor(()=>expect(manager.getActiveTab()?.dom.inputEl.value).toContain('项目 second 的任务 same'));
@@ -278,4 +387,34 @@ it.each([false,true])('opens the AI choice in the correct same-name project draf
    expect(suggest).toHaveBeenCalledOnce();
    await view.onClose();
  }finally{patrol.stop();await f.dispose();document.body.replaceChildren();}
+});
+
+import {continuityText} from '@/features/chat/tabs/runtime/BoreHandoff';
+import {restoreTurns,saveTurns,turnLabel} from '@/core/types/BoreTurn';
+import type {ChatMessage} from '@/core/types/chat';
+
+it('uses only visible text of the latest clean exchange',()=>{
+ const user:ChatMessage={role:'user',content:'hidden',displayContent:'visible',timestamp:1,id:'local'};
+ const reply:ChatMessage={role:'assistant',content:'ok',timestamp:2,id:'a'};
+ expect(continuityText([user,reply])).toContain('visible');
+ const native={...user,userMessageId:'native',displayContent:undefined,content:'visible\n\n<editor_selection>hidden</editor_selection>'};
+ expect(continuityText([native])).toContain('visible');
+ expect(continuityText([native])).not.toContain('hidden');
+ expect(continuityText([user,reply])).not.toContain('hidden');
+ expect(continuityText([user,{...reply,content:'Bearer secret'}])).not.toContain('secret');
+ expect(continuityText([user,{...user,displayContent:undefined}])).toBeNull();
+ for(const displayContent of ['Bearer placeholder','api_key=stub','data:image/png;base64,YQ==','https://user:pass@example.org','sk-test-token123'])
+   expect(continuityText([{...user,displayContent}])).toBeNull();
+});
+
+it('rejoins requested models only by matching provider and native assistant id',()=>{
+ const message:ChatMessage={role:'assistant',content:'same',timestamp:1,id:'local',assistantMessageId:'native'};
+ const raw=saveTurns(undefined,'claude',[{...message,durationSeconds:2,boreTurn:{provider:'claude',model:'sonnet',mapped:'stub'}}]);
+ expect(raw).not.toContain('same');
+ const other={...message,assistantMessageId:'different'};
+ restoreTurns(raw,'codex',[message]);
+ expect(turnLabel(message)).toBe('');
+ restoreTurns(raw,'claude',[message,other]);
+ expect(turnLabel(other)).toBe('');
+ expect(turnLabel(message)).toBe('claude · sonnet → stub · 2 秒');
 });

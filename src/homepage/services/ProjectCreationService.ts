@@ -58,7 +58,7 @@ export function previewProjectCreation(
 export class ProjectCreationService {
   constructor(private app: App) {}
 
-  async create(options: ProjectCreationOptions): Promise<{ path: string; icons: Record<string, string> }> {
+  async create(options: ProjectCreationOptions, check: () => void = () => {}): Promise<{ projectId: string; path: string; icons: Record<string, string> }> {
     const name = options.name.trim(), number = options.number?.trim() || "";
     if (!validSegment(name)) throw new Error("请输入有效的项目名称");
     if (number && !/^\d+$/.test(number)) throw new Error("项目编号只能包含数字，也可以留空");
@@ -84,6 +84,7 @@ export class ProjectCreationService {
       if (ancestor && !(ancestor instanceof TFolder)) throw new Error("存放路径中存在同名文件");
     }
     let published = false;
+    const parents: TFolder[] = [];
     let stageCreated = false;
     const icons: Record<string, string> = {};
     // Vault APIs do not index the hidden configuration directory.
@@ -96,15 +97,18 @@ export class ProjectCreationService {
       // Keep the visible project absent until every child folder and the home
       // marker are ready. The selected parent is user-owned and is never
       // removed during cleanup.
+      check();
       await this.app.vault.createFolder(stagePath);
       stageCreated = true;
       for (const template of templates) {
         const directory = `${stagePath}/${template.name}`;
+        check();
         await this.app.vault.createFolder(directory);
         if (template.icon) icons[`${path}/${template.name}`] = template.icon;
       }
       const data = createDefaultConsoleData(name, options.icon, options.category || "未分类", options.description.trim());
       if (options.notes?.trim()) data.overview = { markdown: options.notes };
+      check();
       await this.app.vault.create(`${stagePath}/${PROJECT_HOME_FILENAME}`, JSON.stringify(data, null, 2));
       const stage = this.app.vault.getAbstractFileByPath(stagePath);
       if (!stage) throw new Error("项目暂存目录未创建");
@@ -112,18 +116,24 @@ export class ProjectCreationService {
         const directory = segments.slice(0, i).join("/");
         const existing = this.app.vault.getAbstractFileByPath(directory);
         if (existing && !(existing instanceof TFolder)) throw new Error("存放路径中存在同名文件");
-        if (!existing) await this.app.vault.createFolder(directory);
+        check();
+        if (!existing) parents.push(await this.app.vault.createFolder(directory));
       }
+      check();
+      if (this.app.vault.getAbstractFileByPath(path)) throw Error("目标目录已存在");
       await this.app.vault.rename(stage, path);
       published = true;
       void new ProjectGitService(this.app).ensureProjectRepo(path);
       if (options.icon !== "lucide-folder") icons[path] = options.icon;
-      return { path, icons };
+      return { path, icons, projectId: data.projectId! };
     } catch (error) {
       if (!published) {
         try {
-          if (this.app.vault.getAbstractFileByPath(path)) throw new Error(`目标目录 ${path} 已出现但未确认完成，未自动删除`);
           await removeStage();
+          for (const folder of parents.reverse()) {
+            if (folder && this.app.vault.getAbstractFileByPath(folder.path) === folder && !folder.children.length)
+              await this.app.vault.trash(folder, false);
+          }
         } catch (cleanupError) {
           throw new Error(`${String(error)}；项目未发布，暂存内容保留在 ${stagePath}，清理失败：${String(cleanupError)}`);
         }

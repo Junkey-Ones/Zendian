@@ -508,20 +508,6 @@
   color: var(--text-muted);
 }
 
-.claudian-route-history {
-  max-height: 25vh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  user-select: text;
-  font-size: var(--font-ui-small);
-}
-
-.claudian-route-history summary {
-  cursor: pointer;
-  color: var(--text-muted);
-}
-
 /* Constrain translated and custom labels before they can push the model offscreen. */
 .claudian-input-toolbar .claudian-permission-toggle { max-width:42%; }
 .claudian-input-toolbar .claudian-toolbar-chip-secondary {
@@ -532,3 +518,23 @@
 @container (max-width: 300px) {
   .claudian-input-toolbar button.claudian-toolbar-chip { padding-inline:4px;gap:3px; }
 }
+
+.claudian-past-turns {
+  flex: 0 0 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.claudian-past-turn { margin-block: 12px; }
+.claudian-past-turn small, .claudian-route-divider {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  margin-block: 6px;
+}
+.claudian-route-divider { text-align: center; border-top: 1px solid var(--background-modifier-border); padding-top: 8px; }
+.claudian-past-turns summary { cursor: pointer; color: var(--text-muted); }
+.claudian-past-turns img { max-width: 100%; }
+.claudian-past-turns ~ .claudian-welcome { display: none; }
+.claudian-confirm-modal p { white-space: pre-wrap; overflow-wrap: anywhere; }

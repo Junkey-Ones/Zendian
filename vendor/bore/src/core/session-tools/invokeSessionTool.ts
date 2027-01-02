@@ -40,6 +40,13 @@ export async function invokeSessionTool(
   const decoded = decodeSessionToolCall(name, args);
   if (!decoded.ok) return toolError(decoded.error);
   if (signal.aborted) return toolError(CANCELLED);
+  if (decoded.call.tool==='zendian_workspace' && toolPolicy?.kind==='provider-default' && toolPolicy.rights) {
+    const {action}=decoded.call.args, rights=toolPolicy.rights;
+    if (['createProject','registerProject','editProject','archiveProject'].includes(action) &&
+        (rights.mode==='readonly'||!rights.records)) return toolError('当前只读或未授权管理项目');
+    if (action==='applyTasks' && (rights.mode==='readonly'||!rights.tasks)) return toolError('当前只读或未授权管理任务');
+    if ((action==='appendNote'||action==='replaceText') && (rights.mode==='readonly'||!rights.editNotes)) return toolError('当前只读或未授权编辑笔记');
+  }
 
   try {
     const value = await dispatch(decoded.call, port, signal);
@@ -56,6 +63,9 @@ function toolError(text: string): SessionToolResult {
 
 function dispatch(call: SessionToolCall, port: ProviderSessionToolPort, signal: AbortSignal) {
   switch (call.tool) {
+    case 'zendian_workspace':
+      if(!port.workspace) throw Error('当前会话没有连接项目服务');
+      return port.workspace(call.args,signal);
     case 'zendian_preview_project_change':
     case 'zendian_commit_project_change':
       if(!port.projectChange) throw Error('项目写入未绑定');

@@ -1,7 +1,13 @@
-import { App, ItemView, type WorkspaceLeaf } from "obsidian";
+import { App, ItemView, Modal, Platform, Scope, type WorkspaceLeaf } from "obsidian";
 import { capturePanelAnchor, placePanelWindow, type PanelAnchor } from "./panel-placement";
 
 export const VIEW_TYPE_ZENDIAN_FORM_POPOUT = "zendian-form-popout";
+
+// 已加载的表单可能已有输入。聚焦失败不能销毁它或另开一份。
+export async function revealReadyPanel(app: App, leaf: WorkspaceLeaf): Promise<void> {
+  try { await app.workspace.revealLeaf(leaf); }
+  catch (error) { console.warn("[ZENdian] Could not reveal existing panel.", error); }
+}
 
 export interface PopoutFormApi {
   close: () => void;
@@ -42,7 +48,8 @@ export async function openPopoutForm(app: App, options: PopoutFormOptions): Prom
       active: true,
       state: { sessionId: id },
     });
-    void app.workspace.revealLeaf(leaf);
+    if (leaf.view.getViewType() !== VIEW_TYPE_ZENDIAN_FORM_POPOUT) throw new Error("窗口未就绪");
+    await revealReadyPanel(app, leaf);
     {
       const popoutWindow = leaf.view.containerEl.ownerDocument.defaultView;
       try { placePanelWindow(popoutWindow, options.size, anchor, options.position, sourceWindow); }
@@ -110,5 +117,122 @@ export class PopoutFormView extends ItemView {
     this.sessionId = "";
     const container = this.containerEl.children[1] as HTMLElement | undefined;
     container?.empty();
+  }
+}
+
+interface ContentPanelOptions {
+  size?: PopoutFormOptions["size"];
+  onClose?: () => void;
+  key: string;
+  title: string;
+  trigger: HTMLElement;
+  newWindow: boolean;
+  render: (host: HTMLElement, close: () => void) => (() => boolean) | void;
+}
+
+export function panelUsesWindow(enabled: boolean): boolean {
+  return enabled && Platform.isDesktopApp && !Platform.isMobile;
+}
+
+/** One registry per source view. A child step consumes Back before the host closes. */
+export class ContentPanels {
+  private readonly entries = new Map<string, { close: () => void; focus: () => void }>();
+
+  closeAll(): void {
+    for (const entry of this.entries.values()) entry.close();
+    this.entries.clear();
+  }
+
+  async open(app: App, options: ContentPanelOptions): Promise<void> {
+    const { key, title, trigger } = options;
+    const existing = this.entries.get(key);
+    if (existing) return existing.focus();
+    let disposed = false;
+    let release = () => {};
+    let back: (() => boolean) | void;
+    const entry = {
+      close: () => { disposed = true; },
+      focus: () => {},
+    };
+    this.entries.set(key, entry);
+    const mount = (host: HTMLElement, close: () => void) => {
+      if (disposed) { close(); return; }
+      entry.close = close;
+      const win = host.ownerDocument.defaultView;
+      const root = host.createDiv({ cls: "zd-content-panel" });
+      root.setAttribute("role", "region");
+      root.setAttribute("aria-label", title);
+      back = options.render(root, close);
+      const escape = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!back?.()) close();
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (root.contains(event.target as Node)) escape(event);
+      };
+      win?.addEventListener("keydown", onKey, true);
+      entry.focus = () => {
+        win?.focus();
+        const first = Array.from(root.querySelectorAll<HTMLElement>("input, button")).find(el => el.getClientRects().length);
+        first?.focus({ preventScroll: true });
+      };
+      release = () => {
+        win?.removeEventListener("keydown", onKey, true);
+        if (this.entries.get(key) !== entry) return;
+        this.entries.delete(key);
+        options.onClose?.();
+        if (trigger.isConnected) trigger.focus({ preventScroll: true });
+      };
+    };
+    if (panelUsesWindow(options.newWindow)) {
+      const opened = await openPopoutForm(app, {
+        title, icon: "folder", size: options.size ?? { width: 760, height: 560 },
+        anchor: capturePanelAnchor(trigger.ownerDocument.defaultView),
+        className: "zendian-homepage",
+        render: (host, api) => {
+          mount(host, api.close);
+          return () => release();
+        },
+      });
+      if (opened || disposed || !this.entries.has(key)) return;
+    }
+    class ContentModal extends Modal {
+      onOpen(): void {
+        this.modalEl.addClass("zd-content-modal");
+        if (options.size) this.modalEl.setCssProps({
+          "--zd-content-width": `${options.size.width}px`,
+          "--zd-content-height": `${options.size.height}px`,
+        });
+        this.modalEl.setAttribute("aria-label", title);
+        this.contentEl.addClasses(["zendian-popout-form", "zendian-homepage"]);
+        mount(this.contentEl, () => this.close());
+      }
+      onHistoryBack(): void {
+        if (!back?.()) this.close();
+      }
+      onClose(): void {
+        release();
+        this.contentEl.empty();
+      }
+    }
+    const modal = new ContentModal(app);
+    // Obsidian handles Escape before DOM listeners. Give the child step
+    // precedence over the built-in Modal close binding.
+    modal.scope = new Scope(modal.scope);
+    modal.scope.register([], "Escape", event => {
+      if (event.isComposing) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      modal.onHistoryBack();
+      return false;
+    });
+    try { modal.open(); }
+    catch (error) {
+      this.entries.delete(key);
+      modal.close();
+      throw error;
+    }
   }
 }

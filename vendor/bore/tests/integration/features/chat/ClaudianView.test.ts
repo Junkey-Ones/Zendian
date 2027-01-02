@@ -125,6 +125,40 @@ describe('ClaudianView real tab lifecycle', () => {
     expect(manager.getTabCount()).toBe(2);
   });
 
+  it('retains project histories and a blank tab while assembling only the selected identity on reopen', async () => {
+    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
+    const records = ['one', 'two'].map(id => conversationRecord(id, {
+      projectId: 'project-' + id,
+      messages: [{ id, role: 'user', content: 'history-' + id, timestamp: 1 }],
+    }));
+    const find = (id: string) => records.find(r => r.id === id) ?? null;
+    const options = { fixture, host: {
+      getConversationById: async (id: string) => find(id),
+      getConversationMetadata: find, getConversationSummary: find,
+    } };
+    const openTabs = ['one','two',null].map((conversationId,i) => ({tabId:'tab-'+i,conversationId}));
+    const first = await openView(options, {tabWorkspace:{version:1,activeTabId:'tab-2',openTabs}});
+    const blank = first.manager.getActiveTab()!;
+    blank.controllers.drafts.restore('main',{content:'unsent'});
+    await first.manager.switchToTab('tab-0');
+    await first.manager.switchToTab('tab-2');
+    expect(first.manager.getActiveTab()!.controllers.drafts.capture('main').content).toBe('unsent');
+    blank.controllers.drafts.restore('main',{content:''});
+    const state = first.view.getState();
+    await first.view.onClose();
+    const reopened = await openView(options,state);
+    expect(reopened.manager.getTabCount()).toBe(3);
+    expect(reopened.manager.getAllTabs()).toHaveLength(1);
+    expect(reopened.manager.getActiveTab()?.id).toBe('tab-2');
+    for (const [i,record] of records.entries()) {
+      await reopened.manager.switchToTab('tab-'+i);
+      const tab = reopened.manager.getActiveTab()!;
+      expect(tab.conversationId).toBe(record.id);
+      expect(tab.state.messages[0]?.content).toBe('history-'+record.id);
+      expect(reopened.plugin.getConversationSummary(record.id)?.projectId).toBe('project-'+record.id);
+    }
+  });
+
   it('restores the final working set and selection only once in a fresh leaf', async () => {
     const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
     const original = await openView({ fixture }, {
@@ -505,6 +539,25 @@ describe('ClaudianView provider and presentation wiring', () => {
 });
 
 describe('ClaudianView session status in the open history', () => {
+  it('keeps pending work alive while switching lists and opening a new chat',async()=>{
+    const {manager,contentEl}=await openView();
+    await manager.openConversation('one');
+    const source=manager.getActiveTab()!;
+    const release=holdResponse(source.session.runtime.turns);
+    try{
+      const click=(selector:string)=>fireEvent.click(contentEl.querySelector<HTMLElement>(selector)!);
+      click('.claudian-history-btn');
+      click('.claudian-scheduled-btn');
+      click('.bore-browser-heading button');
+      expect(manager.getActiveTab()).toBe(source);
+      click('.claudian-new-conversation-btn');
+      await waitFor(()=>expect(manager.getActiveTab()).not.toBe(source));
+      expect(manager.getTab(source.id)).toBe(source);
+      expect(source.state.isStreaming).toBe(true);
+      expect(source.session.runtime.turns.cancelRequested).toBe(false);
+    }finally{await release();}
+  });
+
   it('marks a session running in place, keeping the other rows', async () => {
     const { manager, contentEl } = await openView();
     await manager.openConversation('one');
@@ -572,12 +625,12 @@ describe('ClaudianView tab controls and layout', () => {
     const first = manager.getActiveTab()!;
     expect(first.conversationId).toBe('one');
     const controls = within(contentEl);
-    const newTab = controls.getByRole('button', { name: newTabName });
+    expect(controls.queryByRole('button', { name: newTabName })).toBeNull();
     const newConversation = controls.getByRole('button', { name: newConversationName });
-    const history = controls.getByRole('button', { name: 'Chat history' });
-    for (const button of [newTab, newConversation, history]) expect(button.getAttribute('type')).toBe('button');
+    const history = controls.getByRole('button', { name: locale === 'zh-CN' ? '历史记录' : 'Chat history' });
+    for (const button of [newConversation, history]) expect(button.getAttribute('type')).toBe('button');
     const created = vi.spyOn(manager, 'createTab');
-    fireEvent.click(newTab);
+    fireEvent.click(newConversation);
     const tab = await created.mock.results[0].value;
     expect(manager.getTabCount()).toBe(2);
     expect(manager.getActiveTab()).toBe(tab);
@@ -585,15 +638,30 @@ describe('ClaudianView tab controls and layout', () => {
     expect(manager.getTab(first.id)?.conversationId).toBe('one');
     await manager.openConversation('two');
     expect(manager.getActiveTab()).toMatchObject({ id: tab.id, conversationId: 'two' });
-    const replacement = vi.spyOn(manager, 'createNewConversation');
     fireEvent.click(newConversation);
-    await replacement.mock.results[0].value;
-    expect(manager.getActiveTab()).toMatchObject({ id: tab.id, conversationId: null });
+    await created.mock.results[1].value;
+    await waitFor(()=>expect(view["creatingConversation"]).toBe(false));
+    expect(manager.getActiveTab()?.conversationId).toBeNull();
+    expect(manager.getTab(tab.id)?.conversationId).toBe('two');
+    fireEvent.click(newConversation);
+    expect(created).toHaveBeenCalledTimes(2);
     expect(manager.getTab(first.id)?.conversationId).toBe('one');
     fireEvent.click(history);
     expect(contentEl.querySelector('.claudian-history-menu')?.classList.contains('visible')).toBe(true);
     const navRow = contentEl.querySelector('.claudian-view-input-nav-row');
-    expect(navRow?.contains(newTab)).toBe(true);
+    expect(navRow?.contains(newConversation)).toBe(true);
+    const panel=contentEl.querySelector('.claudian-chat-panel')!;
+    expect(panel.classList.contains('bore-browser-open')).toBe(true);
+    fireEvent.click(panel.querySelector('.claudian-scheduled-btn')!);
+    expect(panel.querySelector('.claudian-scheduled-list')).toBeTruthy();
+    fireEvent.click(panel.querySelector('.bore-browser-heading button')!);
+    expect(panel.classList.contains('bore-browser-open')).toBe(false);
+    const draft=manager.getActiveTab()!;
+    draft.controllers.drafts.restore('main',{content:'保留这条草稿'});
+    fireEvent.click(newConversation);
+    await created.mock.results[2].value;
+    expect(manager.getActiveTab()).not.toBe(draft);
+    expect(draft.controllers.drafts.isEmpty).toBe(false);
     expect(view.getSharedSelectionFocusScopeEls!()).toEqual([navRow, history.closest('.claudian-history-container')]);
   });
 

@@ -32,10 +32,12 @@ export interface Profiles {
   list(): readonly Profile[];
   get(id: string | undefined): Profile | null;
   lookupByName(name: string): ProfileLookup;
-  save(input: ProfileInput): Promise<Profile>;
+  save(input: ProfileInput, expected?: Profile): Promise<Profile>;
   remove(id: string): Promise<void>;
   move(id: string, to: ProfileMove): Promise<void>;
 }
+
+export class ProfileChangedError extends Error {}
 
 export class ProfileNameError extends Error {
   constructor(readonly reason: 'required' | 'duplicate') {

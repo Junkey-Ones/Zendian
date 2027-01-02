@@ -251,6 +251,19 @@ export class InputController {
       || this.deps.conversationController.hasBranchDraft;
   }
 
+  /** Explicit summary transfer cannot queue, steer, resolve mentions or consume the composer. */
+  async sendBoreSummary(text: string, consume: () => void): Promise<boolean> {
+    if (!this.canStartSessionMessage || !this.deps.state.currentConversationId) return false;
+    let delivered = false;
+    await this.turns.run(signal => this.execution.run({
+      origin: 'user', boreSummary: true, displayContent: text,
+      request: {text, images: [], editorSelection: null, browserSelection: null, canvasSelection: null},
+      images: [], composerDraft: 'none', assertBeforeHandoff: consume,
+      onDelivery: accepted => { delivered ||= accepted; },
+    }, signal));
+    return delivered;
+  }
+
   async sendSessionMessage(message: MailboxMessage, options: {
     assertBeforeHandoff(): void;
     onUnsent(disposition: UnsentMessageDisposition): void;

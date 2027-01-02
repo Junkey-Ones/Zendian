@@ -44,7 +44,7 @@ export class TabHydration {
     const needsHydration = !!tab.conversationId && tab.hydrationState !== 'ready';
     if (needsHydration) {
       renderTabHydrationState(tab, undefined, deps.onRetry);
-      await waitForTabPaint(tab);
+      await waitForTabPaint(tab.dom.contentEl.ownerDocument);
       if (!deps.isTabAlive(tab)) return 'aborted';
     }
 
@@ -89,10 +89,18 @@ function clearTabHydrationStatus(tab: AssembledTabRuntime): void {
   }
 }
 
-function waitForTabPaint(tab: AssembledTabRuntime): Promise<void> {
-  return new Promise(resolve => {
-    scheduleAnimationFrame(resolve, tab.dom.contentEl.ownerDocument?.defaultView ?? null);
-  });
+export function waitForTabPaint(doc: Document): Promise<void> {
+  // Chromium suspends frames for occluded windows, including during session restore.
+  if (doc?.hidden) return Promise.resolve();
+  let cleanup: () => void;
+  return new Promise<void>(resolve => {
+    const frame = scheduleAnimationFrame(resolve, doc?.defaultView ?? null);
+    const timer = setTimeout(resolve, 250);
+    cleanup = () => {
+      clearTimeout(timer);
+      frame.cancel();
+    };
+  }).finally(() => cleanup?.());
 }
 
 function renderTabHydrationState(

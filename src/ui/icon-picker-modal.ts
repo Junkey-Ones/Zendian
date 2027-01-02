@@ -1,13 +1,8 @@
-/**
- * 图标选择器弹窗
- * 继承 Modal，手动构建搜索栏 + CSS Grid 图标网格
- */
-
-import { App, Modal, getIcon } from "obsidian";
+import { App, getIcon, Notice } from "obsidian";
+import { ContentPanels } from "./popout-form";
+import { createContentPanel } from "./content-panel";
 import { getPluginDataPath } from "../utils/plugin-paths";
 import { normalizeSvgIconColors, parseSafeSvg } from "../utils/safe-svg";
-
-const STYLE_ID = "zendian-icon-picker-style";
 
 /** Obsidian 内置 Lucide 图标子集（常用文件/文件夹相关） */
 const LUCIDE_ICON_IDS = [
@@ -41,293 +36,173 @@ const LUCIDE_ICON_IDS = [
   "microscope", "beaker", "test-tubes",
 ];
 
-export class IconPickerModal extends Modal {
-  private libraries: string[];
-  private currentLibrary: string;
-  private allIcons: Map<string, string[]> = new Map();
-  private onChooseCallback: (iconId: string | null) => void;
-  private inputEl: HTMLInputElement | null = null;
-  private gridEl: HTMLDivElement | null = null;
-  private svgCache = new Map<string, SVGElement>();
+interface PickerOptions {
+  trigger: HTMLElement;
+  subtitle: string;
+  newWindow: boolean;
+  libraries: () => readonly string[];
+  current?: string;
+  reset?: string;
+  choose: (id: string | null) => void | Promise<void>;
+}
 
-  constructor(app: App, libraries: string[], onChoose: (iconId: string | null) => void) {
-    super(app);
-    this.libraries = libraries;
-    this.currentLibrary = "Lucide";
-    this.onChooseCallback = onChoose;
-    this.injectStyles();
+const safePart = (part: string) => !!part && part !== "." && !part.includes("..") && !/[\\/:\0]/.test(part);
+
+/** 每个设置页或文件树模块持有自己的会话，选择时只调用打开它的控件。 */
+export class IconPicker {
+  private readonly panels = new ContentPanels();
+  private owner?: HTMLElement;
+  private subtitle?: string;
+  private dispose?: () => void;
+
+  close(): void {
+    this.dispose?.();
+    this.panels.closeAll();
+    this.owner = undefined;
   }
 
-  onOpen(): void {
-    this.modalEl.addClass("zendian-shared-modal");
-    const { contentEl } = this;
-    contentEl.empty();
-
-    // 顶部搜索栏：库切换下拉 + 搜索输入框
-    const nav = contentEl.createDiv({ cls: "zendian-icon-picker-nav" });
-
-    const select = nav.createEl("select", { cls: "zendian-icon-picker-select" });
-    select.createEl("option", { value: "Lucide", text: "Lucide" });
-    for (const lib of this.libraries) {
-      if (lib === "Lucide") continue;
-      select.createEl("option", { value: lib, text: lib });
-    }
-    select.value = this.currentLibrary;
-
-    const input = nav.createEl("input", {
-      cls: "zendian-icon-picker-input",
-      type: "text",
-      attr: { placeholder: "搜索图标..." },
-    });
-    this.inputEl = input;
-
-    const resetBtn = nav.createEl("button", {
-      text: "恢复默认",
-      cls: "zendian-icon-picker-reset-btn",
-    });
-    resetBtn.addEventListener("click", () => {
-      this.onChooseCallback(null);
-      this.close();
-    });
-
-    // 网格容器
-    const grid = contentEl.createDiv({ cls: "zendian-icon-picker-grid" });
-    this.gridEl = grid;
-
-    // 事件绑定
-    select.addEventListener("change", () => {
-      this.currentLibrary = select.value;
-      this.loadLibraryIcons(select.value).then(() => this.renderGrid());
-    });
-
-    input.addEventListener("input", () => {
-      this.renderGrid();
-    });
-
-    // 初始加载
-    this.loadLibraryIcons("Lucide").then(() => this.renderGrid());
-
-    // 自动聚焦搜索框
-    setTimeout(() => input.focus(), 50);
-  }
-
-  onClose(): void {
-    const style = document.getElementById(STYLE_ID);
-    if (style) style.remove();
-  }
-
-  /** 加载指定库的图标列表到缓存 */
-  private async loadLibraryIcons(library: string): Promise<void> {
-    if (this.allIcons.has(library)) return;
-
-    if (library === "Lucide") {
-      this.allIcons.set("Lucide", [...LUCIDE_ICON_IDS]);
-      return;
-    }
-
-    try {
-      const dirPath = `${getPluginDataPath(this.app, "icons")}/${library}`;
-      const listing = await (this.app as any).vault.adapter.list(dirPath);
-      const names = (listing.files as string[])
-        .filter((f: string) => f.endsWith(".svg"))
-        .map((f: string) => {
-          const parts = f.split("/");
-          return parts[parts.length - 1].replace(".svg", "");
+  open(app: App, opts: PickerOptions): void {
+    const same = this.owner === opts.trigger && this.subtitle === opts.subtitle;
+    if (!same) this.close();
+    this.owner = opts.trigger;
+    this.subtitle = opts.subtitle;
+    const title = "选择图标";
+    let disposed = false;
+    let observer: IntersectionObserver | undefined;
+    const dispose = () => {
+      disposed = true;
+      observer?.disconnect();
+      if (this.dispose === dispose) {
+        this.owner = undefined;
+        this.dispose = undefined;
+      }
+    };
+    if (!same) this.dispose = dispose;
+    void this.panels.open(app, {
+      key: "icon-picker", title, trigger: opts.trigger, newWindow: opts.newWindow,
+      size: { width: 492, height: 476 },
+      onClose: dispose,
+      render: (root, close) => {
+        const { panel, main, actions, toolbar } = createContentPanel(root, {
+          title, subtitle: opts.subtitle, icon: "shapes", toolbar: true, actions: true,
         });
-      this.allIcons.set(library, names);
-    } catch {
-      this.allIcons.set(library, []);
-    }
-  }
-
-  /** 根据搜索词过滤并渲染网格 */
-  private renderGrid(): void {
-    if (!this.gridEl) return;
-
-    const query = this.inputEl?.value?.trim().toLowerCase() ?? "";
-    const icons = this.allIcons.get(this.currentLibrary) ?? [];
-    const filtered = query
-      ? icons.filter((name) => name.toLowerCase().includes(query))
-      : icons;
-
-    this.gridEl.empty();
-
-    for (const iconName of filtered) {
-      const item = this.gridEl.createDiv({ cls: "zendian-icon-picker-item" });
-
-      if (this.currentLibrary === "Lucide") {
-        const svg = getIcon(iconName);
-        if (svg) {
-          svg.classList.add("zendian-icon-picker-svg");
-          item.appendChild(svg);
-        }
-      } else {
-        // 第三方库：先显示文字占位，异步加载 SVG
-        const wrapper = item.createDiv({
-          cls: "zendian-icon-picker-svg",
-          text: iconName.substring(0, 2).toUpperCase(),
-        });
-        wrapper.style.cssText = "display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:var(--text-muted)";
-
-        this.loadLibrarySvg(this.currentLibrary, iconName).then((svg) => {
-          if (svg) {
-            wrapper.textContent = "";
-            wrapper.style.cssText = "";
-            svg.classList.add("zendian-icon-picker-svg");
-            wrapper.appendChild(svg);
+        panel.addClass("zd-icon-picker");
+        const input = toolbar!.createEl("input", { attr: { type: "search", placeholder: "搜索图标名称", "aria-label": "搜索图标名称" } });
+        const select = toolbar!.createEl("select", { attr: { "aria-label": "图标库" } });
+        const libs = new Set(["Lucide", ...opts.libraries().filter(safePart)]);
+        for (const lib of libs) select.createEl("option", { value: lib, text: lib });
+        const preferred = opts.current?.split("/")[0];
+        select.value = preferred && libs.has(preferred) ? preferred : "Lucide";
+        const grid = main.createDiv({ cls: "zd-icon-grid", attr: { role: "group", "aria-label": "图标" } });
+        const status = actions!.createSpan({ attr: { role: "status" } });
+        const cancel = actions!.createEl("button", { text: "取消" });
+        cancel.onclick = close;
+        const reset = opts.reset ? actions!.createEl("button", { text: opts.reset }) : null;
+        let saving = false;
+        let generation = 0;
+        const choose = async (id: string | null) => {
+          if (disposed || saving || !panel.isConnected || this.owner !== opts.trigger) return;
+          saving = true;
+          panel.inert = true;
+          try {
+            if (id?.includes("/") && !opts.libraries().includes(id.split("/")[0])) throw new Error("图标库已卸载，请重新选择");
+            await opts.choose(id);
+            close();
+          } catch (e) {
+            saving = panel.inert = false;
+            new Notice(e instanceof Error ? e.message : String(e));
+            input.focus();
           }
-        });
-      }
-
-      item.createSpan({
-        cls: "zendian-icon-picker-label",
-        text: iconName,
-      });
-
-      item.addEventListener("click", () => {
-        const iconId = this.currentLibrary === "Lucide"
-          ? `lucide-${iconName}`
-          : `${this.currentLibrary}/${iconName}`;
-        this.onChooseCallback(iconId);
-        this.close();
-      });
-    }
-
-    if (filtered.length === 0) {
-      this.gridEl.createDiv({
-        cls: "zendian-icon-picker-empty",
-        text: "未找到匹配的图标",
-      });
-    }
-  }
-
-  /** 异步加载第三方库 SVG（带缓存） */
-  private async loadLibrarySvg(library: string, icon: string): Promise<SVGElement | null> {
-    const key = `${library}/${icon}`;
-    if (this.svgCache.has(key)) return this.svgCache.get(key)!.cloneNode(true) as SVGElement;
-
-    try {
-      const path = `${getPluginDataPath(this.app, "icons")}/${library}/${icon}.svg`;
-      const text = await (this.app as any).vault.adapter.read(path);
-      const svg = parseSafeSvg(text);
-      if (svg) {
-        svg.removeAttribute("width");
-        svg.removeAttribute("height");
-        normalizeSvgIconColors(svg);
-        this.svgCache.set(key, svg.cloneNode(true) as SVGElement);
-        return svg;
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  }
-
-  /** 注入弹窗样式 */
-  private injectStyles(): void {
-    if (document.getElementById(STYLE_ID)) return;
-
-    const css = [
-      ".zendian-icon-picker-nav {",
-      "  display: flex;",
-      "  align-items: center;",
-      "  gap: var(--zd-space-2, 8px);",
-      "  padding: var(--zd-space-2, 8px) var(--zd-space-3, 12px);",
-      "  border-bottom: 1px solid var(--zd-ui-border, var(--background-modifier-border));",
-      "}",
-      ".zendian-icon-picker-select {",
-      "  width: 120px;",
-      "  flex-shrink: 0;",
-      "  padding: 0 10px;",
-      "  min-height: var(--zd-ui-control-height, 34px);",
-      "  border-radius: var(--zd-ui-radius-control, 8px);",
-      "  border: 1px solid var(--zd-ui-border, var(--background-modifier-border));",
-      "  background: var(--zd-ui-surface, var(--background-primary));",
-      "  color: var(--text-normal);",
-      "  font-size: 13px;",
-      "  cursor: pointer;",
-      "}",
-      ".zendian-icon-picker-input {",
-      "  flex: 1;",
-      "  min-width: 0;",
-      "  padding: 0 10px;",
-      "  min-height: var(--zd-ui-control-height, 34px);",
-      "  border-radius: var(--zd-ui-radius-control, 8px);",
-      "  border: 1px solid var(--zd-ui-border, var(--background-modifier-border));",
-      "  background: var(--zd-ui-surface, var(--background-primary));",
-      "  color: var(--text-normal);",
-      "  font-size: 13px;",
-      "  outline: none;",
-      "}",
-      ".zendian-icon-picker-input:focus {",
-      "  border-color: var(--zd-primary, var(--interactive-accent));",
-      "}",
-      ".zendian-icon-picker-grid {",
-      "  display: grid;",
-      "  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));",
-      "  gap: var(--zd-space-2, 8px);",
-      "  padding: var(--zd-space-3, 12px);",
-      "  max-height: 50vh;",
-      "  overflow-y: auto;",
-      "}",
-      ".zendian-icon-picker-item {",
-      "  display: flex;",
-      "  flex-direction: column;",
-      "  align-items: center;",
-      "  justify-content: center;",
-      "  gap: var(--zd-space-1, 4px);",
-      "  padding: var(--zd-space-2, 8px) var(--zd-space-1, 4px);",
-      "  border-radius: var(--zd-ui-radius-control, 8px);",
-      "  cursor: pointer;",
-      "  min-height: 64px;",
-      "  text-align: center;",
-      "  transition: background 0.15s ease;",
-      "}",
-      ".zendian-icon-picker-item:hover {",
-      "  background: var(--zd-ui-surface-soft, var(--background-modifier-hover));",
-      "}",
-      ".zendian-icon-picker-svg {",
-      "  width: 20px;",
-      "  height: 20px;",
-      "  color: var(--text-normal);",
-      "  flex-shrink: 0;",
-      "}",
-      ".zendian-icon-picker-label {",
-      "  font-size: 10px;",
-      "  color: var(--text-muted);",
-      "  overflow: hidden;",
-      "  text-overflow: ellipsis;",
-      "  white-space: nowrap;",
-      "  max-width: 100%;",
-      "}",
-      ".zendian-icon-picker-empty {",
-      "  grid-column: 1 / -1;",
-      "  text-align: center;",
-      "  padding: var(--zd-space-8, 32px);",
-      "  color: var(--text-muted);",
-      "  font-size: 13px;",
-      "}",
-      ".zendian-icon-picker-reset-btn {",
-      "  flex-shrink: 0;",
-      "  padding: 0 12px;",
-      "  min-height: var(--zd-ui-control-height, 34px);",
-      "  border-radius: var(--zd-ui-radius-control, 8px);",
-      "  border: 1px solid var(--zd-ui-border, var(--background-modifier-border));",
-      "  background: var(--zd-ui-surface-raised, var(--background-secondary));",
-      "  color: var(--text-muted);",
-      "  font-size: 12px;",
-      "  cursor: pointer;",
-      "  white-space: nowrap;",
-      "}",
-      ".zendian-icon-picker-reset-btn:hover {",
-      "  color: var(--text-normal);",
-      "  background: var(--zd-ui-surface-soft, var(--background-modifier-hover));",
-      "}",
-    ].join("\n");
-
-    const style = document.createElement("style");
-    style.id = STYLE_ID;
-    style.textContent = css;
-    document.head.appendChild(style);
+        };
+        if (reset) reset.onclick = () => void choose(null);
+        const base = getPluginDataPath(app, "icons");
+        const currentLucide = opts.current?.startsWith("lucide-") ? opts.current.slice(7) : "";
+        const lucide = currentLucide ? [currentLucide, ...LUCIDE_ICON_IDS.filter(n => n !== currentLucide)] : LUCIDE_ICON_IDS;
+        const lists = new Map<string, readonly string[]>([["Lucide", lucide]]);
+        const cache = new Map<string, SVGElement>();
+        const draw = async () => {
+          const token = ++generation;
+          const live = () => !disposed && generation === token && this.owner === opts.trigger;
+          observer?.disconnect();
+          grid.empty();
+          main.parentElement?.scrollTo(0, 0);
+          const lib = select.value;
+          if (!libs.has(lib)) return;
+          const dir = base + "/" + lib;
+          let names = lists.get(lib);
+          if (!names) {
+            status.setText("加载中…");
+            try {
+              const listing = await app.vault.adapter.list(dir);
+              if (!live()) return;
+              names = listing.files.filter(path => path.startsWith(dir + "/") && path.endsWith(".svg"))
+                .map(path => path.slice(dir.length + 1, -4)).filter(safePart);
+              const selected = opts.current?.slice(lib.length + 1);
+              if (selected && lib === preferred && names.includes(selected)) names = [selected, ...names.filter(n => n !== selected)];
+              lists.set(lib, names);
+            } catch {
+              if (live()) status.setText("图标库读取失败");
+              return;
+            }
+          }
+          const query = input.value.trim().toLowerCase();
+          const loadSvg = async (button: HTMLButtonElement) => {
+            const name = button.value;
+            const id = lib + "/" + name;
+            try {
+              let svg = cache.get(id);
+              if (!svg) {
+                const raw = await app.vault.adapter.read(dir + "/" + name + ".svg");
+                if (!live()) return;
+                const parsed = parseSafeSvg(raw);
+                if (!parsed) throw new Error("SVG 无效");
+                parsed.removeAttribute("width");
+                parsed.removeAttribute("height");
+                svg = normalizeSvgIconColors(parsed);
+                cache.set(id, svg);
+              }
+              if (live()) {
+                button.prepend(svg.cloneNode(true));
+                button.disabled = false;
+              }
+            } catch {
+              if (live()) button.title = name + " · 图标不可用";
+            }
+          };
+          if (lib !== "Lucide") {
+            observer = new IntersectionObserver((entries, io) => {
+              for (const entry of entries) {
+                if (!live() || !entry.isIntersecting) continue;
+                io.unobserve(entry.target);
+                void loadSvg(entry.target as HTMLButtonElement);
+              }
+            }, { root: main.parentElement, rootMargin: "100px" });
+          }
+          for (const name of names) {
+            if (query && !name.toLowerCase().includes(query)) continue;
+            const id = lib === "Lucide" ? "lucide-" + name : lib + "/" + name;
+            const svg = lib === "Lucide" ? getIcon(name) : null;
+            if (lib === "Lucide" && !svg) continue;
+            const button = grid.createEl("button", { cls: "zd-icon-option", attr: {
+              type: "button", value: name, title: name, "aria-label": name, "aria-pressed": String(opts.current === id),
+            } });
+            if (svg) button.appendChild(svg);
+            else { button.disabled = true; observer?.observe(button); }
+            button.createSpan({ text: name });
+            button.onclick = () => { if (live()) void choose(id); };
+          }
+          const count = grid.childElementCount;
+          status.setText(count + " 个图标");
+          if (!count) grid.createDiv({ cls: "zd-icon-empty", text: query ? "未找到匹配的图标" : "此图标库暂无图标" });
+        };
+        select.onchange = input.oninput = () => void draw();
+        void draw();
+        input.focus();
+        window.setTimeout(() => {
+          const doc = input.ownerDocument;
+          if (!disposed && input.isConnected && doc.activeElement === doc.body) input.focus();
+        }, 160);
+      },
+    });
   }
 }

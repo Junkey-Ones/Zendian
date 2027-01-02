@@ -48,7 +48,11 @@ export async function archiveProject(
   app: App,
   services: ServiceManager,
   projectPath: string,
+  expectedId?: string | null,
+  current?: () => boolean,
+  beforeMove?: () => boolean,
 ): Promise<ArchiveProjectResult> {
+  if (current && !current()) return {ok:false,message:"授权或版本已变化"};
   const cleanSource = normalizePath(projectPath);
   const folder = app.vault.getAbstractFileByPath(cleanSource);
   if (!(folder instanceof TFolder)) return { ok: false, message: "找不到项目文件夹" };
@@ -65,19 +69,31 @@ export async function archiveProject(
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }
 
+  const stamp = new Date().toISOString();
+  let restore: (() => Promise<boolean>) | undefined;
   const marked = await mutateProjectHome(app, cleanSource, (data) => {
+    if (data.archived || (expectedId !== undefined && (data.projectId ?? null) !== expectedId)) return false;
+    const prior = {archived:data.archived,archivedAt:data.archivedAt,archivedFromPath:data.archivedFromPath,status:data.status,updatedAt:data.updatedAt};
+    restore = () => mutateProjectHome(app, cleanSource, latest => {
+      if (latest.projectId!==data.projectId || latest.archivedAt!==stamp || !latest.archived ||
+          latest.archivedFromPath!==cleanSource || latest.status!=="completed") return false;
+      Object.assign(latest,prior);
+    });
     data.archived = true;
-    data.archivedAt = new Date().toISOString();
+    data.archivedAt = stamp;
     data.archivedFromPath = cleanSource;
     data.status = "completed";
     data.updatedAt = formatDate(new Date());
-  });
+  }, current);
   if (!marked) return { ok: false, message: "无法写入归档状态，请先刷新重试" };
 
   try {
+    if ((beforeMove && !beforeMove()) || app.vault.getAbstractFileByPath(targetPath) ||
+        app.vault.getAbstractFileByPath(cleanSource)!==folder) throw Error("授权或目录已变化");
     await app.fileManager.renameFile(folder, targetPath);
   } catch (error) {
-    return { ok: false, message: `移动项目目录失败：${error instanceof Error ? error.message : String(error)}` };
+    const restored = folder.path===cleanSource && app.vault.getAbstractFileByPath(cleanSource)===folder && await restore?.();
+    return { ok: false, message: `移动项目目录失败（${restored?"已恢复归档前状态":"请核对目录及冻结状态"}）：${error instanceof Error ? error.message : String(error)}` };
   }
 
   try {

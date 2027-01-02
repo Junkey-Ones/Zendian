@@ -5,7 +5,7 @@ import {confirmAction} from "../../ui/confirm-modal";
 import {isPortableProjectPath} from "../../utils/project-path";
 
 type Memory=NonNullable<ProjectConsoleData["workMemory"]>[number];
-const labels={goal:"目标",constraint:"约束",decision:"已决定",pending:"待决定",handoff:"工作接力"};
+const labels={goal:"目标",constraint:"约束",decision:"已决定",risk:"风险",pending:"待解决",handoff:"工作接力"};
 
 export function renderMemory(host:HTMLElement,app:App,data:ProjectConsoleData,path:string,open:(p:string)=>void,
   save:(change:ReturnType<typeof planRecord>)=>Promise<boolean>) {

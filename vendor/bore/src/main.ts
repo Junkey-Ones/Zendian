@@ -3,11 +3,12 @@ import './startupPrelude';
 import { confirm as confirmSessionShare } from './shared/modals/ConfirmModal';
 import './providers';
 
-import { type EventRef, Modal, Notice, Plugin } from 'obsidian';
+import { type EventRef, Notice, Plugin } from 'obsidian';
 
 import type { NativeSessionArchiveSync } from './app/conversations/NativeSessionArchiveSync';
 import type { SessionMetadataLoader } from './app/conversations/SessionMetadataLoader';
 import type { ProfileService } from './app/profiles/ProfileService';
+import {hydrogenRoute} from './providers/antigravity/runtime/HydrogenPatrol';
 import {renderStewardSettings} from './features/settings/StewardSettings';
 import { StewardPatrol } from './app/projects/StewardPatrol';
 import type { ProjectService, ProjectGateway } from './app/projects/ProjectService';
@@ -71,6 +72,7 @@ export default class ClaudianPlugin extends Plugin {
   providerHost!: ClaudianProviderHost;
   private featureHost!: ClaudianFeatureHost;
   private chatHost!: ClaudianChatFeatureHost;
+  openBorePanel?: ClaudianChatFeatureHost['openBorePanel'];
   private sessionRuntimes!: SessionRuntimePool;
   private sessionMessaging!: SessionMessagingService;
   /** Experimental API for other plugins; see `ClaudianAPI`. */
@@ -88,9 +90,14 @@ export default class ClaudianPlugin extends Plugin {
   projectGateway!: ProjectGateway;
   private loadPatrolOwners!:()=>Promise<void>;
   private clearPatrolDisplay?:()=>void;
+  homeAdvice(items:import('./app/projects/ProjectService').TaskEvidence[]){
+    const report=this.patrol?.reportFor(items);
+    if(report?.ai)return {at:report.at,...report.lines[0]};
+  }
   homeOrder(items:import('./app/projects/ProjectService').TaskEvidence[]){
     return this.patrol?.adviceFor(items)?.[0]?.index;
   }
+  watchesDecision(path:string){return this.patrol?.watchesDecision(path)??false;}
   invalidatePatrol(revoke=false){this.clearPatrolDisplay?.();this.patrol?.invalidate(revoke);}
   async openProjectQuestion(id:string,version:number,valid:()=>boolean) {
     await this.ready;
@@ -163,7 +170,8 @@ export default class ClaudianPlugin extends Plugin {
 
   private registerLocalReview(gateway:NonNullable<ProjectGateway['patrol']>) {
     const patrol=this.patrol=new StewardPatrol(this.app,gateway,()=>this.chatHost.getConversationList()
-      .find(c=>c.boreKind==='steward'&&!c.isArchived&&!c.projectId&&!c.linkedContentPath)?.id,this.projectGateway.overview?.bind(this.projectGateway));
+      .find(c=>c.boreKind==='steward'&&!c.isArchived&&!c.projectId&&!c.linkedContentPath)?.id,this.projectGateway.overview?.bind(this.projectGateway),
+      ()=>hydrogenRoute(this.providerHost.getRuntimeHost('antigravity'),()=>this.executionLifecycleRegistry.getProviderCacheKey('antigravity')));
     const label={changed:'索引已更新',unchanged:'无变化',denied:'未授权',failed:'检查失败',missed:'错过执行窗口',stale:'检查期间项目有变动'};
     let visible:Notice|undefined;
     let request=0;
@@ -266,9 +274,11 @@ export default class ClaudianPlugin extends Plugin {
     });
   }
 
+  memoryPanel?:(container:HTMLElement)=>()=>void;
   renderBoreSettings(el: HTMLElement) {
     if (!this.settingsTab) throw Error("般若尚未就绪");
-    this.settingsTab.stewardPanel=container=>renderStewardSettings(container,this.patrol,this.projectGateway.patrol,()=>this.settings);
+    this.settingsTab.memoryPanel=this.memoryPanel;
+    this.settingsTab.stewardPanel=(container,controls)=>renderStewardSettings(container,this.patrol,this.projectGateway.patrol,()=>this.settings,false,controls);
     return this.settingsTab.mount(el);
   }
 
@@ -305,11 +315,7 @@ export default class ClaudianPlugin extends Plugin {
           if(!last)return '暂无巡检记录';
           const status={changed:'已更新',unchanged:'无变化',denied:'未授权',failed:'失败',missed:'错过窗口',stale:'来源变动'};
           return '最近巡检 · '+new Date(last.at).toLocaleString()+' · '+status[last.status];
-        },this.patrol,()=>{
-          const dialog=new Modal(this.app);
-          dialog.open();
-          renderStewardSettings(dialog.contentEl,this.patrol,this.projectGateway.patrol,()=>this.settings,true);
-        })
+        },this.patrol)
       );
       this.registerMarkdownCodeBlockProcessor(
         WIDGET_FENCE_LANGUAGE,
@@ -501,6 +507,7 @@ export default class ClaudianPlugin extends Plugin {
       environment,
       notifyProviderChatOptionsChanged,
     });
+    this.providerHost.openBorePanel = this.openBorePanel;
     const featureDomains = {
       app: this.app,
       providerHost: this.providerHost,
@@ -514,6 +521,7 @@ export default class ClaudianPlugin extends Plugin {
       notifyProviderChatOptionsChanged,
     };
     this.featureHost = new ClaudianFeatureHost(featureDomains);
+    this.featureHost.openBorePanel = this.openBorePanel;
     this.sessionRuntimes = new SessionRuntimePool({
       createRuntime: (identity, claim) => createChatSessionRuntime(
         this.chatHost, identity, claim, id => domains.conversationRepository.readNativeHistoryRevision(id),
@@ -572,6 +580,7 @@ export default class ClaudianPlugin extends Plugin {
       projects: domains.projects,
       refreshModelControls: providerId => this.chatViews.refreshModelSelector(providerId),
     });
+    this.chatHost.openBorePanel = this.openBorePanel;
     this.inactiveSessionArchiver = new InactiveSessionArchiver(this.chatHost);
   }
 

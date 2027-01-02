@@ -1,6 +1,5 @@
 /* Settings pages, in neutral colors: a card per section, with ruled rows. The editors they open share the colors. */
-.claudian-settings:not(.zd-bore-native) .claudian-settings-tab-content,
-.claudian-editor-modal {
+.claudian-settings:not(.zd-bore-native) .claudian-settings-tab-content {
   --text-muted: color-mix(in srgb, var(--text-normal) 62%, var(--claudian-settings-surface));
   --claudian-ink-wash: color-mix(in srgb, var(--text-normal) 8%, transparent);
   --claudian-ink-line: color-mix(in srgb, var(--text-normal) 13%, transparent);

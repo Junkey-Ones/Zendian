@@ -104,7 +104,7 @@ export function patrolOptions(read:()=>Settings){
         !Array.isArray(result.content)||result.content.length!==1||result.content[0].type!=='text')throw Error();
       return {text:result.content[0].text,input,output};
   }
-  return models.map(({tier,model}):PatrolAdapter & AdviceRoute & {model:string;endpoint:string;thirdParty:boolean}=>({
+  return models.map(({tier,model}):PatrolAdapter & Required<Pick<PatrolAdapter,"analyze">> & AdviceRoute & {model:string;endpoint:string;thirdParty:boolean}=>({
     model,endpoint,thirdParty:endpoint!=='https://api.anthropic.com/v1/messages',
     provider:['Claude Code',tier,model,endpoint,bearer?'AUTH_TOKEN (Bearer)':'API_KEY (x-api-key)'].join(' · '),
     valid:()=>current()?.stamp===stamp,

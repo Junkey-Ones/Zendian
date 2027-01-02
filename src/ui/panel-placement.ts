@@ -86,7 +86,7 @@ export function installPanelPlacementTracking(app: App): () => void {
     };
     const isPluginInteraction = (target: EventTarget | null): boolean => {
       const element = target as Element | null;
-      return !!element?.closest?.(".zendian-homepage, .zc-root, .zendian-popout-form, .zendian-settings-wrapper, .hp-detail-overlay, .modal.zendian-shared-modal");
+      return !!element?.closest?.(".zendian-homepage, .zc-root, .zendian-popout-form, .zendian-settings-wrapper, .modal.zendian-shared-modal");
     };
     const pointer = (event: PointerEvent): void => {
       if (!event.isPrimary) return;
@@ -108,20 +108,9 @@ export function installPanelPlacementTracking(app: App): () => void {
     const check = (): void => {
       frame = 0;
       const anchor = capturePanelAnchor(win);
-      doc.querySelectorAll<HTMLElement>(".hp-detail-overlay > .hp-detail-panel, .hp-detail-overlay > .hp-all-panel, .modal.zendian-shared-modal").forEach(panel => {
+      doc.querySelectorAll<HTMLElement>(".modal.zendian-shared-modal").forEach(panel => {
         if (!positioned.has(panel) && panel.isConnected && panel.getBoundingClientRect().width) {
           positioned.add(panel);
-          if (panel.matches(".modal.zendian-shared-modal")) {
-            const title = panel.querySelector("h2")?.textContent?.trim() ?? "";
-            const profiles: Record<string, string> = {
-              "新建项目": "project", "项目属性": "project", "导入项目迁移包": "project",
-              "添加待办": "task", "添加任务": "task", "编辑任务": "task",
-              "新建灵感速记": "note", "编辑灵感速记": "note",
-              "提交交付物": "delivery", "选择交付文件": "picker", "版本差异": "history",
-              "创建项目检查点": "checkpoint",
-            };
-            if (profiles[title]) panel.dataset.zdPanelSize = profiles[title];
-          }
           const panelAnchor = panelAnchors.get(panel) ?? anchor;
           if (panelAnchor) placeOverlay(panel, panelAnchor);
         }
@@ -131,8 +120,8 @@ export function installPanelPlacementTracking(app: App): () => void {
       const relevant = mutations.some(mutation => {
         if (mutation.type === "attributes") return (mutation.target as Element).matches?.(".modal.zendian-shared-modal");
         return Array.from(mutation.addedNodes).some(node => node.nodeType === 1 &&
-          ((node as Element).matches(".modal, .hp-detail-overlay, .hp-detail-panel, .hp-all-panel") ||
-           (node as Element).querySelector(".modal, .hp-detail-overlay, .hp-detail-panel, .hp-all-panel")));
+          ((node as Element).matches(".modal") ||
+           (node as Element).querySelector(".modal")));
       });
       if (relevant && !frame) frame = win.requestAnimationFrame(check);
     });

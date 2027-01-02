@@ -115,6 +115,7 @@ export interface ContentSurface {
 }
 
 export class MessageRenderer {
+  renderPastSegments?: () => void;
   private readonly app: ChatSessionHost['app'];
   private readonly plugin: ChatSessionHost;
   private readonly messagesEl: HTMLElement;
@@ -353,6 +354,7 @@ export class MessageRenderer {
 
     // Recreate welcome element after clearing
     const newWelcomeEl = createWelcomeElement(this.messagesEl, getGreeting());
+    this.renderPastSegments?.();
     const start = findWindowStart(messages, messages.length - RENDER_WINDOW);
     if (start > 0) {
       // A copy, so later appends cannot shift the window; `removeMessage` keeps it in sync.
@@ -879,7 +881,7 @@ export class MessageRenderer {
         },
       });
 
-      imageWrapper.addEventListener('click', () => this.#openImagePreview(imageAttachmentPreview(image)));
+      imageWrapper.addEventListener('click', () => this.#openImagePreview(imageWrapper, imageAttachmentPreview(image)));
     }
     return imagesEl;
   }
@@ -888,15 +890,16 @@ export class MessageRenderer {
   // Content Rendering
   // ============================================
 
-  #openImagePreview(image: ImagePreviewSource): void {
+  #openImagePreview(trigger: HTMLElement, image: ImagePreviewSource): void {
     if (this.#markdown.isDisposed) return;
-    this.imagePreviewModal.open(this.messagesEl.ownerDocument ?? window.document, image, this.app.keymap);
+    this.imagePreviewModal.open(trigger, image, this.plugin.openBorePanel);
   }
 
   /** Opens images embedded in rendered replies; one delegated handler covers every render path. */
   readonly #onEmbeddedImageClick = (event: MouseEvent): void => {
     const preview = getImagePreview(event.target as HTMLElement);
-    if (preview) this.#openImagePreview(preview);
+    const trigger = (event.target as HTMLElement).closest('button');
+    if (trigger && preview) this.#openImagePreview(trigger, preview);
   };
 
   /**

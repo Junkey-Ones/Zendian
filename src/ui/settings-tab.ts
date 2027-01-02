@@ -12,8 +12,9 @@ import type { ModuleManager } from "../core/module-manager";
 import { DEFAULT_SETTINGS, type PluginSettings } from "../types/settings.types";
 import { getProjectCategoryFolder } from "../homepage/project-categories";
 import { BUILTIN_LIBRARIES, type IconSystemModule } from "../modules/icon-system.module";
-import { IconPickerModal } from "./icon-picker-modal";
-import { DonationModal, type DonationChannel } from "./donation-modal";
+import { ContentPanels } from "./popout-form";
+import { IconPicker } from "./icon-picker-modal";
+import { openDonation, type DonationChannel } from "./donation-modal";
 import { confirmAction } from "./confirm-modal";
 import { getProjectSubfolderName, validateProjectSubfolderTemplate } from "../homepage/project-subfolders";
 import { isPortableProjectPath } from "../utils/project-path";
@@ -1021,13 +1022,28 @@ export class ZENdianSettingTab extends PluginSettingTab {
   private previewOpen?: boolean;
   private previewEls = new Set<HTMLElement>();
   private searchQuery = "";
+  private readonly iconPicker = new IconPicker();
+  private readonly donations = new ContentPanels();
   private categoryFoldersPending = new Set<string>();
 
   constructor(app: App, plugin: ZENdianPlugin, settingsManager: SettingsManager, moduleManager: ModuleManager) {
     super(app, plugin);
     this.zendianPlugin = plugin;
+    plugin.register(() => { this.iconPicker.close(); this.donations.closeAll(); });
     this.settingsManager = settingsManager;
     this.moduleManager = moduleManager;
+  }
+
+  private chooseFolderIcon(trigger: HTMLButtonElement, current: string, apply: (id: string) => void): void {
+    this.iconPicker.open(this.app, {
+      trigger, current, subtitle: trigger.getAttribute("aria-label") || "文件夹",
+      libraries: () => this.settingsManager.getSettings().iconSystem.installedLibraries,
+      newWindow: this.settingsManager.getSettings().mobile.openPanelsInNewWindow ?? true,
+      reset: "恢复默认",
+      choose: id => {
+        if (trigger.isConnected) apply(id ?? "lucide-folder");
+      },
+    });
   }
 
   display(): void {
@@ -1177,6 +1193,8 @@ export class ZENdianSettingTab extends PluginSettingTab {
 
   private disposeBore?:()=>void;
   hide():void {
+    this.iconPicker.close();
+    this.donations.closeAll();
     this.disposeBore?.();
     this.disposeBore=undefined;
   }
@@ -1736,7 +1754,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
       });
       button.createSpan({ cls: "zendian-donation-channel", text: channel.name });
       button.createSpan({ cls: "zendian-donation-desc", text: channel.desc });
-      button.addEventListener("click", () => new DonationModal(this.app, channel.id).open());
+      button.addEventListener("click", () => openDonation(this.app, this.donations, button, channel.id, this.settingsManager.getSettings().mobile.openPanelsInNewWindow ?? true));
     }
     support.createEl("p", {
       cls: "zendian-about-support-note",
@@ -2005,14 +2023,6 @@ export class ZENdianSettingTab extends PluginSettingTab {
       button.title = iconId || "选择图标";
     };
 
-    const openIconPicker = (currentIcon: string, onSelect: (iconId: string) => void): void => {
-      const settings = this.settingsManager.getSettings();
-      const libraries = ["Lucide", ...settings.iconSystem.installedLibraries];
-      new IconPickerModal(this.app, libraries, (iconId) => {
-        if (iconId !== null) onSelect(iconId || currentIcon);
-      }).open();
-    };
-
     const validateCategory = (
       number: string,
       name: string,
@@ -2121,7 +2131,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
             && selectedIcon === (category.icon || "lucide-folder");
         };
         iconButton.addEventListener("click", () => {
-          openIconPicker(selectedIcon, (iconId) => {
+          this.chooseFolderIcon(iconButton, selectedIcon, (iconId) => {
             selectedIcon = iconId;
             setIconButton(iconButton, selectedIcon);
             updateEditState();
@@ -2135,6 +2145,10 @@ export class ZENdianSettingTab extends PluginSettingTab {
           const number = editNumber.value.trim();
           const name = editName.value.trim();
           const current = this.settingsManager.getSettings();
+          if (current.homepage.projectCategories[i] !== category) {
+            new Notice("分类已变化，请重新打开后核对");
+            return;
+          }
           const validation = validateCategory(number, name, current.homepage.projectCategories, i);
           if (validation) {
             new Notice(validation.message);
@@ -2275,7 +2289,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
     });
 
     iconButton.addEventListener("click", () => {
-      openIconPicker(newIcon, (iconId) => {
+      this.chooseFolderIcon(iconButton, newIcon, (iconId) => {
         newIcon = iconId;
         setIconButton(iconButton, newIcon);
       });
@@ -2373,14 +2387,6 @@ export class ZENdianSettingTab extends PluginSettingTab {
       button.title = iconId || "选择图标";
     };
 
-    const openIconPicker = (currentIcon: string, onSelect: (iconId: string) => void): void => {
-      const settings = this.settingsManager.getSettings();
-      const libraries = ["Lucide", ...settings.iconSystem.installedLibraries];
-      new IconPickerModal(this.app, libraries, (iconId) => {
-        if (iconId !== null) onSelect(iconId || currentIcon);
-      }).open();
-    };
-
     const renderList = (): void => {
       list.empty();
       const homepage = this.settingsManager.getSettings().homepage;
@@ -2462,7 +2468,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
         numberInput.addEventListener("input", updateState);
         nameInput.addEventListener("input", updateState);
         iconButton.addEventListener("click", () => {
-          openIconPicker(selectedIcon, (iconId) => {
+          this.chooseFolderIcon(iconButton, selectedIcon, (iconId) => {
             selectedIcon = iconId;
             setIconButton(iconButton, selectedIcon);
             updateState();
@@ -2475,6 +2481,10 @@ export class ZENdianSettingTab extends PluginSettingTab {
           const name = nameInput.value.trim();
           const current = this.settingsManager.getSettings();
           const templates = current.homepage.projectSubfolders[activeCategoryNumber] ?? [];
+          if (templates[index] !== template) {
+            new Notice("目录模板已变化，请重新打开后核对");
+            return;
+          }
           const validation = validateProjectSubfolderTemplate(number, name, templates, index);
           if (validation) {
             new Notice(validation.message);
@@ -2548,7 +2558,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
     });
 
     iconButton.addEventListener("click", () => {
-      openIconPicker(newIcon, (iconId) => {
+      this.chooseFolderIcon(iconButton, newIcon, (iconId) => {
         newIcon = iconId;
         setIconButton(iconButton, newIcon);
       });
@@ -2609,6 +2619,7 @@ export class ZENdianSettingTab extends PluginSettingTab {
           },
         });
         button.addEventListener("click", () => {
+          this.iconPicker.close();
           activeCategoryNumber = category.number;
           numberInput.value = "";
           nameInput.value = "";
@@ -2860,16 +2871,25 @@ export class ZENdianSettingTab extends PluginSettingTab {
           cls: "zendian-icon-rule-icon-btn",
           text: rule.iconId || "选择图标",
         }) as HTMLButtonElement;
+        let expectedRule = rule;
         iconBtn.addEventListener("click", () => {
-          const libraries = ["Lucide", ...(s.iconSystem.installedLibraries)];
-          new IconPickerModal(this.app, libraries, (iconId) => {
-            if (iconId === null) return;
-            iconBtn.textContent = iconId;
-            const current = sm.getSettings();
-            const newRules = [...current.iconSystem.defaultRules];
-            newRules[i] = { ...newRules[i], iconId };
-            sm.updateMultiple({ iconSystem: { ...current.iconSystem, defaultRules: newRules } });
-          }).open();
+          this.iconPicker.open(this.app, {
+            trigger: iconBtn, current: expectedRule.iconId, subtitle: expectedRule.regex || "默认图标规则",
+            libraries: () => sm.getSettings().iconSystem.installedLibraries,
+            newWindow: sm.getSettings().mobile.openPanelsInNewWindow ?? true,
+            choose: async iconId => {
+              if (!iconId || !row.isConnected) return;
+              const current = sm.getSettings().iconSystem;
+              if (current.defaultRules[i] !== expectedRule) throw new Error("规则已变化，请重新打开后核对");
+              if (iconId === expectedRule.iconId) return;
+              const defaultRules = [...current.defaultRules];
+              const next = { ...expectedRule, iconId };
+              defaultRules[i] = next;
+              await sm.updateMultiple({ iconSystem: { ...current, defaultRules } });
+              expectedRule = next;
+              iconBtn.textContent = iconId;
+            },
+          });
         });
 
         // 颜色输入
@@ -2897,12 +2917,14 @@ export class ZENdianSettingTab extends PluginSettingTab {
           }
           colorInput.classList.remove("zendian-input-invalid");
           const current = sm.getSettings();
+          if (current.iconSystem.defaultRules[i] !== expectedRule) return;
           const newRules = [...current.iconSystem.defaultRules];
           newRules[i] = {
             ...newRules[i],
             regex: regexInput.value,
             color: colorInput.value || undefined,
           };
+          expectedRule = newRules[i];
           await sm.updateMultiple({ iconSystem: { ...current.iconSystem, defaultRules: newRules } });
         };
         regexInput.addEventListener("blur", saveFields);

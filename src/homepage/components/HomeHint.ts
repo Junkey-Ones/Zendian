@@ -6,6 +6,7 @@ type Overview = Awaited<ReturnType<Gateway["overview"]>>;
 export interface HomeSource {
   gateway: Gateway;
   revision: number;
+  advice?(items: Overview["actions"]): {at:number;index:number;text:string}|undefined;
   order(items: Overview["actions"]): number | undefined;
 }
 
@@ -59,7 +60,9 @@ export function mountHomeHint(card: HTMLElement, source: () => HomeSource | unde
     const item = index === undefined ? snapshot.recommendation : snapshot.actions[index];
     const open = s.gateway.patrol.openProject;
     if (!open || !item?.version || !item.isCurrent()) return clear();
-    const label = index === undefined ? "本机规则" : "AI 辅助排序";
+    const report=s.advice?.(snapshot.actions);
+    const ai=report&&report.index===index?report:undefined;
+    const label = index === undefined ? "本机规则" : ai?"AI 建议 · "+new Date(ai.at).toLocaleString():"AI 辅助排序";
     if (shown === label + index) return;
     clear();
     shown = label + index;
@@ -67,8 +70,8 @@ export function mountHomeHint(card: HTMLElement, source: () => HomeSource | unde
     const row = button = card.createEl("button", {cls:"zd-home-hint",attr:{type:"button",title,"aria-label":title}});
     card.querySelector(".zd-focus")?.before(row);
     row.createEl("strong",{text:"→ " + item.project});
-    row.createSpan({text:item.reason.replace(/^\d{4}-(\d{2})-(\d{2})/, "$1/$2")});
-    row.createEl("small",{text:label});
+    row.createSpan({text:ai?.text??item.reason.replace(/^\d{4}-(\d{2})-(\d{2})/, "$1/$2")});
+    if (index !== undefined) row.createEl("small",{text:label});
     const valid = () => row.isConnected && row === button && lease() === next &&
       selected(source()) === index && item.isCurrent();
     row.onclick = async () => {

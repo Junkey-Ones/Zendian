@@ -403,3 +403,474 @@ bbcd25a679a14c75fcd6c5125025403b774711e022060c8d9fec288dff9aabdf  main.js
 - Antigravity 的回环 MCP 在 tools/list 和 tools/call 都按当轮策略校验，项目只显示 5 个受控工具，管家仅摘要，普通全库不含写入，passive 不放行。其他适配器共用 invokeSessionTool 二次校验。模拟 ACP Hydrogen 的一次 prompt 经生产执行器、真实回环 HTTP MCP、SessionMessagingService、ProjectService、Gateway 和宿主 API，在合成 A/B 同名项目中读 A、预览、提交和重复提交，确认替身及写入各一次，B 不变；拒绝创建会话、命令、写、读与委派。未开放原生子 Agent、无审批后台执行或自动投递。生产会话目录及历史外发增加逐次完整预览，拒绝、跨项目、换模型不返回内容，不夹带待投递消息。真实对话框未实机点击。
 - 旧档保留只读，新快照保存历史适配器持久化的 providerState、项目及原生检查点。历史中可确认恢复原执行，原逻辑 ID、项目、管家属性、供应商、模型和档位必须匹配，失效定位不作新执行依据。恢复操作本身不调用推理；用户须确认原账号和连接。旧版仅文本或无归属的快照不推断恢复目标。实测合成记录重启后恢复原生 ID、状态与检查点、同供应商待创建 forkSource、错误目标拒绝及零附加模拟请求。未验证真实厂商存储中的分支和实机恢复按钮。历史文本折叠时不挂载，元数据快照避免深复制历史字符串，原始历史仍内嵌元数据，超大附件存储与写放大仍待优化。
 - 根 npm run check 通过，含 Bore 25 文件 856 项，默认跳过的真实 ACP 负例另跑通过。npm run build、npm run check:bore:bundle 2 项通过。日志 /private/tmp/b09check2、b09offline-final、b09acp2、b09build2、b09bundle2。dist/main.js SHA-256 bed5752d032ae93c8831fec0cc2195dd1d7ae55ca92302e9289f4392fb728e31，CSS 与 MCP 同上。未证明桌面宿主自动外联边界，未部署、未读草稿、未重载。测试库磁盘 main.js 仍为 4d88175c9c2d3c291daf0aee42d14e3c468da0bb93b6ac461bc3461833f77d34。未改正式库、真实配置或 Android，未提交推送。
+
+### 2026-12-29 17:48 · B09-A / A1 原生业务工具与权限
+
+- 新增 zendian_workspace，接通项目列表和详情、任务分页、项目笔记索引、搜索、读取、追加和唯一文本替换。项目专聊按稳定 ID 绑定，按授权检查目录归属，排除跨项目、符号链接、内部配置、敏感内容及直接修改 .home。未开启笔记读取时可在当前轮为指定项目申请一次读取，拒绝后本轮停止申请。
+- manageTasks 独立于 manageProject。通过 bore-task-plan.ts 和 mutateProjectHome 单次处理 1–30 条创建、更新、完成，校验日期、截止时间、优先级和并发版本，整批预览、去重、写后回读。回执区分变更、重复、未变及未核实。阶段和记忆仍需项目管理权限。工作指南要求先检索事实，再给出有依据的建议，只有回读确认后才报告完成。
+- 普通会话和管家分别设置只读、有限、审查、无限制。旧配置保留原范围及开关，缺省分别按审查和只读处理。有限模式每轮可直接处理一次低风险操作（最多六项任务创建或千字以内追加），其余写入需确认。无限制仍受业务开关和范围约束。执行时复核权限、撤销和中止。未开放 Bash、原生子 Agent 或后台自主执行。未证明第三方 CLI 具备操作系统级隔离。
+- vendor/bore 下执行 node node_modules/vitest/vitest.mjs run bore.workspace，24 项通过。临时同名项目 A/B 覆盖闭卷考试重点检索、两项排期、修改和完成、并发去重、拒绝与撤权、越界、四档策略、设置重启。模拟 Hydrogen ACP 进程经真实本机 HTTP MCP 和宿主业务接口验证任务重放和回读。未调用云模型。
+- npm run check 通过，含类型检查和般若 880 通过、1 跳过。npm run build 通过，npm run check:bore:bundle 2 通过。git diff --check 通过。临时日志在 /private/tmp/b09a1-{check,build,bundle}.log。
+- 构建 SHA-256 为 main.js 89a24b5b3eb7ecc0e58cc799452726c767f702a161cdc050dafb92ed3adfd0da，styles.css b1a500deb234de7476b38b8a271b058013f2cb2c038e14c878ca435a7ba23ad4，scripts/zendian-mcp.mjs 90c239efc5cd44bb54df95e5ba800b0829e37fd94be7f3651e52db3be582b818。
+- A1 未部署、未重载。A2 先检查测试库活动、队列和草稿计数并备份三件，再验安装哈希、宿主权限交互和真实 Antigravity Hydrogen 多轮、取消恢复、检索、排期及历史。其他平台和供应商尚无实机结论。笔记仅支持已有文件追加和唯一替换。
+
+### 2026-12-29 18:03 · B09-A / A2 测试库实机回执
+
+- 通过 Obsidian CLI 每次校验 app.vault.adapter.basePath 为 /Users/junkey/项目/Zendian_test。初始 3 个运行时，忙碌、排队、非空草稿和弹窗均 0，自动巡检关闭。每次重载前重复检查，三件备份及 cmp 校验在 /private/tmp/zdA2.YxJeoH、pre-hint、pre-paint。原 main 为 bed5752d…，A1 实测包 89a24b5b…，中断文案包 174fac0a…，最后正常 disablePlugin / enablePlugin 后新实例 ready。
+- 最终 dist 与安装包 main.js SHA-256 均为 fc83cc35ae6938398c823846c760d02437e2f8419cbc8d38e1f6234aa2a65e61，styles.css b1a500deb234de7476b38b8a271b058013f2cb2c038e14c878ca435a7ba23ad4，zendian-mcp.mjs 90c239efc5cd44bb54df95e5ba800b0829e37fd94be7f3651e52db3be582b818。运行校验依据为安装哈希、实例更换、ready、实际 Gateway 和历史恢复行为。
+- A2合成演练/人工测试入口.md。仅新建 4 个项目、8 篇互链记录、入口和 16 条初始任务，课程、雨洪科研、软件发布、开放日。含日期、逾期、前置、同名、未排期和完成项。listProjects 从 9 到 13，重载后 queryTasks 各 7/4/4/4，含模型创建的 3 条。课程项目 UI 进度 2/7，待办 5，阻塞 1。
+- 现有账号，listSessionOptions 核实 antigravity/gemini-4-hydrogen high。自动 createSession 被策略拦截，未放宽。openDraft 在真实界面指定 a2-demo-1229-0，核对 Gemini Hydrogen / High / 受控工具后 Composer 发送。会话 conv-1798538042551-0ji2m0f1j。有 5 次主动发送、4 次完成、1 次 Esc 中断，观测到 129 次 progress 通知、15 次工具调用。未观察到其他模型、额外标题或建议推理、回退和重试。自动标题受 captureScope 保护。CLI 内部网络请求、元数据、重试和计费总次数不可见。末次 usage 显示 gemini-4-hydrogen、contextTokens 31827、inputTokens 4917、cacheReadInputTokens 55721，非总费用。
+- 首轮拒绝本轮笔记读取，listFiles 返回错误，模型停止并区分考试日期 12/30 与未知时刻。第二轮用户补充 19:00，确认项目限时读取，listFiles/searchNotes/readNote 两篇、listTasks、applyTasks、listTasks。按老师划重点红星受弯、蓝框受剪、裂缝验算一批审批创建 12/30 09:00、14:00、17:00。第三轮原样重放均判重，一批审批改蓝框 14:30、完成红星，API 独立读回总数仍 7。第四轮 Esc 后显示已中断，第五轮恢复并查任务，明确 19:00 只存在会话，未擅写项目记忆。
+- 宿主原生设置挂载 zd-bore-native 后点击管家，DOM 有普通和管家两组只读、有限、审查、无限制。用户配置为旧版审查、管家旧版只读，manageProject 与 manageTasks 均开启，未切换全局权限。manageProject=false 组合及四档写入矩阵仅 A1 回归覆盖。未使用其他供应商，未开放子代理、Shell 或后台投递，未证明 OS 级隔离。
+- 修正简中中断提示旧名称。旧包在 document.hidden 时历史接口可读但侧栏停在正在加载对话，实测 requestAnimationFrame 超过 400ms 无回调。TabHydration 隐藏时跳过等待，其他情况 250ms 兜底并取消帧。最终新主标签在 hidden 下 ready，恢复 10 条消息、15 张工具卡、末次回复及 14:30。旧版悬挂侧栏仍留下未加载且已脱离 DOM 的引用，原 openSession 调用未确认返回，旧侧栏自动恢复不能算通过。新标签保留用于复核。
+- npm run check 含类型和 881 项通过、1 跳过，npm run build、check:bore:bundle 2 项通过，git diff --check 通过。日志 /private/tmp/a2full、a2build、a2bundle。未改正式库、默认授权、Android，未提交推送。
+
+### 2026-12-29 19:17 · B09-B1 巡检与建议共用一次分析（部分完成，已部署测试库）
+
+- src/services/bore-project-gateway.ts 的巡检 overview 共用一批未归档项目任务，计算进度、风险、逾期、排期、优先决策与分项目候选。基础焦点继续支持临近里程碑。StewardPatrol / PatrolAnalysis 在本机原日志新增 report v1，含时间、项目与任务 ID、版本、候选摘要、来源、调用和可用 usage。项目标题、任务原文不写入报告。无变化跳过任务查询，校验阶段只比较来源摘要，仍读取全部 .home，未实现逐文件 TTL。普通空态、管家、项目专聊按当前证据匹配，点击沿用草稿核验，主页 homeOrder 复用全局 AI 排序。移除聊天额外生成按钮，保留设置中原单次及计数模式。
+- 设置 → 般若 → 管家 → 模型分析，默认方式为巡检自动生成短建议。提供商及模型不预选，只有现有受控 Anthropic Messages 路由可选，需至少两个可核验候选、预览及本次加载付费授权。沿用原 1/6/24 小时开关、锁、每日 2 次及估算 512 token、每次输出上限 96、失败停止。每次至多一次匿名 T 编号状态推理，不另做计数推理。项目建议是本地规则，最多三条，候选不足不凑数。没有模型或失败显示本地规则，匹配已有 AI 时标注上次生成时间。授权不随重载恢复。
+- 合成网关与真实 Messages 编解码、模拟 HTTPS 验证一次 queryTasks、设置预览和请求一致、并发合并、同名项目、缓存恢复、撤权、定时失败停止，jsdom 验证点击进入正确草稿。首次全量有本机日程标识兼容问题且进程停滞，修复后 npm run check 全量 884 通过、1 跳过，build、bundle 2 项、git diff --check 通过。日志 /private/tmp/b1check2、b1build、b1bundle。
+- 仅 Zendian_test，路径核验，部署前两次 2 会话、忙碌/草稿/排队 0，巡检和模型关闭。备份 /private/tmp/zdB1.jKunMM，仅替换 main.js，三件 cmp 与 SHA-256 核对，正常 plugin:reload。main.js 4142dea9078cf0510acf85afa2ec439ae24d5862a305b51f993d52fa3c7978bd，styles.css b1a500deb234de7476b38b8a271b058013f2cb2c038e14c878ca435a7ba23ad4，zendian-mcp.mjs 90c239efc5cd44bb54df95e5ba800b0829e37fd94be7f3651e52db3be582b818。
+- 实机新 reportFor 可用。手动本地 run 两次 changed → unchanged，providerCalls 各 0，report v1 落盘，10 个项目有候选，全局 3 条、抽查首项目 2 条，均本地，自动巡检仍关。未实测窗口视觉、真实模型或供应商内部网络次数。未改用户配置、正式库、Android 和 A2 工具权限，未提交推送。
+- 下一步在 PatrolAdapter / AdviceRoute 增加可证明无原生工具、历史、工作区及外部 MCP，支持硬输出上限、取消、usage 与配置代次失效的 antigravity/gemini-4-hydrogen High 受控路由。现有 ACP 聊天权限与执行缓存不足以证明隔离，不切其他模型。仅在测试库合成项目核对预览、单次 run、reportFor 与第二次 unchanged。仍缺全项目 AI 分析、研究问题及重要决策文本、逐文件增量与跨窗口实测。A2 旧侧栏和权限实测欠账保留，B09-B2 与 B10 未启动。
+
+### 2026-12-29 22:44 · B09-B1 续 · Hydrogen High 分组分析已接入测试库，真实推理待批准
+
+- 保留中断前 PatrolBatch.ts 和 HydrogenPatrol.ts 的受控单轮，接入实际 providerHost、执行代次、模型可见列表、管家设置、StewardPatrol / PatrolAnalysis 与设备日志。设置 → 般若 → 管家 → 模型分析 → 巡检自动生成短建议 → antigravity/gemini-4-hydrogen · High → 核对发送内容。有仅本次巡检和本次加载期间授权两个入口，均不默认选模型、不开定时、不自动换 provider。单次授权再次比对预览，结束即撤回。保留原 Messages 模式。Hydrogen 共用设备每天 2 次预算、锁和取消，不受 Messages 96 输出上限限制。ACP 无供应商硬 token 上限，客户端有 120 秒超时、输入 24000 字符、回复 32768 字符及引用检查。若平台不能观测到新代理文件被读，拒绝发 prompt。
+- 读取与发送分开。一次任务查询分组，本地计算进度、风险、逾期、阻塞，提取项目名、任务短标题和依据、排期、近期决策、里程碑及开放问题。仅发结构化白名单和临时数字编号，模型输出按组校验，映射回项目/任务 ID、源版本。全局及每个有可开工任务的项目最多 3 条，候选不足不补虚构条目。单次最多 64 个项目组，超范围拒绝，不拆成多次。全局和变动组一个 prompt，未变组按项目来源摘要与本地日期复用并保留旧生成时间。仍逐个读 .home 核对内容，避免相同 mtime/size 替换漏检，未做跳过这些安全复查的增量读盘。无可开工任务的项目没有任务型建议。
+- 报告 v2 在原本机日志内保存运行 ID、revision、组引用和建议、来源时间、provider 及可用用量，兼容 v1。普通/管家空态、项目专聊、管家历史、主页 HomeHint 使用缓存和原有证据校验；主页仍要求该任务符合原 homeEligible。旧历史和草稿未清理。非任务决策作为分析上下文，未新增独立决策跳转。Android 无新增 AI 入口。
+- 原生 agy 1.6.4 通过正常登录环境，临时工作目录、标记的定制代理 tools=[] / subagent=false / excludeDefaultComponents=true、--sandbox、--include-default-customizations=false、--disable-telemetry、新会话 mcpServers=[]，不恢复、不开会话工具，权限请求和工具事件中止。仅无 prompt 的真实 ACP initialize 和 session/new 探测确认 Hydrogen 在目录内、读取临时 agent.md。错误格式代理也可收到 session/new，因此握手及文件访问时间只能证明读取，不能独立证明服务端完整隔离。没有读账号凭据、其他会话或删除原生历史。原生服务可能保存会话和请求记录。
+- 全量 npm run check：890 通过、1 跳过，npm run build、check:bore:bundle 2 通过。随后仅增加 4 项失败关闭测试，Bore 双类型及 bore.patrol、bore.route、bore.steward、AntigravityExecutionSession 共 200 通过。git diff --check 通过。日志 /private/tmp/b1h-{check,build,bundle,types-final,targeted}。模拟时钟/ACP 验证设置授权、单次 prompt、同名项目、同一报告、重开零追加、增量、撤权与迟到、代理未读、模型不符及工具事件。模拟 usage 不作真实值。
+- 部署前 Zendian_test 绝对路径核对，3 会话，忙碌/草稿/队列 0，设置未挂载，巡检与授权均关。备份 /private/tmp/zdB1H.iG3JO6 三件，只更新 main.js，cmp 和 SHA-256 一致，正常 plugin:reload。main.js 02692e3d031389a6a5114762f1bfa0d50a3d1d76626df30e1be7630f72275eb8，styles.css b1a500deb234de7476b38b8a271b058013f2cb2c038e14c878ca435a7ba23ad4，zendian-mcp.mjs 90c239efc5cd44bb54df95e5ba800b0829e37fd94be7f3651e52db3be582b818。
+- 实机挂载原生设置 DOM，点击管家、选择 Hydrogen High。预览 3467 字符、10 个项目组、23 个候选任务，全局 3 条，每组 2–3 条，字段白名单通过。自动审批拒绝点击“仅授权本次巡检”，理由是缺少直接可信的用户授权，明确允许将该测试库项目摘要外发至 Antigravity Hydrogen。已向用户询问，未绕行。真实 prompt 0，真实模型用量未知，无供应商内部网络计数。纯本地 run changed → unchanged，两轮 providerCalls=0，持久化 v2，patrol-1798555360771-2 全局与 10/10 项目读取匹配，非 AI。未改自动开关、用户权限或正式库，未提交/推送。
+- 待直接确认后仅在 Zendian_test 复核空闲和范围，使用上述设置入口发一次。回读 v2 report 的 provider、receipt.calls、receipt.meter、runId 和项目引用，再次 run 应 unchanged 且 0 调用。另需验证真实 AI 主页/项目/管家 DOM 消费和重载。未开始 B09-B2/B10。
+- 重载复核：再次预检 1 会话，忙碌/队列/草稿 0，正常 reload 后无新巡检调用，v2 同一 runId、归属与来源匹配，全局 3 条、10/10 项目可读，自动分析与定时仍关。当前页面匹配本地建议的欢迎卡 DOM 数为 0，未声称实机空态视觉已通过。
+
+### B09-B1 · 23:13 后真实验收复核
+
+- 核实 Zendian_test 精确路径、空闲、无草稿队列、定时关闭、无分析授权，历史 providerCalls 合计 0，剩余 2 次。原生设置预览 antigravity/gemini-4-hydrogen · High，10 个项目、23 个候选任务，SHA-256 861ab43af690ab6918a1cace4dfa9d8d09fb5085ce7caa1a6bd90a745e7a7e8d 与上次完全相同。
+- 自动审批再次拒绝执行单次按钮点击，理由是转述的授权未被识别为直接用户授权。命令未执行，未重试，真实请求 0。需用户在测试库设置 → 般若 → 管家 → 模型分析选择巡检自动生成短建议、Hydrogen High，核对预览后亲自点击“仅授权本次巡检”。不选持续授权。真实回执、用量、AI 报告与跨视图复用待验。
+
+### B09-B2 · 2026-12-29 管家常驻概览与 B1 实机回读
+
+- 本节更新上文“待授权”的状态。仅 /Users/junkey/项目/Zendian_test，B1 main.js 02692e3d031389a6a5114762f1bfa0d50a3d1d76626df30e1be7630f72275eb8。23:26:39 的 v2 报告 patrol-1798557968988-3，revision 724cb3735cd6fa6d6f6e303154dec4c221d98f8df61b62f3dadf07b62ac230bf，来源摘要见下。antigravity/gemini-4-hydrogen · High，receipt.reason=advised、calls=1，输入 2109、输出 6183（含思考 5708）、总计 8292、缓存读取 0。一次授权已消耗，不重试。当前未选择分析、定时关闭。日志 providerCalls 为 0/0/0/0/1，本阶段无真实推理，未测供应商内部网络次数。
+- 来源 state.source.digest 为 a1e1ff91f4b78ad6d4862e9d1a7d64daa8f2dada19cc9d15c5c7918ae6f31b17，报告 revision 与日志相符。全局 3 条、10 组按存储顺序 2/2/2/2/2/2/2/3/3/3。逐组核对 batch.key、每条建议索引对应任务的 reason、isCurrent 均通过。报告 allProjects 为真。重载后 11/11 的 reportFor 均未返回，当前来源指纹、所有者、读取权限匹配，但日志授权摘要与冷启动授权摘要不同。真实界面显示本地规则，旧报告的实机 AI 标识及跨视图复用未通过。保留旧数据和校验，不重签、不触发新巡检。
+- 新报告将进程内权限变更计数与持久化范围分开，沿用原冷启动编码。实时请求、草稿及来源继续核对权限代次，撤权仍清除报告。模拟网关测试旧证据失效、重新取证后同范围恢复、共享全局/项目 AI 标识与 unchanged 零调用。旧授权不随重载恢复。
+- 管家继续使用原有固定全库会话、Composer、工具和历史。概览从欢迎卡移至消息区外，状态行是唯一折叠入口。进度、巡检记录、建议、今日起七天与未排期共用本地任务快照。建议进入专聊草稿，日期下任务核验后打开控制台和原任务抽屉。日程只供 UI，不增加工具返回或模型输入。沿用原巡检变更记录、稍后/忽略、独立四档权限、预算及停止机制。项目 workMemory 新增 risk，接力上下文 memoryRisks 区分用户记录与计算风险，Bore 与 MCP 沿用同一受控接口，未自动写入。
+- 仅测试库三件备份 /private/tmp/zdB2.dMR21j（B1）与 /private/tmp/zdB2.QAuAAz（B2 中间版）。部署前分别 1、2 会话，忙碌、草稿、队列均 0。最终 cmp 一致，main.js b2d4c661197fde765cc8d0c80dc1e869230bd269f00f8f1310c69b7d051bae13，styles.css b1a500deb234de7476b38b8a271b058013f2cb2c038e14c878ca435a7ba23ad4，zendian-mcp.mjs 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。正常 plugin:reload，未改正式库或开关。
+- 真实历史页面 351px 宽，12/29 至 1/4 点击七天分别列出 7/9/6/4/5/2/1 项，无水平溢出。收起高 45px，展开滚动 72px 后折叠恢复一致，点击 Bot 离开再回仍收起，单入口、单概览。发现 60 秒刷新把巡检时间覆盖为进度，最终版修复并加 61 秒回归。实机重载逾一分钟后仍显示巡检 12/29 23:26。最终重载后点击首日任务，打开对应 home 与 558px 任务抽屉，取消未保存。未在实机制造草稿或发送消息。历史长文、草稿隔离、独立权限、同名项目、停止、模拟 ACP 及 MCP 用自动化验证。未实测移动端、主题切换及外部 MCP 客户端。 B10 视觉精修另排。
+- 沙箱内回环监听 EPERM，模拟 Antigravity 首个会话停滞，已结束这些诊断进程。支持回环的环境 npm run check 通过 895，跳过 1；定向 89、build、bundle 2、git diff --check 通过。日志 /private/tmp/b2finalcheck、b2finalbuild、b2finalbundle。
+
+### B10 · 2026-12-30 00:45 侧栏与管家面板
+
+- 根据用户最新参考图与反馈，普通进度与管家共用单入口日历，区间两端包含，单日期、跨年、周末、今天及选日分开。支持翻周、回今天、按日展开剩余项，默认三行。行点击跳原任务，＋只拟定草稿。进度卡与管家面板分离，铃铛复用原固定会话，不重复显示管家标签。面板显示优先行动、未排期、留意、巡检和本地建议，隐藏聊天。移入输入框、按下或输入返回原聊天，移出不重开。耗时保留原折叠按钮。附件、模型与发送在输入框，项目、上下文和权限在下行。
+- 仅 Zendian_test。B2 原版备份 /private/tmp/zdB10.MmjuS9，后续 TQATLu、iNcYWI、ykNhCq 同前缀。最后一次预检 2 个已挂载标签无运行、草稿或排队。三件 cmp 一致并 reload，main.js 1314eaba42dcc6ed80991382052dd937206fd15e1f17212f22900656b77d7b61，styles.css b1a500deb234de7476b38b8a271b058013f2cb2c038e14c878ca435a7ba23ad4，zendian-mcp.mjs 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。般若 CSS 内嵌 main.js。
+- 原右侧 view-content 底部 padding 32px，外层另留状态栏。仅本插件右侧改为 4px 与安全区取大值。实际主题 /private/tmp/b10panelside.png、b10chatside.png，旧版 b10old.png。真实视图临时主题类与尺寸 320、410、550，截图 /private/tmp/b10{light,dark}{320,410,550}.png，各组七处水平溢出 0，底距 4px。未切换全局主题。12/30 至 1/5 实点 9/6/4/5/2/1/0，首日 3→9→3，翻周 1/6 回今天。最终版铃铛、移入、再打开同会话，普通标签不含管家，滚动 150px 恢复，耗时 12px 对 15px。模型、权限菜单可开合。点击任务打开 498px 抽屉并关闭，未保存。
+- /private/tmp/b10check 全量含类型 896 通过 1 跳过，b10target 93、b10bundle 2，build 与 git diff --check 通过。自动巡检仍关闭，providerCalls 0/0/0/0/1，未新增真实请求。沿用 B2 模拟共享缓存、撤权和失效验证，旧报告未重签。真实模型跨重载复用仍需另行明确授权。未实测真实发送/停止、附件上传、四档权限逐档切换、外部 MCP 客户端及其他平台。未提交推送。
+
+### B10 · 般若 Markdown 排版
+
+- css/overlays/markdown.css 共用山隐笔记配色、引用、表头与 Callout，消息文本单独收紧。默认 14px、段距 6.3px，沿用聊天字体缩放；短表全宽，多列表保留局部滚动。未改变渲染、执行和存储逻辑。
+- 仅 Zendian_test，三次空闲预检与三件备份 /private/tmp/zdB10.MQrz3b、IubVIV、sMp324。最终 CSS 77b780972b072668e3639bc6e5c91dde5caf2e8f4d98c878959852e20591f387，JS/MCP 同上一节，cmp/reload 正常。实机使用同一消息渲染器和临时合成样例，320px 深色及局部浅色类无横向溢出，修复浅色代码与文字对比；截图 /private/tmp/b10-md-dark.png、/private/tmp/b10markdown.png。CSS 契约、构建、git diff --check 通过，未触发模型。
+
+### R1 · 2026-12-30 10:03 权限入口
+
+- Zendian_test 原版 1314eaba… 的底部仅受控工具/仅对话，原生设置管家页 588px 有两个四档选择。改为聊天底部按实际会话身份显示项目与普通会话或智能管家，写入原有 boreMode / stewardMode。四档单选与本次会话禁用工具开关分开；侧聊及不支持的模型不开放切换。沿用无限制确认和原业务开关，切档失效实时授权，单独切档不抹去巡检历史，真实范围及业务授权变化仍走撤权逻辑。
+- 仅测试库空闲检查、备份 /private/tmp/zdR1.NF6VlR 与 /private/tmp/zdR1.n0FCi6，cmp、reload。最终 main.js 5f7d8551f5d975be3e69724aee14fb767c8c538d640da6addc39dce27e7ec211，styles.css c9dba3067dff15d37f50ab4909cdd1016953c762240aee6645c279b4f4ebca54，MCP 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。
+- 实机 /private/tmp/r1ordinary.png、r1steward.png。普通审查→只读→审查→仅对话→审查，管家只读→审查→只读，另一角色不变。原设置及巡检历史序列化比对一致。返回原普通会话，管家已打开保留，草稿队列空。原生设置页复查选择数 0，读取项目保留。自动关闭，历史调用 0/0/0/0/1，无模型请求。有限、无限制确认与拒绝、写入、撤权用模拟测试，实机未开启有限或无限制。全量 /private/tmp/r1check 897 通过 1 跳过，定向 39、bundle 2、build、类型与 diff 检查通过。未提交发布。
+
+### B10-R2 · 2026-12-30 10:13 内嵌历史与计划
+
+- 调研 R1 实机 522×960，两入口共用 absolute 上弹窗，历史 576px、已计划 118px；旧新标签创建，新对话重绑当前。改为紧凑侧栏内页，保留原 SessionListSearch、SessionBrowser、ScheduledList、信件编辑与收件人选择器。返回、同按钮、Esc 和输入区退出；普通搜索或计划编辑不退出。独立宽屏侧栏与借给 Zen 的菜单不改。仅保留新建对话，当前空白无草稿可复用，否则另开，继承项目。原管理器没有固定数字上限，不能创建时提示，不额外设限。
+- 仅测试库，备份 /private/tmp/zdR2.3huwkl 与 /private/tmp/zdR2.8PD9eU，空闲、无草稿或排队后 cmp、重载。最终 main.js 7051c7fc62f1eb6af0c8e7d55a80759765e7323f35757347662792de4918f867，CSS c9dba3067dff15d37f50ab4909cdd1016953c762240aee6645c279b4f4ebca54，MCP 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。旧图 /private/tmp/r2beforeside.png，最终实机临时主题类与宽度 /private/tmp/r2history320.png、r2history550.png、r2scheduled320.png、r2scheduled550.png。四组均高 701px，视图与列表横向溢出 0，聊天隐藏，输入保留，已恢复窗口。
+- 首轮标签有并发操作，用户暂停后重验。空白复用标签数不变，历史选回已打开的管家会话，普通审查和管家只读，返回面板及原标签正常。搜索 8→无匹配 0→项目词 3→清空 8，归档视图 0→返回 8。当前聊天无长文，用临时空白高度验证历史、已计划返回各恢复 164px。实机新增编辑器取消；仅在 UI 临时替换空计划列表为合成条目，修改内容后取消，恢复列表 0。未发送、调度、保存或删除真实计划，未归档真实历史。后台运行、未发送草稿走模拟；未实测真实流式推理、非空归档、外部平台。自动巡检关，历史模型计数 0/0/0/0/1。未提交推送。
+- /private/tmp/r2check 全量含类型和契约 898 通过 1 跳过；r2target 定向 101、r2bundle 2、build 与 git diff --check 通过。
+
+### B10-R3 · 2026-12-30 桌面工作台和项目概览
+
+- 原工作台按内容和窗口 vh 定高，979×960 窗格滚动高度 1287，创作节律从屏幕 y1040 开始。通用项目概览两列底部 y875/760。对照 /private/tmp/r3oldHome.png、r3oldProject.png。
+- css/ui/workspace.css 按桌面窗格 ≥930×820 分配网格，列表内部滚动，窄窗自然堆叠。保留项目板、热图开关、工作记忆、项目资源与操作。桌面项目筛选结果、相关待办解除前三和前五六条限制，移动端保留旧限制。本机推荐来源留在悬停说明，AI 来源仍展示。
+- Zendian_test 空闲预检、备份 /private/tmp/zdR3.X4LWbc（R2）、zdR3.8MXIfm（中间版），安装重载。最终 dist 与已安装 SHA256 一致，main a502da0c5ea0a37834c99e3243f8477dc8fabd6f2a67d6eeec3b81e9965f2e1b，styles 84f5ac2f34d521333a66a257033bb50de3bcd4fbd6d65e646a6163677792db0e，MCP 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。
+- 实机工作台点击项目进通用概览。/private/tmp/r3matrix.txt 为临时替换真实列表节点后还原的 0/3/30 行测量，空列表不等同完整空态。979×960 七日框 348、待办框 355，外滚动增量 0，最后行距列表底 1/0，底部卡距窗格底 12；13 个项目最后一个可达。OS 窗宽 1849 不动，收左栏实测 1279×960 仍一屏。临时调整内容窗格 1160×1150 列表可视高 241→305、287→391，行字号/高度分别保持 13/24、15/50。940×820 仍一屏，740×740 自然外滚动。
+- 本机截图 /private/tmp/r3HomeLight.png、r3HomeDark.png、r3ProjectLight.png、r3ProjectDark.png。深色用临时主题类。已恢复浅色、左栏、工作台，关闭本轮打开的合成项目。重载前般若空闲标签 2，最终 1，未验证减少的标签身份或自动恢复。未发模型请求，巡检关闭。未实测 OS 窗口物理缩放、其他项目类型和 Android。
+- /private/tmp/r3check 全量含类型与契约 898 通过 1 跳过，定向 check-home-workspace、build、bundle 2、git diff --check 通过。未提交推送。
+
+### B10-R3 补验 · 任务页与分类概览
+- 1037×960 实机从主页和课程项目分别切到任务列表、月历、甘特。全库列表原 1754px，现各模式 692px，列表可滚到末尾（余量 0），甘特滚动区 616/658。项目各模式 646px，底部均余 12px。
+- 课程作业 354→311，学习节律 156→225，完整显示本月统计。竞赛项目计划 307、研究计划 119→247，三类资源卡 114。移除公共概览工作记忆卡渲染和编辑入口，保留数据与摘要中的决策。未逐类实测生活、技能、通用和移动端。
+- 测试库空闲备份 /private/tmp/zdR3.Kpw9P9、zdR3.0fCBdH。重载核对 main 5e219fd1d62b2620312176fbb0bf43cc14a13533d332f0fb50e6d27cbbeedc49，CSS d02b219839045cbf5523ac66869ec71ba1e62a29d2751b40a8d526e402c796c8，MCP 同上。截图 /private/tmp/r3Final{0,1,3,Home,Task}pane.png。全量含类型 898 通过 1 跳过，build、bundle 2、diff 检查通过。无模型调用、无提交。
+
+### B10 终验 · 2026-12-30 10:59
+- 更正 R3 的标签计数。TabMembership.getAllTabs 仅含已组装界面，getTabIdentities/getTabCount 才含尚未激活的标签。Zendian_test 本轮实测打开管家后返回空白页，空闲无草稿无队列重载，再选管家返回。已加载数 2→1→2，保留数恒为 2。固定管家与空白标签（含选择）指纹 3e2c03e3fb0c906dc08e，11 条历史的 ID/项目/角色/归档/活动时间指纹 13b734800d29f5a0367e，权限 read() 指纹 c4fcf1e1765fbdd9f9a0，均未变化。未读取历史正文。此前那次没有重载前指纹，不能追认当时身份。无需改恢复架构。
+- 新增隔离模拟，两个带历史的项目会话与空白标签关闭重开，按需恢复历史与项目关联，切换保留未发草稿。ComposerDraftController 仅内存保存，模拟在关闭前清空，未承诺跨插件重载恢复草稿。实机不制造草稿。
+- 长标题同日截止导致欢迎建议同文。按展示文字去重，保留第一项原跳转，后续不同建议补位，保留来源。实测同句 2→1，3 条各异。截图 /private/tmp/r3Reload.png。通用、生活、技能实机 1037×960 外滚动增量 0、底距 12，临时 740 宽均无水平溢出，纵向自然滚动。
+- 备份 /private/tmp/zdFinal.wzo2Vw，安装与 dist 一致。main 848c4f443524ccb022c3921d66fa1a1e488c3327fd0abbd499966d9b9f24804a，CSS d02b219839045cbf5523ac66869ec71ba1e62a29d2751b40a8d526e402c796c8，MCP 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。定向 93，全量含类型 899 通过 1 跳过，build、bundle 2、diff 检查通过。巡检关闭，无真实请求。实际模型跨重载复用仍待单独授权，未启动记忆中心或其他新工单。
+
+### B10 桌面卡片滚动条
+- 去掉 workspace.css 中覆盖原有自动隐藏机制的 thin 声明。复用浮动滚动条，卡内 3px 可见、8px 拖动区，距右边框 2px，停止 650ms 后淡出。沿用主题色和用户的系统滚动条设置。
+- Zendian_test 实机测量项目列表、七日、今日重点、任务列表、概览，均为 3px/2px。概览和任务列表停滚约 1 秒后 opacity 为 0。概览浅深主题 OKLCH 明度 0.49/0.75，恢复原主题。未排期与项目子列表当次无可测溢出。标签、权限与历史指纹同前。
+- 备份 /private/tmp/zdScroll.TfsWfn，三件 cmp 一致，main 3edc989a91ce457de3d141bbb61bff88551483ecf507145c47c9207fcbdb4004，CSS 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc，MCP 同前。全量 899 通过 1 跳过，构建、bundle 2、diff 检查通过。
+
+### B11-A · 2026-12-30 同供应商模型切换
+
+- 基线为 B10 滚动条版，安装三件 SHA 与上节一致。原 Claudian 与 vendor 的绑定会话均走 selectedModel，空白标签走 selectBlank，侧聊独立。B02 后的 switchBoreRoute 已有 boreTranscripts 本地快照和原生恢复入口，跨供应商和配置档仍会切换执行绑定，不等于向目标转交上下文。普通换模型不走这条路径。AntigravityExecutionSession 在请求时按 sessionId 调 setConfigOption。ConversationRepository.update 在模型变化时重新取推理档。选中模型不证明服务端实际执行身份。
+- TabRuntimeUI 原同供应商路径仅入口检查 busy，异步写入期间仍可准入发送，缺目录复核。改用现有 withRouteLock，复核启用状态、模型选项和写后身份，持久化成功再丢弃提示建议。绑定会话去掉可启动 OpenCode 外部元数据服务的预热。未改配置档、数据库结构、四档权限、巡检、移动端。空白标签原有元数据预热另行审计。
+- bore.route.test.ts 合成项目和管家验证未知模型、模拟 updateConversation 拒绝、写入锁、切回、原生 ID/恢复点/权限、旧图片和工具消息、输入文本不变，同一 FakeSession 依次 Sonnet/Opus，第二轮中禁止切回。原有跨路由拒绝、排队、恢复测试保留。定向 6 通过。沙箱两次全量停滞，结束后沙箱外 npm run check（含类型）899 通过 1 跳过，build、bundle 2 通过。日志 /private/tmp/b11-all、b11-green、b11build、b11bundle。
+- Zendian_test 预检 3 runtime 空闲，无队列和草稿。备份 /private/tmp/zdB11.e8ntOa，三件 cmp 一致，main 5b306334bc0825138dd2787846832962840a22f0a6ee165ed25b58dd1b811af3，CSS/MCP 沿用 B10。reload 后挂载 1 个空白标签，未证明原 3 标签布局恢复。测试前 11 条会话。临时普通会话底栏实际组件点击 Claude/Codex/Antigravity 分别 2/5/2 项；Hydrogen → Helium 保留输入框合成文本、normal 和空绑定，0 消息。恢复全局 Hydrogen 后空闲重载，按原 ID 重开显示 Helium，拒绝目录外 ID 后仍 Helium，切回 Hydrogen，关闭并删除合成记录，回到 11 条。普通权限菜单仍只读/有限/审查/无限制和仅对话。未实切授权，未用真实历史发送，未验证草稿跨重载、项目/管家实机切换和真实供应商 resume。
+- B11-B 设计断点：按逻辑会话 ID、项目/管家范围和单调版本管理执行段，段内保存供应商、非密钥连接标识、原生绑定与恢复点，旧快照默认只读。每轮按提交参数记录请求模型、当时映射、供应商、耗时，实际响应身份单列；ChatMessage 现有耗时和原生标识不足以反推历史模型，未知留空。预览仅从当前会话明确选中的可见文本生成，默认排除工具、附件内容、凭据和隐藏指令。批准绑定目标、范围、版本与预览内容，实际发送前复核，一次消费。切换本身不发送，取消或失效不转交，失败不覆盖原段。先验迁移与写失败，再验跨段往返、同名模型、权限隔离、拒绝和重载。真实模型调用需另行授权。
+
+### B11-B · 2026-12-30 15:26 跨供应商执行段与单次摘要
+
+- 在底栏选择供应商和模型，确认「在本会话切换」。切换不发送消息。原生历史不能跨供应商直接续用。展开「切换前的历史 · 本地回看与摘要接续」可查看旧段，符合条件的旧段有「恢复原生会话」。回切仍要求原账号、连接、模型、配置档和本机文件可用，需用户核对连接，不能自动证明同一远端账号。直接选择旧供应商只启动新执行段。
+- ConversationRepository 沿用同一逻辑记录和已有 boreTranscripts 快照，增加可选 boreSegment 与 boreTurns。旧记录无需批量改写，首段按 0 开始，旧快照仍可读。切换检查代次、范围、角色、权限、旧恢复点与目录，目标默认清空原生绑定和逐轮索引，显式恢复才取回匹配段。保持四档业务权限和本次会话仅对话状态，跨供应商未指定原生权限时用目标策略的安全回退。新段第一次发言不重命名旧会话，不自动重带旧关联笔记。空白标签不再预热外部模型元数据。
+- 新的已受理主会话请求记录供应商、请求模型、Claude 目录可见的当时档位映射和已有完成耗时。BoreTurn 按段内供应商和原生 assistant ID 回填，不按文本、顺序或当前选择猜测。缺少稳定 ID 时只依赖可用的实时消息和本地段快照，原生重读可能无标签。未把请求参数当作远端实际推理模型。旧记录缺项保持未知。
+- 「用摘要接续对话」默认空白，手写最多 2000 字，或显式引用最近匹配段最后一条具有 displayContent 的普通提问。排除会话投递、附件、工具、打断及常见凭据模式，不回退读取 canonicalText。用户仍应核查敏感信息。预览显示目标和正文，确认即单独发送这一条，正文不拼入下次草稿。BoreHandoff 校验文本、目标配置、执行段、项目路径、管家身份、权限与授权有效性，交给后端前再验并消费一次。走独立主请求，禁用项目工具、项目简报、关联笔记和选区，不进入排队或自动重试。目标角色指令及其原有原生上下文仍生效。未确认的摘要和输入草稿仅在内存中。
+- 测试回执：bore.route 14 项，覆盖项目/管家、假后端连续模型、拒绝及失败、重复点击、重放、范围/权限/目标/内容失效、重启恢复、原生 ID 重合、冻结关联笔记。首次全量发现通用 Claudian 中断展示多出标签，已限定在具备般若范围的请求。最终 npm run check 含根与 vendor 源码/测试类型，907 通过 1 跳过；build、bundle 2 项、git diff --check 通过。日志 /private/tmp/b11b-final、b11b-build-final、b11b-bundle-final。
+- 仅 Zendian_test，空闲无排队及输入草稿时备份、三件 cmp、重载。A 版备份 /private/tmp/zdB11B.wgQIai，首次 B 版备份 /private/tmp/zdB11B.YvQPHE。最终 SHA256 main.js 80761fcad7fc31c561b9dbce07646cf3b6c59e02f5c7721ab581a7931565b7ff，styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc，zendian-mcp.mjs 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。般若样式内嵌在 JS。
+- 实机在内存临时项目和独立合成管家记录注入两条合成消息、图片、工具与耗时。实际底栏 Hydrogen → Codex GPT-6.1 Sol，先取消保留两条和输入文本，后确认保留同一 ID、草稿、角色、项目与四档菜单，目标第 2 段零消息、空原生 ID。实际摘要弹窗核对文字、无工具原文，两次均取消。再次 reload 后按 ID 重开两条，均为 Codex，展开见图片名、工具结果与合成的 3 秒耗时。两次构建均重复验证，已删除临时记录并还原默认 Hydrogen。原 11 条会话 ID 仍在。getPersistedState 的 4 个标签 ID、顺序、当前项、会话 ID、空白标签模型与供应商逐项相等，getAllTabs 仅 1 个已挂载，证实本次按需加载。A 当时未存身份快照，无法追溯断言那次的 3 个标签逐一相同。
+- 真实推理及摘要外发 0 次。肯定授权后的发送、原生绑定恢复和执行参数以本地假后端/仓库测试为证，未验证真实供应商续接、响应模型、上传和跨账号行为，需另行授权。未改巡检开关，未动正式库，未提交推送或发布。
+
+### B11 终审 · 2026-12-30 15:44 一次确认后自动接续（取代上一节手写摘要操作）
+
+- 底栏跨供应商选择后，同一弹窗展示角色、目标、模型、费用提醒和完整接续正文。点「切换并发送接续」后在新段发送一次，不用另写摘要或再点发送。默认取最近一轮符合条件的可见用户文字和可选的简单回复，各最多 800 字。无额外摘要模型。仅用有明确显示文字或原生用户标识的直接提问，排除相互投递、工具、关联上下文、附件及常见凭据特征。无法安全提取时仅切换。检测规则不保证识别任意机密，确认时须检查预览。目标的系统指令、角色、配置档和原生上下文可能仍有效。取消不切换，异常不自动重发，未确认送达时可取消或重新确认，若目标、授权或历史变化则需重新选择。
+- 原折叠面板和手写输入已删除。聊天区按顺序呈现旧段文字、耗时、附件与工具卡。旧消息仅作本地展示，不挂载活动工具、不渲染外部资源。当前原生段仍由各供应商独立维护。同供应商普通换模型保留绑定，空白会话不触发接续。回切检查最近匹配的原生段，连接、角色、范围、权限、配置档、模型均能匹配才恢复，否则保留本地记录并按新段规则提示。现有适配器中只有能解析显式凭据的非 WSL Claude 连接提供连接指纹；不把其他 CLI 的既有登录、旧版无指纹数据或相同模型名当作账号一致的证明。指纹不是远端账号验证。无法确认远端身份时请核对当前登录账号。
+- 终审复现了旧实现中确认后同 ID 配置档被替换仍送达的问题，项目和管家均收到多出的一条假请求（/private/tmp/b11review-red）。新流程将目标配置、配置档对象、会话/段号、标签激活期、项目路径、权限、模型目录和两分钟期限绑定，检查最终执行策略处理后的实际请求、正文、空上下文、被动工具策略，交给执行后端前一次消费。切换中的版本变动、关闭、过期、授权撤回与内容篡改均拦截。该边界位于 execution session.execute，不能代替供应商 CLI 内部的账号核验。
+- 17 项定向通过，含真实选择器 → 模拟弹窗 → 输入控制器 → 假执行后端。确认正文与唯一输入相等，拒绝无调用；覆盖重复点击、配置档变更、连接设置更新、授权变化、正文/模型篡改、标签切换、过期、关闭、重新确认、账号指纹变化与重启恢复。npm run check 含根及 vendor 类型检查，910 通过 1 跳过，生产构建、bundle 2 项、git diff --check 通过。日志 /private/tmp/b11auto-test、b11r-final、b11r-build-final、b11r-bundle-final。
+- 终审部署前测试库实测为 12 条原会话、3 个标签、Claude Opus，已不同于上次 11/4/Hydrogen，保留部署前实际状态。空闲且无队列草稿，三件备份 /private/tmp/zdB11B.CB2GDh。仅 Zendian_test，cmp 通过，SHA256 main.js 70e55823f7e2981c7ae6372a08d9ca329483377ef71a9de8cf7d663241ff41fb，styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc，zendian-mcp.mjs 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。
+- 实机使用临时内存合成项目和独立管家合成会话，真实底栏 Hydrogen → Codex GPT-6.1 Sol。可发送的两次接续预览均点击取消，仍为原供应商、两条消息、非空草稿。添加合成附件和工具记录后，仅确认「本次仅切换，不发送消息」。项目和管家身份、四档菜单、草稿与聊天区旧记录保留，目标 0 消息、无原生绑定。管家按原有底栏指针事件从看板回到聊天区。清空临时草稿后重载，按合成 ID 重开确认两组记录、附件名、工具结果、3 秒耗时均在消息区，不再有旧输入。清理两条测试会话及模拟项目后原 12 条 ID、3 个标签及活动项、默认模型均核对一致。截图保存在本机可视化工作区 B11/ 下。实机推理与外发 0 次。真实接续送达与费用、后端响应模型、真实原生恢复仍需另行授权，草稿仍只在内存中。未改定时巡检、正式库或 Android，未提交推送发布。
+
+## B12-A · 2026-12-30 只读调查与协议回归
+
+本步只改 scripts/check-ai-bridge.mjs 和本文。HEAD 1e2c134，开始和结束均有 102 条 git status --short，两个文件原本已修改。未部署。dist 和 Zendian_test 安装三件逐项 SHA256 与上节 B11 终审相同。
+
+### 现场与数据
+
+- Obsidian 1.16.2，Zendian_test → 设置 → ZENdian → 般若 → 通用，独立窗口 900×700，内容 clientWidth / scrollWidth 均 588。现有通用、提供商、配置档、技能、会话、管家、高级七项。[现状截图](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-A/settings.png)。仅打开后关闭设置，没有新页面。入口 src/ui/settings-tab.ts:1194 → vendor/bore/src/main.ts:275 → features/settings/ClaudianSettings.ts:225–282。
+- 文件级只读统计排除 .trash 的 52 份，剩余 13 份项目主页.home 均有 ID、未标归档，其中 4 份各有 goal、decision 各一，有理由但无来源路径，其余 9 份无记忆。共 0 条风险记忆、0 条 workReceipts。文件计数不代表当前授权可见数，不能从缺来源推断是用户手写或已确认。未读取聊天正文或导出记忆内容。
+- src/homepage/services/project-validation.ts:34 和 src/services/project-records.ts 约束 workMemory 最多 40 条，目标、约束、决策、风险、待定、交接，text/reason 各 300 字，updatedAt 和可选 source/sourceMtime。workReceipts 最多 32 条，用于操作回执。ProjectSnapshot.ts 消费记录，旧 WorkMemory.ts 的管理界面没有挂在当前控制台。vendor/bore/src/app/projects/ProjectService.ts 的旧 memoryPath 读写不可用。未找到已统一授权的用户确认全局长期记忆集合。
+- .zendian-bore/sessions 是会话历史。StewardPatrol.ts:28,322,538 使用本机 zendian:bore:local-review:v1，按授权摘要、游标、来源和路由复用分析，取数组最后一条 decision，和接力按更新时间排序可能不同。未核验实机缓存条数。任务阻塞/逾期、巡检建议与 workMemory.risk 分开。assistant-brief.ts:178 另取无来源的末六条。均不可当长期记忆导入。
+
+### 读写链路及缺口
+
+- vendor/bore/src/features/chat/session-messaging/SessionMessagingService.ts:229 和 src/services/bore-project-gateway.ts:55,194 分流。普通全库聊天和固定管家的交互式接力查询只给统计、周信息和最多三个行动，拒绝 notePath 和当前项目限定的全库读取。项目绑定后按 ID、路径取上下文，笔记另核权限和本次分享。core/execution/borePolicy.ts 限制项目记录写工具，管家没有该写入口。项目管理和任务管理独立。不能宣称三个角色共享全部记忆。
+- src/services/zendian-api.ts:413 → project-records.ts:93–137。context 每类默认最近 3 条，决策 5、交接 1。read 混排阶段、问题、里程碑和记忆，默认 15 条，另含任务、风险和回执。两者都校验项目、版本和权限，来源越界、无笔记权限或版本不符时只隐藏依据并标 stale，正文仍可见。scripts/zendian-mcp.mjs:107–117 直接转发快照，写需外部写开关和管理权限，preview → commit 经既有确认、版本和 mutateProjectHome。撤销依赖内存草案与最近回执，不能保证重启后撤销或清除历史消息。
+- **已复现敏感过滤差异**。临时内存将第一条记忆正文换成虚构 password 标记，调用同一目标的 context 与本地 MCP dispatch(getProjectSnapshot)，日志 B12_PROBE false true，前者拒绝，后者返回标记。没有外发。这是既有缺口，本步未改运行代码。快照不能直接充当模型记忆检索接口，context 也不能当完整清单。
+
+### 验收与下一步
+
+- node scripts/check-ai-bridge.mjs 通过（24 行通过标记）。新增 B12-A 合成用例验证混合分页、错路径、撤权、拒删原 JSON 不变、确认后新接力与 MCP 同步移除决定且保留风险、交接与任务。vendor/bore 下 node_modules/.bin/vitest run bore.workflow bore.settings bore.patrol bore.steward --maxWorkers=1，4 文件 89 项通过，含模拟执行后端、同名项目和新 stdio 读取。git diff --check 通过。日志与截图同目录 bridge、tests、probe。未跑全量、构建、Android 或真实模型，未改权限、巡检、正式库、会话或安装产物。
+- 建议 B12-B 先补外部快照敏感标记回归及出口过滤，再在原记录服务增加本机只读投影，复用项目发现、身份与权限检查，不返回任务和回执。按需读单项目，换项目、变更授权、文件版本变化或关闭时丢弃旧结果。原生「会话」后加「记忆」，沿用子标签和设置控件。全局显示尚未启用，项目按路径消歧，搜索正文/理由，类别筛选，显示更新时间、依据版本和需核对状态。不恢复首页卡片。
+- 后续再做明确确认的增改删、来源纠错与冲突预览。全局记录须有明确用户确认与独立范围，角色只按授权检索少量相关条目，失效依据不自动注入，撤回后使派生缓存失效。保留四档、仅对话、Android 排除和原有巡检开关。下一步验收覆盖慢请求切换、撤权、旧数据、来源变更、跨项目同名和无模型调用。
+
+## B12-B · 2026-12-30 敏感内容出口与本机记忆只读页
+
+- scripts/zendian-mcp.mjs 的 dispatch 调用宿主 API。修复前 vendor/bore/tests/integration/bore.workflow.test.ts 以子进程跑真实 stdio 服务，仅将 Obsidian CLI 传输换成本地 IPC。合成 reason 含 password 标记时 context 拒绝而 getProjectSnapshot 返回成功，red 日志第 213 行。src/services/project-records.ts 现用同一 outbound 检查接力、实际快照页（包括摘要和回执）、变更预览和重复回执。拒绝敏感页，保留正常页字段、顺序、版本、分页和原文件。预览通过后才保留草案。过滤依赖现有 hasSensitiveMaterial 规则，无法识别所有隐私内容。未扩展至其他工具或旧聊天记录。
+- 补充 A 的范围结论。普通和管家会话的 stewardRead 是全库摘要，但 src/services/bore-workspace.ts 的 zendian_workspace(action=project) 可显式指定授权的项目 ID 读取 getStewardContext。项目会话限制绑定项目。未变更角色、四档、仅对话、授权或巡检。依据变化或撤销读笔记权限后隐藏依据并标需核对，记录正文仍按项目读取权限可见。未实现自动撤回既往已分享内容。
+- src/main.ts 在原桌面分支接入 src/ui/bore-memory.ts。vendor/bore/src/features/settings/ClaudianSettings.ts 将「记忆」放在「管家」之后保留原管家入口位置。ZENdian → 般若 → 记忆默认说明全局未启用。按路径选择授权项目、搜索内容/理由/来源、筛选六类，按更新时间排列。src/services/zendian-api.ts 只向宿主绑定本机读取函数，复用记录服务的身份、文件及范围校验。先发现项目，选中后只投影工作记忆，不读任务列表、不通过 MCP 或模型。切换、关闭和权限变化清空视图，项目文件或当前依据变更提示重新读取。无新增存储，无首页卡片。
+- npm run check 在允许本机回环的环境通过（911 通过 1 跳过，先前两次沙箱等待已停止），npm run build、npm run check:bore:bundle 2 项及 git diff --check 通过。此后只补三角色测试及文档，bore.workspace 定向 28 项和测试 tsc 通过，未把这三项重复计入全量。覆盖同名项目、越界、撤权、来源变更、旧记录、敏感本地可见而外部拒绝、搜索、分类、慢请求及关闭。未用真实模型、供应商或外部客户端，未验证 Android 实机。
+- 仅 Zendian_test，重载前两次确认空闲，无排队、草稿、后台或待保存。备份 /private/tmp/zd-b12b-backup-zlyiwjen。三件安装与 dist 的 SHA256 一致，main.js 47664b509cc2fe7fc71932a751002d1ea32f7a647129c33a3755ed3dde6e94b8，styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc，zendian-mcp.mjs 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。重载后未自动恢复一个后台标签，已通过原 TabManager.createTab 和 moveTab 重新打开同一会话。最终 13 个会话 ID、两个标签的会话顺序、活动项和空闲状态与部署前一致。两份设置文件和 A2 四份合成项目主页哈希不变。未核验内部标签 ID、滚动位置或历史文件逐字节一致性。后台标签恢复原因尚未定位。
+- 实机 Obsidian 1.16.2 从设置进入，选 A2合成演练/离线看板发布，两条记录，决策筛选一条，无匹配搜索后清空。独立设置窗口 900×700，临时对窗口应用深色类和 345px 容器，原宽 588px，均无横向溢出，完成后恢复并关闭。未更改主题配置。[全局](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-B/0.png) · [浅色项目详情](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-B/details-1.png) · [深色窄栏决策](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-B/details-2.png)。同目录留存 red、green、roles、check-local、build-local、bundle-local 和尺寸回执。未提交推送发布，正式库未操作。后续仍需增改删确认、全局长期记忆、相关检索与派生缓存撤回。
+
+## B12-C · 2026-12-30 项目记忆本机管理与实机验收
+
+### 入口和边界
+
+- 设置 → ZENdian → 般若 → 记忆 → 选择项目。src/ui/bore-memory.ts 保留原生搜索和类别，新增、编辑纠错、删除前展示项目和原内容，取消不写入。支持保留、解除和重新关联来源。依据按项目内 Markdown 的完整路径及 mtime 校验，页面仅列出文件，不将来源正文发给模型。过期或无权验证时不显示原路径，需明确重选或解除。项目记录上限 40 条，内容与理由各 300 字、单行。
+- src/services/zendian-api.ts 仅向宿主绑定 LocalMemoryPage。src/services/project-records.ts 复用项目身份、权限、planRecord/applyRecord、预览、提交、撤销和回执。用户明确点击保存、确认删除或确认撤销后从宿主私有 owner 进入，模型输入不能选择该分支。仅项目读取和项目管理均获授权、范围可写时显示操作。任务权限不能替代项目管理权限。未改四档、仅对话、Android、巡检开关、首页或模型提示。
+- 页面代次、表单、路径和项目 ID、文件对象、mtime、记录快照及依据在提交前重验，经 ProjectHomeStore.mutateProjectHome 串行进入 Vault.process，再核原文及权限。写后读取最新项目，原有 project-changed 和 Vault 事件继续负责缓存和视图失效。旧会话工具结果、已分享文本和历史备份不随删除抹除。撤销仅适用于本机本次插件运行中五分钟内最近一次未被覆盖的改动，原来源仍须有效。删除再撤销恢复 ID 和原位置。外部不能借回执撤销本机草案。未新增记忆库。
+- 测试位置 vendor/bore/tests/integration/{bore.settings.test.ts,bore.workflow.test.ts,boreLab.ts}。模拟页面与提交前撤权、过时页面、同 mtime 并发、错项目依据、来源变更、删除取消、撤销、敏感记录本地纠错和外部拦截。真实 stdio 子进程用本地 IPC 替代 Obsidian 传输，逐次重读新增、纠错、删除和恢复，未连接外部客户端或真实模型。定向 settings/workspace/workflow 共 37 项。npm run check 含两侧类型及行为回归 917 通过、1 跳过，npm run build、check:bore:bundle 两项、git diff --check 均通过。
+
+### 标签核验和部署
+
+- 更正 B12-B 的标签计数依据。TabMembership.getAllTabs() 仅枚举 assembled，不能证明后台标签丢失。TabWorkspaceLifecycle.getState() 经 getPersistedState 保存所有身份，启动优先使用布局投递，必要时回读关闭快照。TabManager.restoreState 先加载身份再激活一个目标。本次实测 4 个内部标签 ID 指向 3 个不同会话，其中一对共享会话，只有 1 个已加载。原样保留，未重建或去重。B12-B 当时未留完整身份，不能追溯判定是否真的丢失或为何出现重复引用。
+- 仅 Zendian_test，备份 /private/tmp/zd-b12c-backup-trtso4uz。部署前两次核验无草稿、队列、后台工作、待保存或巡检运行，确认恢复开关和完整布局。安装后 plugin:reload，完整布局（含顺序、内部 ID、会话归属、活动项、展开标题）、13 个会话 ID 均精确相等。首次总对象比较因空闲运行实例由 2 变 1 不相等，差异只在 idle 数组长度。重验所有实例仍空闲，13 个会话文件、13 份原项目主页和两份配置共 28 个文件 SHA256 逐项相同。未核验滚动位置。安装与 dist 一致，main.js 2ef206ea8f47cfb0d7a85ae0603a8e65c94eec1e093bbe0ae3ed5f0f9fc16fa2，styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc，zendian-mcp.mjs 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。
+
+### 实机回执
+
+- Obsidian 1.16.2 独立设置窗口，从原生入口选择临时合成项目。新增关联决定、修改保留 ID 和来源、改动来源笔记触发需核对、拒绝未重选的保存、关联新版、解除关联、搜索筛选、取消删除字节不变、确认删除后快照和接力均为空、撤销恢复相同 ID。临时项目均移到测试库回收站，原主题和设置窗口已还原。系统截图工具未捕获窗口，改用 Electron capturePage 唯一匹配测试库设置窗口。深色和临时浅色各六张，588px 和 345px 为内容宽度，无横向溢出。未做 Android 实机或真实模型测试。
+- [新增和关联](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-C/dark/0.png) · [浅色项目列表](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-C/light/1.png) · [来源失效](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-C/light/2.png) · [窄栏删除确认](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-C/dark/3.png) · [撤销确认](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-C/light/4.png) · [恢复后筛选](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-C/dark/5.png)。同目录含 check、build、bundle、target、shots、light.log、verified。
+- 保留既有未提交工作树，未提交、推送或发布。后续 B12 再处理全局长期记忆、相关检索与跨上下文失效。
+
+## B12-D · 2026-12-30 全局长期记忆本机管理
+
+### 现状与实现
+
+- 核对 getPluginDataPath、HomepageDataService、ActivityLogService 的仓库级插件数据目录。assistant-brief 和 StewardPatrol 使用本机缓存，Bore 会话有独立存储。src/services/bore-workspace.ts 的 project 查询与 scripts/zendian-mcp.mjs 的项目读取均受项目权限和范围限制，没有全局记忆授权。本步没有将任一旧数据集转换为全局记忆。
+- 设置 → ZENdian → 般若 → 记忆 → 全局。src/ui/bore-memory.ts 共用项目页的控件，工作偏好、长期约束、长期目标、决策四类，可按内容、理由和类别查找。只在手动「确认保存」后新增或纠错，显示理由、仓库作用范围、手动来源和确认时间。删除需二次确认，最近一次未被覆盖的操作可在五分钟内撤销，撤销记录只在内存中保留，卸载即清除。沿用 40 条和每项 300 字单行限制，拦截规范化后相同的文本，不做语义冲突推断。
+- src/services/memory-center.ts 定义 MemoryScope、MemoryCenter、LocalMemoryPage、MemoryEdit。src/main.ts 只在桌面 Bore 初始化中绑定。项目范围继续委托原有 src/services/zendian-api.ts 和 project-records.ts，使用项目 ID 与路径，记录仍只在对应 .home。全局范围仅从当前仓库配置目录 plugins/zendian/global-memory.json 读取。初次打开不建文件，schema 1、递增 revision、记录 ID、origin=manual、confirmedAt。文件明文保存，是否同步随用户的配置目录同步策略，不宜填写凭据。版本未知、格式损坏、路径含链接时拒绝覆盖。将来升级需要显式迁移。手工修改文件中的来源标记不能作为安全授权。
+- 实测 DataAdapter.process 在文件不存在时不执行回调。首次保存用桌面独占创建 wx，后续用 adapter.process 在原子回调中核对原文和页面有效性。不同窗口、同步工具修改过文件后旧编辑会拒写并提供「重新读取」。未实现跨设备实时合并。全局的本机管理不要求开启项目读取，也不赋予模型任何新权限。未把记录注入提示词或 MCP，未自动导入聊天、项目事实、原始笔记或巡检。未改四档、仅对话、Android、巡检、首页或正式库。
+
+### 验收回执
+
+- vendor/bore/tests/integration/bore.settings.test.ts 新增五项，合成临时仓库核验取消不落盘、撤销过期、首次并发、旧版本冲突、损坏与链接、跨仓库、原子提交前页面失效、项目禁读时仍可本机管理、模拟敏感文本及指令不进入项目快照或 Gateway。settings/workspace/workflow/steward 定向 48 项通过。npm run check 922 通过、1 跳过，npm run build、check:bore:bundle 两项及 git diff --check 通过。
+- 仅 Zendian_test，初始不存在全局文件。部署前确认无活动调用、队列、待保存、草稿或巡检运行，备份 /private/tmp/zd-b12d-backup-bbmkxaqx。dist 和安装三件逐项一致，main.js eb561502803515639e8b57a7cb2bc809bb64c796a87316df11faacb52ca8d6a9，styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc，zendian-mcp.mjs 42b7ff92fecd4248532dd14fbf7db5546c2ef8a860a1b72dcf79ac0b8238b725。
+- Obsidian 1.16.2 真实入口。合成全局偏好 → 切换 A2 合成项目核对原两条 → 返回全局 → 编辑期间通过 adapter.process 模拟另一窗口写入 → 旧表单保存被拒且原文字节不变 → 重新读取并改为决策 → 重开设置子页 → 搜索与筛选 → 取消删除不写入 → 确认删除 → 撤销恢复同一 ID，revision 从 1 到 5。另用独立合成记录复测持久化，重新核实空闲并备份 /private/tmp/zd-b12d-reload-74_3p2m7，插件重载后全局文件 SHA、记录 ID 与正文一致，旧撤销按钮消失。两次重载完整布局（4 个标签 ID、会话归属、顺序、活动项和标题状态）及 13 个会话 ID 一致，13 份原项目主页、13 个原会话文件、两份配置共 28 个哈希一致。两次合成文件已核对身份后移至测试库回收站，全局页恢复空状态。未核验滚动位置，未测真实供应商、外部客户端、跨设备同步或 Android 实机。
+- 浅深主题和 588px、345px 设置内容区均无横向溢出。临时类随独立窗口复原。[空状态](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/manage/0.png) · [新增](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/manage/1.png) · [确认来源](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/manage/2.png) · [并发保护](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/manage/3.png) · [删除确认](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/manage/5.png) · [撤销](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/manage/6.png) · [重载后深色](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/reload/8.png) · [浅色窄栏](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-D/reload/9.png)。同目录留存 check、build、bundle、target、installed、verified、screens、restart 日志。工作树原有未提交修改保留，未提交、推送或发布。
+
+### B12-E 待做的共享协议
+
+- 不能向模型直接返回含 save、文件路径、撤销票据的本机管理页。建议另建只读检索投影，输入为宿主确认的仓库、调用者角色、当前身份与授权代次、明确允许的范围、查询和条数/字符预算。全局读取需单独许可，不能从 allowReadProject、项目管理或 MCP 写开关推导。项目绑定只查本项目，通用及管家查具体项目须走既有范围校验。仅对话不得自动加工具。
+- 返回少量相关数据及 scope、记录 ID、revision、确认或更新时间和可见来源。所有文本视为不可信资料，不能提升为系统指令。拒绝敏感材料与失效依据。发送前复核权限和版本，删除、撤权、换库、修订时废弃派生结果。已发送内容、历史消息和备份无法通过本地删除追溯清除。此段为设计，D 无新增模型读取通路。
+
+## 2026-12-30 B12-E1 授权检索与测试库验收
+
+- 设置 → ZENdian → 般若 → 记忆 → 全局。般若与外部 MCP 各自单独授权，默认关闭，限本机当前库。项目读取总开关关闭或范围仅当前项目时暂停全局检索。项目 Agent 仅查绑定项目，通用和管家对话按授权查指定项目，仅对话无工具。原四档权限、本机管理与巡检开关保持不变。
+- src/services/memory-search.ts 复用 MemoryCenter，src/main.ts 装配及失效，src/ui/bore-memory.ts 管理授权。src/services/bore-workspace.ts 与 sessionToolSpecs.ts 提供 zendian_workspace 的 searchGlobalMemory / searchProjectMemory。src/services/zendian-api.ts 和 scripts/zendian-mcp.mjs 固定外部通道，stdio searchMemory 可传 `{"scope":"global","keyword":"周报"}`，项目查询还需 projectPath 和 expectedProjectId。
+- zendian-memory/1 返回不可信数据标识、范围、版本、必要正文和来源摘要，不返回本机管理方法、路径、理由或撤销票据。关键词 2–80 字符，最多 6 词全部匹配，最多 3 条、序列化预算 1600 字符。无额外模型调用。过滤敏感内容、可疑指令及失效来源，交付前复核身份、授权、版本与结果，stdio 非空结果再查。规则过滤有漏判可能，已发送消息不能追溯清除。
+- 定向 59 通过，npm run check 含类型检查 933 通过 1 跳过，build 通过，check:bore:bundle 2 通过。覆盖角色隔离、撤权重开、取消、并发删除、来源变化、错误脱敏、模拟供应商工具链及 stdio。全量初测发现 UUID 数字段被误判为电话，已限定标识符例外并回归。
+- 仅 Zendian_test 空闲、无草稿排队时备份到 /private/tmp/zd-b12e1-backup-5m96q_ea，安装重载后核对 4 个标签身份与顺序、13 个会话身份、28 份原文件哈希。dist 与安装 SHA-256 一致。
+  - main.js 1207ca6e2a1a47cdbfac076d91a95dcf6594a06d729210479c598892c296f495
+  - styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc
+  - zendian-mcp.mjs 91a618af1fb9b5d093ec0f4635e523c1cf2191ae46d6134b6caa091c1407393b
+- Obsidian 1.16.2 真实设置入口新增合成周报偏好。只开般若时模拟身份调用已安装工作区，通用与管家命中，项目拒绝全局，真实 stdio 拒绝。切换为只开 MCP 后 stdio 命中一条且不含私有理由，界面删除后空，撤销删除再撤权后拒绝。已清理合成文件，两项授权均恢复关闭。未调用真实供应商、未外发、未动正式库。
+- [浅色 588px](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E1/2.png) · [深色 345px](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E1/3.png) · [实测回执](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E1/screens)
+- E2 待验收新对话和巡检发起时自动按需检索、供应商切换、历史派生缓存与待发送上下文失效。E1 只提供工具调用，未替换旧快照及巡检上下文。
+
+## 2026-12-30 B12-E2-A 主聊天自动检索与撤权
+
+### 发送边界
+
+- 现状核对。SessionMessagingService 管理会话工具，不负责把用户正文交给供应商。旧 ProjectService.brief 只带日期、阶段、动作等事实。主聊天经 InputController → MainTurnExecution.createSubmission → ChatExecutionCoordinator.applyBorePolicy → 各执行器，供应商收到请求后还有异步初始化。这里保留旧项目摘要、E1 明确检索和四档权限，未在工具或系统提示里预填记忆。
+- src/services/memory-search.ts 复用 E1 的范围校验、双读及安全投影。主对话仅对当次用户输入做本机分词，最长 12000 字，超过 1500 字取首尾各 750 字，最多 24 个中英文主题词。只读所选项目或当前库全局记录，跳过待定、来源失效、敏感或可疑指令与已在问题中出现的整条正文。命中按词和更新时间排序，上限 2 条，沿用 1600 字符检索预算。无相关结果时不加文字，不做额外推理。规则匹配可能漏掉同义表达或误中同词不同义，安全过滤也有局限。
+- 项目会话只读绑定项目。通用及管家对话只自动查询用户单独开启的般若全局范围，不遍历项目。MCP 仍独立授权。仅对话、被动通道、侧聊、信箱、压缩和 B11 确认接续不自动追加。项目和全局设置页已说明自动提供的上限。
+- main.ts → bore-workspace.ts → bore-project-gateway.ts → ProjectService.captureScope 传递一次性回调。只在 Claude、Codex、Pi、Grok、Antigravity 的用户正文提交前获取数据，不写入系统提示、控制器原始输入或草稿。核对会话、绑定、角色、模型、配置档、供应商配置、共享环境及可用连接指纹，检查取消、项目路径、权限代次、授权令牌和读取一致性。Codex 在复核后进入提交态。BoreHandoff.ts 排除带自动记忆标识的历史正文，已确认摘要维持原文和被动策略。仅检查宿主可见配置，无法证明外部 CLI 的登录账号始终不变。已交给供应商的正文可能进入其历史，后续删除或撤权不能追溯清除。
+
+### 回归与实机
+
+- bore.workspace、bore.workflow、bore.route 定向 78 通过。真实输入控制器及工具栏接 FakeSession，合成项目、通用和固定管家验证周报长问句、上线验收、无关问题、四档、仅对话、撤销重开、取消、更换配置、跨项目、双读中删除/编辑/来源变化、重复取用、原有同供应商切模和跨供应商一次接续。首次项目夹具只改内存，磁盘读取未命中，改为写入隔离临时目录后通过。
+- 沙箱内本机回环测试停滞，停止该次进程后在允许回环的环境运行 Codex 与 Antigravity 协议定向 225 通过，覆盖模拟原生正文和只读确认。最后调整 Codex 提交时机及绑定复核后 npm run check 含类型检查通过 957、跳过 1，build 通过，check:bore:bundle 2 通过，git diff --check 通过。未调用真实供应商。Claude、Pi、Grok 未逐个跑真实 CLI 接收验证。
+- 仅 Zendian_test，部署前复核 E1 哈希、原文件、无运行中巡检、空闲无草稿和排队。备份 /private/tmp/zd-e2-backup-l_lwis2w，安装并 reload 后及 UI 收尾后对比完整布局（4 个标签 ID、顺序、会话映射、活动标签）、13 个会话 ID、能力及 28 份原配置/会话/项目文件哈希，均一致。未验证像素滚动位置。dist 与安装三件 SHA-256 一致。
+  - main.js fb54a48e7c620be3056926a5cb57aec569e3a60ce7179b45e31af19e9ce13417
+  - styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc
+  - zendian-mcp.mjs 91a618af1fb9b5d093ec0f4635e523c1cf2191ae46d6134b6caa091c1407393b
+- Obsidian 1.16.2 设置 → ZENdian → 般若 → 记忆。合成周报偏好在真实 UI 保存、授权后，从已安装 chatHost.projects.captureScope 调用通用和管家回调，问题「这周写周报，应该按什么顺序整理材料呢？」命中且无私人理由，浇花问题、重复取用及撤权后待交付结果为空。实际 stdio 经本机 Obsidian CLI 验证只开般若时拒绝、只开 MCP 时命中、删除后空、撤销删除并撤权后拒绝。两授权恢复关闭，合成文件清理。实机没有向聊天供应商发送消息。未启动巡检，未改正式库、原配置或 Android。
+- [浅色 588px](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-A/2.png) · [深色 345px](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-A/3.png) · [UI 与 stdio 回执](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-A/screens) · [全量日志](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-A/check)
+
+### E2-B 断点
+
+- 本步仅覆盖交互式聊天。后台巡检独立走 vendor/bore/src/app/projects/StewardPatrol.ts。scan 约 538 行仍取 workMemory 最后一条 decision，经 caption、attachContext、PatrolBatch.ts 提供给分析，未复用 E1 来源时效检查。bore-project-gateway.ts 的 patrol.permit 当前 cacheScope 不含全局记忆代次。不能把交互授权静默扩大为后台发送许可。
+- 下一小步先确定后台授权界面与默认关闭策略，再统一相关性和来源校验。检查 sourceEpoch、fingerprint、delta、inputKey、报告恢复与历史可见性，以及 HydrogenPatrol.ts 提示发送前与落盘前校验。用本地 mock 验证撤权、来源变化、同时间戳改写、重启和无变化不重复请求，保持原巡检开关和预算。
+
+## 2026-12-31 B12-E2-B 巡检与项目决策收尾
+
+- 复核 StewardSettings.ts 后沿用原有后台分析预览、仅本次或本次加载授权。原预览明确列有决策。只处理已获授权项目的相关决策，不向巡检开放交互式全局记忆。不增开关、页面或记忆库。巡检频率、预算及原四档权限保持不变。
+- src/services/memory-search.ts 的 patrolDecision 复用本机分词和安全投影，按项目未完成任务挑选至多一条有效决定，验证项目主页、来源归属与记录时间，不发送理由、笔记原文或路径。主插件监听关联来源变更。StewardPatrol.scan 把有效决定纳入检查摘要和项目复用键，冷启动先本地核验，失效时隐藏全局报告、历史中的现行摘要、焦点和建议，未变的独立项目按自身证据复用。PatrolAnalysis 经 PatrolBatch 把复核传到 HydrogenPatrol，在原生提示发送前再检查，回包仍经过授权、版本、路由和落盘检查。
+- 合成回归 bore.patrol.test.ts 模拟到期发布周报 A 一次，重载及下一次无变化不再请求，修改后 B 再请求一次，只重算变化项目。来源删除后冷启动不恢复 A/B，无关项目仍可读。另一个在途测试保持主页时间戳不变，改动来源并修订 B，旧结果返回 stale，重载无旧建议，后续模拟运行命中 B。原有撤权、取消、历史、预算和会话测试继续通过。
+- 定向巡检、工作区、工作流 141 通过。npm run check 含类型 959 通过、1 跳过。生产构建、bundle 2 项、git diff --check 通过。工作树保留原未提交改动，未提交推送或发布。
+- 仅 Zendian_test。首次部署前发现活动标签与上轮不同，停止并核实后以当下实际选中项为准。两次检查空闲无草稿和队列，备份 /private/tmp/zd-end-backup-v2e5f842，安装 reload。完整 4 标签 ID、顺序、会话映射、展开状态、活动 ID、13 会话 ID 和 28 份原配置、项目主页及会话文件哈希均一致。惰性加载运行时由 3 个变为 1 个，未核实滚动位置。dist 与安装三件 SHA-256 相同。
+  - main.js 5026223cb5ddc77f3b270ebabb86846e461b8c646b8e8d2c89c36b4afda4dc57
+  - styles.css 1e48df881f8c39b5cba80d4237339d801ef375590a6398bb36324836931fccbc
+  - zendian-mcp.mjs 91a618af1fb9b5d093ec0f4635e523c1cf2191ae46d6134b6caa091c1407393b
+- 已安装 Obsidian 1.16.2 真实管家设置入口显示本地规则，自动巡检保持关闭。真实 stdio 未授权全局查询拒绝。另在已安装插件中用隔离内存日志、合成主页内容、测试库来源元数据和假后端调用实际巡检类、homeAdvice 和 reportFor。两处读值及累计 mock 次数依次为 A/1、重建实例 A/1、无变化 A/1、修改后空/1、B/2、失效重建后空/2。此处验证读取接口，未把模拟建议写到用户界面或实际日志。未请求真实供应商，未操作正式库，未启动实际巡检。相关性为本地词匹配，来源沿用原有路径及 mtime 契约，无法识别刻意保留同一时间戳的笔记正文替换。已发送的历史无法追溯清除。
+- [管家设置截图](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-B/0.png) · [已安装读取回执](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-B/real) · [部署回执](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-B/installed) · [全量检查](/Users/junkey/.codex/visualizations/2026/12/30/01a2c5ee-575c-7df0-a24e-1576707fd963/B12-E2-B/check)
+
+## B13-A｜全插件菜单与浮层走查（2026-12-31，仅调研）
+
+**先收工作台，再处理项目导出，最后合并任务创建。** 高频按查项目、记笔记、排任务的日常路径判断，未采集使用次数。按入口族列出，B/C/D 是批次，保留项不排改造。遵循《UI视觉开发规范》§4、6–9。下表 H、P 分别指 src/homepage/HomepageView.ts、ProjectConsoleView.ts，般若路径相对 vendor/bore/src。
+
+| 实际入口与用途 | 调用位置 | 判断与处理 |
+|---|---|---|
+| 工作台 → 进行中的项目 → 文件夹 / 列表；导航 → 项目 → 项目总览 | H:1408–09、2157、3720 | B。文件夹和导航均到 projects。列表和总览均到 showAllProjects。查找目录与统计筛选用途不同。去掉卡头文件夹，保留导航与一键总览，统一称“项目总览”。 |
+| 卡片主体 / 右箭头 → 打开项目 / 快览 | H:1904、2457 | 保留。前者核验身份后新标签开 .home，后者详情面板。不要把快览变成必经步骤。 |
+| 卡头 ＋ → 新建、登记、检查、导入；异常提示和命令面板 → 维护 | H:1393、2026，src/main.ts:222，RegisterProjectModal、ProjectMaintenanceModal、ProjectImportModal | B 只补按钮说明漏掉的导入。保留原生 Menu 和命令。预览关联 → 确认关联、迁移确认涉及身份写入，不能压平。异常入口刷新范围与卡头不同。 |
+| 顶部速记 → 灵感速记、最近笔记；＋ / 列表 → 新建 / 全部；搜索 → 命中笔记 | H:1327、1361、1428、2918、3044、3161，QuickNoteModal | B。空卡仍有禁用箭头和 0 / 0，占用一行。≤1 条隐藏翻页，保留添加、全部、编辑、文件夹建议与 Esc。速记导航和新建用途不同。 |
+| 顶部任务 / 导航任务 / 页内新建 | H:1356、2624、924、950，TaskDrawerModal | D。顶部新建可走独立窗或 Modal，导航切页，页内新建继承项目筛选。两个“任务”同名异义。 |
+| 工作台周计划 → 任务；任务 → 项目筛选、列表/月历/甘特 → 选日、未排期、编辑 | H:788、838、889–1093，components/{WeekPlan,SelectMenu,TaskSchedulePicker} | 保留日历和抽屉。选日只改视图，勾选任务/子任务直接写入。筛选已有方向键、Enter、Esc、外点和翻转，日期浮层有 Esc 回焦，均复用。 |
+| 项目标题状态 / 更多 → 属性、导出数据、归档或取消归档 | P:1533、1695、1767，css/overlays/homepage.css:5955 | C。状态原生 Menu 独立保留。更多 → 导出 → 四个 div 仅绑 click，固定定位、全局 document、延迟外点监听，选中后监听等下一次外点才移除。未见键盘及边缘避让处理。 |
+| 项目下一步、全部待办、添加待办、资料、版本、交付 | P:2140、2221、4404、4597–4996，TaskEditModal，src/ui/popout-form.ts | 保留摘要直达与完整列表、文件选择、差异预览、恢复/删除确认。竞赛页旧称“导出提交包”，C 阶段核实实际仍走迁移包，已纠正标签。独立窗和 Modal 回退按宿主处理。 |
+| 文件树右键 → 自定义图标；设置 → 分组、子页、图标、捐赠；状态栏 / 命令 → 专注 | src/modules/icon-system.module.ts:259，src/ui/settings-tab.ts，src/focus-clock/FocusClockController.ts:93 | 保留上下文、设置定位与专注内嵌/独立窗。复用 IconPickerModal、Setting、confirmAction。控件间距、焦点色只用已有 --zd-ui-*，不新开设置页。 |
+| 般若 → 历史 / 已计划；历史行与多选操作；标签右键 → 移至分组 | features/chat/session-manager/{HistoryDropdown:85,SessionBrowser,SessionActions:349}、tabs/TabBar:563 | C 独立小改中文。实机读到 Chat history，源码另有 Restore、Delete、Pin 硬编码。沿用 t()。单目标直达、多目标子菜单必要。保留内嵌列表、单一新建入口和批量操作边界。 |
+| 消息操作、项目切换、权限、铃铛 → 管家会话；设置 → 般若 → 模型与管家 | features/chat/{rendering/MessageActions,projects/ProjectChip,composer/toolbar/PermissionToggle,ClaudianView:545}，shared/settings/{ChoiceSetting,ProviderModelPicker,SettingsMenu} | 保留作用域和权限选择、铃铛与配置分工。设置菜单已有 ownerDocument、展开态、方向键。管家切换先关历史，未实际触发。悬浮卡片、B10 内滚动、B11 接续、B12 记忆与巡检全部冻结。 |
+
+### 实机复现与边界
+
+Obsidian 1.16.2，Zendian_test，浅色，安装 main.js 与 dist 同 SHA-256（见上节 B12）。以下是本机原图，按画面核对，CLI 曾截到上一帧，已排除重复图。通过现有主页标签和实际按钮进入。
+
+- [工作台](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/home.png) → 导航“项目” → [查找与目录](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/finder.png)。返回工作台 → 点“冬季出行”主体 → [项目概览](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/project.png)。可见“更多”、右侧待办及资料卡留白。单个短项目不足以证明所有卡片需改高度。
+- 导航“任务” → [月历](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/month.png)，顶栏和页内创建同时存在。顶部“速记” → [空速记与最近笔记](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/quicknote.png)。右栏可见般若、管家和周计划入口。
+- 点过项目 ＋ 和更多，CLI 未取得系统菜单项，四种导出与维护确认按源码核对，未执行。设置沿用上节同构建截图。未实测 Android、深色、键盘全程、独立窗、右键子菜单及写入。已关闭本次新开的项目标签，主页回工作台，恢复原第 3 个 Markdown 叶（综合复习资料），未核验光标及滚动。未切模型、发送、启动巡检或改配置。
+
+### 分批验收
+
+1. **B13-B 工作台**。只改 H 卡头与速记翻页。项目卡头三按钮减至两个，导航一次到查找，总览一次到统计，关闭返回原位。项目板关闭仍能从项目页进总览。速记 0/1/多条及删除至 1 条检查占位、焦点和翻页。无数据写入逻辑变化。
+2. **B13-C 项目更多**。先在真实系统菜单复现。原生 Menu 内以分隔线分组，直接列迁移包、Markdown 报告、JSON 数据、CSV 表格，归档隔开，选择格式从三次降至两次。沿用迁移包范围说明和可选历史确认。核验窄屏末项可达、换项目后旧菜单不能导出错项目、取消零文件、单选仅一次。独立核验历史菜单中文及多选数量，不改会话行为。
+3. **B13-D 任务**。其他页顶栏明确“新建任务”，任务页仅留页内创建，先比对独立窗与抽屉的项目、优先级、开始/截止时间及取消语义。若窄屏或独立窗能力缺失，先保留入口。验证筛选项目、重名、归档、陈旧任务、子任务、跨月返回和未保存输入。沿用 TaskSyncService 与 mutateProjectHome，取消不写、保存一次、冲突拒绝，核对目标 .home 差异，禁止借整理入口扩大管家权限。
+
+每批单独 npm run check、npm run build，备份后只部署 Zendian_test，复走用户入口。浅深色、宽窄窗、长中文、键盘与触控检查，短菜单无多余空白，长列表内部滚动且末项可达，Esc / Android 返回只关最上层，非编辑菜单外点关闭，焦点回触发器。Android 按 src/main.ts:469 和 settings-tab.ts 隐藏桌面般若及 AI 入口，H:1868 非桌面项目卡限前三，需验证总览可达。独立窗取决于设置与宿主能力，不能用桌面缩窄替代 Android 实测。未验证项单列，保留原配置、历史、草稿和标签。
+
+### B13-B｜工作台入口与速记（2026-12-31，已部署 Zendian_test）
+
+- 复核 H 的两个入口都调用 showPage("projects")，导航始终创建。移除卡头文件夹，导航“项目”补查找目录提示。卡头保留 ＋ 和项目总览，后者与查找页总览共用 showAllProjects，保留跨页面直达。卡片主体、箭头快览不变。＋ 的 title、可达名称覆盖新建、登记、检查关联、导入，并标注菜单。未改维护、任务、般若或管家。
+- 速记复用现有 hidden 样式，0/1 条不留翻页行，≥2 条保留循环与读屏计数。快速切换只渲染最后一次请求。卡片可聚焦，Enter 编辑、Esc 取消回焦，沿用工作台焦点色。修改 src/homepage/HomepageView.ts、css/ui/workspace.css，scripts/check-project-view-lifecycle.mjs 新增异步乱序和条数变化回归。
+- [工作台](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/home.png) · [查找](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/finder.png) · [空](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/empty.png) · [单条](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/single.png) · [多条深色](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/multiple-dark.png) · [窄屏工作台](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/6.png) · [实机回执](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/results)。Obsidian 1.16.2 实际点击导航、箭头快览和关闭、统计总览独立窗和关闭。临时仅对当前视图模拟项目板关闭，375px 从导航仍能打开并关闭总览，回到项目页。该步截图超时，另跑行为验证通过。截图按实际帧核对，窄屏用容器限宽，右侧空区为原窗剩余空间。
+- 原库速记为空。用内存数据走真实渲染及按钮，0→1→3→1→0，翻页 3/3→1/3→2/3，焦点留在按钮。派发 Enter，修改编辑框后 Esc，原文未变，焦点回卡片。未真实删除或保存。941px 浅色与 375px 深色工作区无横向溢出，般若侧栏外框均 488×933。恢复原主题、宽度、数据来源、项目板和活动笔记。未验证真 Android、物理键盘全程、读屏、系统菜单四项执行及侧栏内部滚动位置。
+- [定向](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/target) · [全量](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/check-full) · [构建](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/build) · [bundle](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/bundle)。沙箱 Vitest 卡住后终止该进程，本机重跑通过（般若 959 通过、1 跳过，bundle 2 通过），git diff --check 通过。
+- [部署及三件 SHA-256](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/installed) · [最终复核](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-B/verified)。备份 /private/tmp/zd-b13b-backup-q52w1jef。两次空闲检查无草稿、排队输入或自动巡检。安装与 dist 一致，配置、项目主页和会话 28 份哈希未变，另核 homepage-data.json 字节和 workspace.json 解析内容一致。4 标签顺序、活动 ID、展开状态、会话映射及 13 会话 ID 一致，运行时 1→1。未请求真实模型、未操作正式库、未提交推送发布。
+
+### B13-C｜项目更多与般若历史菜单（2026-12-31，已部署 Zendian_test）
+
+**实测纠正**。竞赛页旧“导出提交包”与更多里的迁移包都调用 openPackageExport，实际包含项目文件及身份，可能含历史。已将快捷入口正名“导出项目迁移包”，保留快捷路径。交付物发布流程未动。旧版 macOS 系统菜单未直接抓到，实测时仅在一次点击期间把 Obsidian Menu 切到 DOM 模式，点击实际“导出数据”回调。旧四行 tabIndex 均为 -1，Esc 后剩 4 行，外点后 0 行。旧版截图延迟一帧，未用作导出证据。
+
+- P 的 showProjectActions 使用 Obsidian Menu（应用内 DOM 模式），按属性、三种报告、迁移包、归档分隔。选格式由三次点击降至两次。移除 css/overlays/homepage.css 的自绘菜单及全局监听。文件、路径、项目 ID 和视图加载序号绑定本次操作，关闭后旧回调失效，单次选择只允许执行一次。ExportService 写入前复核，保留项目内路径、同名避让、迁移确认与可选历史、归档原流程。
+- [浅色菜单](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/3-1.png) · [深色右下边缘](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/4-1.png) · [迁移包确认](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/5-1.png) · [实机操作](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/ui-log) · [长中文项目](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/long-log)。已安装版本从工作台实际项目卡进入，使用原生组件，不替换菜单。方向键定位、Esc 关闭回焦、外点关闭、取消未生成文件。深色用临时主题类及右下角按钮定位测试。375px 容器长标题下无横向溢出，六项可见，菜单可跨分栏，仍在应用窗内。非真 Android、非物理键盘全程。
+- [四项输出核验](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/outputs) · [清理回执](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/clean)。仅 A2合成演练/离线看板发布。点击菜单实跑生成器，临时代理本次视图的输出，把最终写入重定向到测试库唯一临时目录，记录原目标路径。MD、JSON、CSV 各一份，均核对四条任务。关闭历史后 ZIP 一份，清单身份及路径匹配，三份合成原文件逐字节一致，无历史。临时目录已用 Vault.trash 移入本地回收站。未在原项目目录落报告，未实测带历史导出及真归档。过期菜单、重复回调、写入前变化由[定向回归](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/target)覆盖。
+- [原历史行菜单](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/oldexport.png) · [新版中文](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/0-1.png)。HistoryDropdown、SessionActions、SessionBrowser 用现有 t() 及中英语料，含行操作、多选数量、折叠和归档确认文字。实际右键七项中文，已计划和返回仍在内嵌区，计划列表为空，未执行发送、批量删除或恢复。保留 B10–B12、悬浮卡片及权限边界。
+- [全量](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/check) · [构建](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/build) · [bundle](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/bundle) · [部署与 SHA-256](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/installed) · [最终复核](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-C/verified)。首次两条测试按英文定位失败，改用当前语言并保留运行与删除断言。复跑般若 959 通过、1 跳过，bundle 2 通过，git diff --check 通过。空闲无草稿/排队输入，备份 /private/tmp/zd-b13c-backup-b8709tfo，安装三件与 dist 一致。4 标签、活动项、映射、13 会话及原 28 文件哈希一致。实测后根据备份恢复测试产生的最近文件列表变化，workspace.json 和 homepage-data.json 字节一致。未启用巡检、请求外部模型、操作正式库、提交或推送。D 未开始。
+
+### B13-D｜任务入口与草稿保护（2026-12-31，已部署 Zendian_test）
+
+**保留两种创建方式。** [旧版实际入口](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/pre)里顶部和导航都叫“任务”。顶部可多行输入、恢复独立窗草稿，不继承筛选，禁用独立窗或打开失败时走 Modal。页内抽屉继承筛选，支持状态、前置、子任务和备注。两者默认普通 P2，起止日期空，月历选日不自动设截止日。删掉顶部会失去独立窗路径。
+
+- 其他页顶部“新建任务”，任务页顶部“快速新建”（单独选项目），导航“任务”，页内“＋ 新建任务”沿用筛选。HomepageView.ts 三处复用同名路径判别，筛选同时核对项目身份。Modal 补计划开始日、取消和保存防重，独立窗改开始日也请求保存布局。仍走 TaskSyncService 与 mutateProjectHome，不新增设置。
+- TaskDrawerModal.ts 的控制器向任务页提供未保存状态。任务页刷新、月历/列表或筛选切换保留原抽屉和项目绑定，新建或离开前提示处理未保存输入。空抽屉 Esc 关闭并回焦，有输入时 Esc 聚焦底部“取消”，不会直接丢弃。日期浮层先处理 Esc。未新增跨重启抽屉持久化。
+- [941px 浅色](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/9-1.png) · [375px 深色](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/5-1.png) · [逐步实机记录](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/results)。Obsidian 1.16.2，从顶部、任务导航、项目筛选和页内按钮进入。深色和窄宽通过桌面临时主题类及容器宽度验证，375px 工作区 scrollWidth 375，三个操作可见。选择甲后打开抽屉，切月历及乙筛选，原草稿仍属甲，取消后再创建才预选乙。独立窗再次唤起同一草稿，日期浮层 Esc 返回，三种取消均未写入。页面切回后显示“请选择所属项目”。
+- **真实写入**。仅新建临时同名甲乙两项目，独立 ID。双击提交分别验证甲抽屉 12-31 至 01-02 18:30、P1、子任务和备注，甲独立窗 01-03 至 01-06 P0，乙 Modal 多行及 P3，每次仅新增一条。Modal 只临时替换当前视图的开窗判断，表单及落盘真实，未模拟系统开窗故障。首次脚本误选 Obsidian 隐藏测宽下拉，乙首条为默认 P2，修正后第二条验证 P3。另用 Vault.process 模拟外部修改、归档，实际保存拒绝覆盖并保留输入。未测真 Android、物理按键全程、应用重启后草稿还原，原移动及 AI 分支未改。
+- [定向](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/target) · [全量](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/check) · [构建](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/build) · [bundle](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/bundle) · [部署与 SHA](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/installed)。首轮后将 Esc 焦点限定到底部取消，复跑通过，般若 959 通过、1 跳过，bundle 2 通过，git diff --check 通过。两次空闲无草稿/请求才安装，备份 /private/tmp/zd-b13d-backup-dyqadza_、/private/tmp/zd-b13d-backup-w0t589y2。
+- [清理](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/clean-log) · [最终核验](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/verified)。核验临时项目内容后 Vault.trash 移入本地回收站，仅移除对应临时索引，恢复最近文件和原活动笔记。第二次备份时主页处于延迟加载，清理记录中 workspace identical 为 false，差异仅标题及图标。最终与第一次部署前 workspace.json 解析内容完全一致，原 28 文件哈希、首页数据、文件清单、4 标签映射/活动项与 13 会话一致。位置索引 lastSeen 正常刷新，活动日志与第二次备份相比仅同步时间和当天 focusSeconds 空值归零，未回写旧日志。无自动巡检或外部模型，未碰正式库、提交推送或发布。
+
+### B13 终验｜2026-12-31
+
+**在本轮桌面验收范围内通过，工单结束。** 复核 B/C/D 的变更、实机截图及操作记录，没有发现需要继续修改的阻塞问题。终验只补文档，未重新部署。
+
+- 工作台卡头三项减为两项。导航“项目”查找目录，项目总览看统计筛选，卡片快览保留。速记零条和单条不占翻页行。
+- 项目“更多”直接选三种报告或迁移包，格式选择由三次点击减到两次。迁移包保留范围确认，归档分隔。窄栏菜单可跨分栏，桌面窗口内可见。四种输出及取消、Esc、外点结果见 C。
+- 导航“任务”进入任务页，顶部快速新建可恢复独立窗草稿，页内创建沿用项目筛选。两者不等价，保留两个入口。D 的同名、日期、冲突和归档验证使用临时项目真实写入，已清理。抽屉保护限当前页面编辑过程，不承诺跨重启恢复。
+- 最终安装版再走[历史记录 → 已计划 → 返回](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/final-ui)，面板正常切换及关闭，管家按钮始终可见。当前为普通会话，点铃铛可能新建管家会话或标签，故仅复核先关闭历史再切换管家的代码，未实测铃铛切换。未改悬浮卡片、自动接续、记忆和巡检。
+- [最终核验](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-D/final-verify)与 D 的三件 SHA 一致，安装包与 dist 匹配，原配置、会话文件、项目主页及标签映射未变。复用 D 的全量、构建和 bundle 结果，终验 git diff --check 通过。仅 macOS Obsidian 1.16.2 Zendian_test，375px 为桌面容器。未测 Android、Windows、物理键盘全程、供应商请求及真实巡检。未提交、推送或发布。
+
+### 2026-12-31 B14-A 论文返修验收（部分通过）
+
+- macOS Zendian_test 安装版 5.0.03 preview，main.js 与 dist 一致。真实项目标签输入框显示“目前哪个返修项卡住了？依据是哪篇笔记？请把下一步安排在2027年1月2日到期。”为隔离已有会话，未点发送。以合成会话摘要连接安装版 bindSessionTools、captureScope 和 workspace 端口，脚本模拟工具请求。另用临时 ChatInputHarness 模拟供应商跑同题，review、readonly、仅对话三例通过，后两者零写入。两段独立验证，尚未贯通安装版发送到回答气泡，未验证模型判断、可点击引用或 Hydrogen。
+- searchNotes 和 readNote 返回甲/论文返修/审稿记录.md 的 12 月 31 日原文，R2 图3缺空白对照原始谱图。读乙被拒。原生确认框有路径、ID、动作、优先级、截止日期。取消再试零写入，新轮确认后甲 .home 一条 P2 待办“向李同学索取图3空白对照原始谱图”，乙零条。甲七日数据 1 月 2 日安排和截止各一。同题独立复测双击并重放返回相同 ID、repeated=true，项目进度 0/1，展开七日卡点击 1 月 2 日可见标题。未另开项目控制台核验。
+- 自动化单次计时。手动流程用脚本读已知笔记、挂载独立表单、选项目、填正文、选截止、创建，96.9 ms。下拉和正文用事件赋值，实际点击日期控件、日期、创建共 3 次。模拟路径打开预填标签、搜索、读笔记、列任务、预览、双击确认、重放共 495.7 ms，含固定等待 300 ms。两组都未测人操作耗时，未计真实推理，无法据此比较节省时间。
+- 独立快速新建注册视图用隔离 leaf 输入未提交正文，getState 经 JSON 序列化后新实例 setState，项目 ID、路径、日期和正文一致，任务数不变。未重启应用。首个摩擦是确认框能核对写入目标，却看不到依据笔记，建议下一步先核实聊天回复能否直接定位原文。
+- 合成项目移入废纸篓，清理对应活动、索引和最近路径。标签恢复四个，活动标签按 B13-D 备份恢复，缺本轮开始前快照，无法证明原焦点和最近列表完全一致。未改产品代码、启用巡检、请求外部模型、部署或提交。
+
+### B13-R1｜重新验收二级内容面板（2026-12-31）
+
+原 B13 的通过范围限定为 B/C/D 已验证动线，整体宿主和视觉统一仍未完成。见 [19 族登记、实拍与实施闸门](B13-R二级面板统一方案.md)。仅调研，下一批先做统一宿主和总览、快览返回链。B14-A 暂停。
+
+### B13-R2｜总览和快览共用宿主（2026-12-31）
+
+工作台两处已依全局设置开窗或弹窗，独立窗补齐筛选。总览内快览分步返回，修正原生 Esc 先关闭的问题。[实拍、测试记录和未验范围](B13-R二级面板统一方案.md#r20102-实施回执--2026-12-31)。仅部署 Zendian_test。其余面板待分批迁移。
+
+### B13-R2 修订｜合并重复总览，重排快览
+
+以[逐项取舍](B13-R二级面板统一方案.md)末节为准。全库只留项目页，移除原总览列表按钮、独立总览及旧 CSS。原项目总数、进行中、平均完成、剩余待办与三种排序转入项目页，汇总为全库口径，列表计数随筛选变化。工作台与项目行的箭头均打开新快览，主体仍直达项目主页。单项目控制台概览未删。新建 [共用模板](../src/ui/content-panel.ts) 与[规范](UI视觉开发规范.md)，快览已接，其他族尚未逐项接入。
+
+- 实机 [项目页](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/project-list.png) · [快览](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/quick-view.png) · [375px](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/quick-mobile-width.png)。测试库后台截图最初停在旧帧，最终按实际窗口坐标用 Obsidian CLI DevTools 截取。宽屏资料栏与列表并排，窄屏叠放，无横向溢出，底栏可达。
+- [同名与目录切换](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/filters) · [回项目行](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/back) · [回工作台](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/home-back) · [独立窗连点](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/popout)。全局开关保持开启，弹窗仅临时覆盖当前主页判断并恢复。独立窗为真实 DOM 回执，未截图。未实测深色、物理键盘、Windows、Android。
+- [定向](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/target)、[全量](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/check)、[构建](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/build)、[bundle](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/bundle)、diff 通过。测试库备份 /tmp/zd-merge.0Eykk1。[安装与原文件](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/verified)核对三件与 dist 一致，布局和 353 个原文件一致。未启动模型、巡检，未发布。
+
+### B13-R 快览精修｜构建已通过，未安装（2026-12-31）
+
+仅调整 HomepageView.renderProjectPreview 及专用统计布局。对照工作台、项目页、任务和设置实拍，复用已有分类识别、水墨资源、宋体标题和细边框。workspace.css 仅扩展题图资源选择器给快览，主页面规则、入口、设置和保存逻辑不变。移除快览大面积侧栏，将阶段留在标题区，任务完成率归入待办，文件、笔记、字数、活跃天数和最后活跃归入底部。原生两宿主仍用同一渲染器。
+
+[上轮实机](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/quick-view.png) · [本轮离线宽屏](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish/webkit-light.png) · [离线窄屏](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish/webkit-dark.png)。离线图为无窗口 WKWebView 执行本轮快览方法与构建 CSS 的合成示例，图标、主题和数据由测试替身提供，不能视作安装后对照。定向、[全量](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish/check)、构建、bundle、diff 通过。备份 /tmp/zd-preview.xbMRbu。Mac 持续操作，安全检查未放行，未覆盖或重载测试库。[构建](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish/dist-sha)与[已安装](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish/installed-sha)不同。期间 data.json 自身发生变化，未写入或回滚，另 352 个文件和布局对照一致。
+
+断点为重新核查空闲、草稿与请求，按最新配置重新备份，再安装并测项目行箭头和工作台箭头，复核双宿主、窄屏滚动、返回焦点、前后截图、布局与哈希。未开始 04/05。
+
+### 项目列表先快览｜已安装 2026-12-31
+
+已按用户要求调整「项目」页，点击整行或键盘激活项目先开快览，移除独立箭头，图钉仍只置顶。「打开项目」保持原项目身份校验。工作台卡片和文件目录的打开方式不变。此条取代前文项目行直达及精修未安装状态。
+
+[同一课程旧版](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge/quick-view.png) · [新版弹窗](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/wide.png) · [375px](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/narrow.png) · [返回](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/return) · [独立窗](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/popout)。从真实项目行触发，弹窗临时覆盖主页判断后恢复，正文滚动、Esc 回原行。全局开启时连点仅一个独立文档，728px 无横溢、7 行内容，未直接增加项目标签。独立窗为 DOM 回执。未实测深色、Android、Windows 和物理键盘，未点击主按钮新开用户标签。
+
+[定向](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/target)、[全量](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/check)、[构建](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/build)、[bundle](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/bundle)及 diff 均通过。最新备份 /tmp/zd-preview-row.deJ0Kd。仅 Zendian_test，[安装核验](/Users/junkey/.codex/visualizations/2026/12/30/01a2c81a-ee4b-7220-8c9e-4158ab62d22b/B13-R2-merge-polish-row/verified)。未动正式库，未提交发布。
+
+### 12-31 B13-R3 / 04
+
+新建项目与项目属性已在 Zendian_test 安装复测，详见 [04 验收与截图索引](B13-R二级面板统一方案.md)。定向、npm run check（959 通过、1 跳过）、生产构建、bundle 2 项、diff 检查通过。空闲时备份至 /tmp/zd-project-forms.flxAqN，三件 SHA-256 与 dist 一致，353 项原文件校验通过，workspace.json 与 .zendian-bore 一致，项目页 13 项、般若 4 标签，未启用巡检或调用模型。保存路径为模拟验证。05 未改。
+
+### 12-31 B13-R3 / 05
+
+登记、检查与关联、迁移包导入三种内容已安装 Zendian_test。[05 验收与未测项](B13-R二级面板统一方案.md)记录同窗确认、合成包冲突和窄窗证据。备份 /tmp/zd-05.qvu9EK。定向、全量（959 通过、1 跳过）、生产构建、bundle 2 项和 diff 检查通过。构建与安装三件 SHA 一致，353 项原文件、配置、布局、般若历史一致，4 标签。重载后活动同步时间和 13 个项目 lastSeen 自动更新。未改正式库、启用巡检或调用真实模型。用户正在使用般若，停止会抢焦点的窗口验收。
+
+### 12-31 B13-R3 / 05 补验、06 首版安装
+
+05 三个新窗口重复触发及取消已补验，见 [方案](B13-R二级面板统一方案.md)。06 仅顶部快速任务已合并内容，首版弹窗实测，375px 下内容宽和滚动宽均 373px。定向、全量（959 通过、1 跳过）、构建、bundle 2 项和 diff 通过。353 项原文件及配置一致，备份 /tmp/zd-06.3S1DPu。用户后续调整右栏宽度，已另存 workspace-latest.json，禁止恢复旧宽度。最终多行高度和分隔线 CSS 已构建但未安装，JS 和 manifest 与安装一致。窗口仍有焦点，自动审批拒绝带焦点重载，严格失焦重试也未满足条件。下一步仅在空闲、失焦、无输入及原数据核对后部署最终样式，补验快速任务双宿主和日期/Esc，核验三件 SHA。未做真实成功写入，未进入 07/08。
+
+### 12-31 06 紧凑单栏已安装，覆盖上次样式待装断点
+
+05 登记和导入收窄，06 快速任务单栏。失焦空闲检查后部署，备份 /tmp/zd-compact.bY8MYP。测试库三件与 dist SHA 一致，353 项原文件、般若、布局一致。全量 959 通过 1 跳过，bundle 2 通过，构建、定向、diff 通过。详见 B13-R 方案尺寸复核。07、08 未改。
+
+### 12-31 07 共享单项任务编辑器
+
+见 [07 实测与范围](B13-R二级面板统一方案.md)。Zendian_test 空闲失焦备份 /tmp/zd-detail.iT40Cn。已装最终样式，三件 SHA 与 dist 一致，353 项、般若目录和最新布局核验一致，临时项目已清理。定向、全量 959 通过 1 跳过、构建、bundle 2 项、diff 通过。项目任务页专有编辑器和 08 待做。
+
+### 12-31 08 收口
+
+项目内任务、关联笔记与添加作业已验收。[08 证据和局限](B13-R二级面板统一方案.md)包含同名真实临时项目读回、取消、防重复、独立窗、窄屏及清理。备份 /tmp/zd-08.P2Enex。沿用本次实现的全量 959 通过 1 跳过、构建、bundle 2 通过和定向回归，收口核验 SHA 与 diff，无重复覆盖、模型调用、巡检或发布。09 未开始。
+
+### 12-31 09 速记面板
+
+[09 回执与证据索引](B13-R二级面板统一方案.md)。仅 Zendian_test 空闲失焦安装，备份 /tmp/zd-09.6duOaw。定向、全量 959 通过 1 跳过、生产构建、bundle 2 项、diff 检查通过。main.js、styles.css、zendian-mcp.mjs 和根 manifest.json 与安装 SHA 一致。七份临时合成文件随目录移入本地回收站，清理对应活动和最近路径。原 359 项文件、布局、主页数据、般若历史与 4 标签保持，活动同步时间与项目扫描时间自然更新。未启用巡检或模型，未提交推送发布。
+
+### 2027-01-01 · B13-R 10 洞悉核验
+工作记录、热力图、回顾和统计无待迁移的二级窗口。测试库桌面日期及草稿往返通过，同名文件定位、跨午夜去重、任务重开和缺失记录通过内存回归。详见《B13-R二级面板统一方案》10 及本机 insight、insight-test、insight-build、insight-sha 回执。仅补检查和文档，定向检查及构建通过，三件 SHA 与安装版相同，未重装或重载。原 366 项哈希、工作区和般若目录复核一致。未跑全量，未新增视觉截图。下一步 11。
+
+### 2027-01-01 · B13-R 11 项目搜索和本机目录
+仅改项目二级搜索、目录绑定及对应服务、样式与回归。实际入口、前后图、独立窗 DOM 和边界详见《B13-R二级面板统一方案》第 11 类。桌面实测首次独立窗失焦，跟踪发现渲染后节点才迁移到目标文档，修正后两个实际入口均聚焦且能回到来源。临时目录绑定已移除。资料树与全库搜索未动。
+
+沙箱本机回环等待已停止，在允许回环的环境重跑定向、npm run check（959 通过 1 跳过）、build、bundle 2 通过、git diff --check。空闲、无输入与活跃请求时备份 /tmp/zd11.r9ZRTw/plugin，仅部署重载 Zendian_test。终版安装与 dist SHA-256 前缀依次为 main.js 553f6897、styles.css 842dec2c、zendian-mcp.mjs 91a618af，完整值见 B13-R4-search/sha。366 项原文件校验及 workspace.json 一致，活动日志和项目位置索引仅 lastSyncTime、lastSeen 更新，保留自动时间戳。未启用真实供应商、巡检，未提交发布。下批 12 从课程考试日、研究和技能阶段、科研问题及备忘入口开始。
+
+### 2027-01-01 · B13-R 12 项目概览表单
+已完成课程考试日、研究及技能阶段、科研问题和共用备忘。实际截图、双宿主与模拟范围见《B13-R二级面板统一方案》第 12 类。首版发现保存后概览重绘导致焦点回到 body，终版四类入口回焦通过。定向、npm run check（959 通过 1 跳过）、build、bundle 2 项及 git diff --check 通过。仅在失焦无请求草稿时备份及安装 Zendian_test，最终 SHA 前缀 7595cee9、ad46bd2f、91a618af 与 dist 一致，完整值见 B13-R5-overview/sha。
+
+临时同名项目 ZD-12-bwmWlT/甲、乙已按唯一身份移入测试库本地废纸篓，随附自动生成的项目 Git 目录。仅移出本次合成索引和四份临时历史快照，备份在 /tmp/zd12.bwmWlT。重载后原项目历史、文件清单、工作区及 366 项哈希一致，日志与位置仅自动时间戳更新。未启用模型或巡检，未提交发布。下一批 13。
+
+### 2027-01-01 · B13-R 13 项目迁移包与归档
+更多菜单、竞赛快捷共用迁移范围面板，归档预览保留明确危险确认，三种报告仍直出。真实双宿主、两份 ZIP 解包、隔离项目归档与取消归档及模拟边界见《B13-R二级面板统一方案》13。定向 report、behavior、npm run check（959 通过 1 跳过）、build、bundle 2 项及 git diff --check 通过。仅空闲时备份、安装、重载 Zendian_test，三件 SHA 前缀 c3c9346c、3ed621ea、91a618af，完整值见 B13-R5-transfer/sha。
+
+本轮临时项目和两个经哈希复核的 ZIP 已移入测试库本地废纸篓，本轮新增的两份合成历史快照移至 /tmp/zd13.4Dmtj1/qa-artifacts。工作区、项目历史、清单和本批基线 368 项文件校验一致，位置索引和活动日志仅自动时间戳变化。未触碰正式库、外发、启用供应商、巡检、提交或发布。下一批 14。
+
+### 2027-01-01 · B13-R 14A 交付调研，保留第 13 类安装
+实机确定提交与选择文件存在双层弹窗或两个独立窗，补登记无论偏好始终打开弹窗。补登记的语义是依据项目内 ZIP 清单补写记录。旧图、宿主回执、入口表和 14B 顺序见《B13-R二级面板统一方案》14A。归档视图按钮仍可用，内存模拟确认提交和补登记服务尚未拒绝归档写入。三个入口共享身份保护和失败恢复路径，本轮仅更新调研文档，未改代码、构建或部署。
+
+定向 check-project-view-lifecycle 和 check-project-behavior 通过，单独的归档模拟为问题复现。Zendian_test 工作区逐字节一致，920 项基线校验含历史和配置。dist 和安装版三件 SHA 前缀 c3c9346c、3ed621ea、91a618af，未重载。未进行真实发布、补登记、删除、供应商调用、巡检、提交或推送。下一步 14B 先补服务归档及过期身份保护。
+
+### 2027-01-01 · B13-R 14B 已装入 Zendian_test
+科研、竞赛提交与选文件同窗，手动与失败补登记共用控件，交付服务复核归档与项目身份。真实合成 ZIP 及补登记前后哈希、双宿主回焦修复、模拟故障范围和未验项见《B13-R二级面板统一方案》14B。全量检查、构建和包检查通过，安装三件 f8fa9538 / d64fd939 / 91a618af 与 dist 一致，原文件 920 项与工作区校验通过。未接模型、巡检或提交发布。下批 15 版本管理。
+
+### 2027-01-01 · B13-R 15 版本管理已安装
+新建检查点、忽略规则、恢复预览已统一，列表与差异原位。清除旧时间轴专属界面，保留历史服务。测试库真实双宿主和合成项目截图、模拟恢复控件、临时 Git 备份恢复、回焦复测及边界见《B13-R二级面板统一方案》第 15 类。全量、构建、包检查通过，安装三件 8d8b9106 / 3f98b17f / 91a618af 与 dist 一致，920 项原文件和布局一致。正式库未动，未提交到实际仓库，未推送发布、调用模型或巡检。第 16 类尚未开始。
+
+### 2027-01-01 · B13-R 16 已安装
+图标选择与赞赏详情统一，保留原生设置窗。实际独立设置宿主、面板两种模式、375px 明暗对照、取消回焦及文件树真实回调与模拟写入的区别见《B13-R二级面板统一方案》16。全量检查、构建及包检查通过。Zendian_test 安装三件 f31ef65b / 571414b9 / 91a618af 与 dist 一致，原 920 项文件、配置及布局核对通过。无外部操作、付款、真实模型、巡检、提交或发布。本轮止于 16。
+
+### 2027-01-01 · B13-R 17B 已安装
+专注时钟统一双宿主，修复无归属显示、关闭后迟到启动与监听、失败重试丢时长和独立窗回焦。实机只验空闲面板，计时和统计使用隔离脚本。安装三件 73f187b5 / 701598a0 / 91a618af。详见《B13-R二级面板统一方案》17B。第 18 类未开始。
+
+### 2027-01-01 · B13-R 18 已安装
+旧版项目简报材料预览按全局偏好打开，AI 设置与记忆中心原位，移除无调用的周计划展示代码。测试库未启用旧简报和读笔记授权，使用隔离控制台实例核验已安装双宿主和回焦。模拟发送与保存边界、证据及未测项见《B13-R二级面板统一方案》18。安装件 51895fcb / ea52d31b / 91a618af。
+
+### 2027-01-01 · B13-R 19A 已安装
+已计划表单统一双宿主，按现有服务的暂停状态提示和禁用提交，保留原位列表、历史、管家和权限。真实测试库仅操作空列表和合成草稿，保存与防重使用模拟服务。三件 975c6cbf / ea52d31b / 91a618af。具体回执和后续配置档、技能等入口见《B13-R二级面板统一方案》19A / 19B。
+
+### 2027-01-01 · B13-R 19B 已安装
+配置档编辑与计划共用统一宿主。设置和聊天实机验证，编辑、复制、已计划父草稿和冲突仅合成验证。三件 5d146bf6 / b4b7ff7a / 91a618af。见《B13-R二级面板统一方案》19B。下一步 19C 技能与长同步预览。
+
+### 2027-01-02 · B13-R 19C 已安装
+技能和命令编辑、修复、转换、同步预览共用全局窗口偏好。实机两宿主验证新建、空目录短确认、取消回焦，长预览与写入仅合成隔离验证。未执行同步。安装件 41c447ff / b4b7ff7a / 91a618af。详见《B13-R二级面板统一方案》19C。下一步 19D 环境片段。
+
+### 2027-01-02 · B13-R 19D 已安装
+环境片段编辑统一双宿主，修复横向截断，保留明文折叠与显式插入。实机高级页注入空白来源，仅取消，保存与冲突用隔离设置验证。三件 66513ca6 / b4b7ff7a / 91a618af。详见《B13-R二级面板统一方案》19D。下一步单独核 InlineEdit 和 ImagePreview。
+
+### 2027-01-02 · B13-R 19E 已安装
+图片预览统一双宿主，独立实例的合成附件及消息图验证窄宽、浅深色、缩放和回焦。行内改写保留选区原位，文件及权限保护以 CodeMirror 和假供应商验证，未启动真实命令或发送内容。三件 b4aca15f / b4b7ff7a / 91a618af。详见《B13-R二级面板统一方案》19E。下一步独立核旧项目和记忆窗。
+
+### 2027-01-02 · B13-R 19F 已安装
+清理无调用的旧般若项目编辑与记忆窗、附属选择器及专用样式。般若生产脚本前后相同，现用选择菜单和记忆页实查可达。安装三件 a0c74f14 / b4b7ff7a / 91a618af。03 保留原位，R5 缺项见《B13-R二级面板统一方案》19F 后清单。尚未全族终验。
+
+### 2027-01-02 · B13-R R5-A 审计
+19F 保持安装，无产品改动。01–19 证据矩阵见《B13-R二级面板统一方案》R5-A。03 搜索及恢复使用隔离依赖，未改变真实布局。下一步优先处理 06/08 空白视图被误报开窗成功，再核多结果预览与分栏。全族终验尚未通过。
+
+- 2027-01-02 B13-R R5-B 已修复 06/08 任务空窗阻断弹窗回退，保留已加载表单。测试库重载、两宿主取消与模拟故障边界见《B13-R二级面板统一方案》R5-B。下一批 P2 搜索预览与分栏，P3 兼容清理另验。
+
+- 2027-01-02 B13-R R5-C 搜索分栏改为逐文件行，安装与合成定位回执见统一方案 R5-C。独立窗关闭后焦点保持待跨宿主复核，P3 仍待审。
+
+- 2027-01-02 B13-R R5-D 已清不可达项目属性、旧任务预览及独占浮层规则。安装版两宿主任务入口与可见快览按钮回焦前后对照一致，前台激活未测。剩余终验范围见统一方案 R5-D。
+
+- 2027-01-02 B13-R R5-E 已装。离线改名旧预览错迁移已复现并修复，05 临时磁盘集成、11 独立目录断开及已安装命令取消回执见统一方案。下一批 07/08，独占前台树与分栏未验。
+
+- 2027-01-02 B13-R R5-F 收口。Mac 已验证范围可交付，07/08 安装版独立窗配隔离磁盘通过，三件与重建一致。19 类现状、真实与模拟边界、独占前台与平台未验项见《B13-R二级面板统一方案》R5-F。未启动真实模型、调度或巡检。本批未改产品，保留 R5-E 安装。后续按原授权回到 B14。

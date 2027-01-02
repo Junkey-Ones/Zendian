@@ -1,16 +1,16 @@
 import { hasBoreResumeTarget } from '@/core/types/BoreHistoryEntry';
-import { appendBoreHistory } from './BoreHistory';
+import { continuityText } from './BoreHandoff';
 import { setBoreChatOnly } from '@/features/chat/sessions/sessionSettings';
 import { confirm } from '@/shared/modals/ConfirmModal';
 import { createConversationExecutionBinding } from '@/features/chat/sessions/sessionExecution';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { conversationSelections } from '@/core/providers/ChatSettings';
-import { Notice } from 'obsidian';
+import { Notice, setIcon } from 'obsidian';
+import {cancelSelectedDestinationTurn,hasCancellableSelectedWork} from '../TabInputEvents';
 
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import {
-  getProviderSettingsSnapshotWithModel,
   normalizeProviderModelSelection,
 } from '@/core/providers/conversationModel';
 import {
@@ -90,6 +90,7 @@ function buildContextManagers(
     } },
     dom.contextRowEl,
     contextTray,
+    plugin.openBorePanel,
   );
   options.registerCleanup('tab image context manager', () => imageContextManager.destroy());
   return { fileContextManager, imageContextManager, linkedContentController };
@@ -211,7 +212,9 @@ function buildInputToolbar(
       : choice;
     const { model, providerId: newProvider } = target;
     const request = modelSelection.beginRequest();
-    if (!newProvider) {
+    if (!newProvider || !ProviderRegistry.isEnabled(newProvider,plugin.settings)
+      || !ProviderRegistry.getChatUIConfig(newProvider).getModelOptions(plugin.settings)
+        .some(option=>option.value === model && option.isAvailable !== false)) {
       new Notice(t('chat.modelPicker.unavailable'));
       tab.ui.modelSelector.updateDisplay();
       return;
@@ -237,53 +240,20 @@ function buildInputToolbar(
       if (!didCommit || !isSelectionTargetCurrent()) return;
     }
 
-    const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);
     syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
     onUserModified();
     options.onDraftModelChanged?.(tab, tab.draftModel);
-    await uiConfig.prepareModelMetadata?.(
-      model,
-      getProviderSettingsSnapshotWithModel(plugin.settings, newProvider, model),
-      { plugin: plugin.providerHost },
-    );
-    if (!isSelectionTargetCurrent()) return;
     refreshTabProviderUI(tab);
     applyProviderUIGating(tab, plugin);
   };
 
-  const history = dom.inputWrapper.ownerDocument.createElement('details');
-  history.className = 'claudian-route-history';
-  dom.inputWrapper.before(history);
-  options.registerCleanup('只读历史', () => history.remove());
-  const updateHistory = () => {
-    const meta = runtime.conversationId ? plugin.getConversationMetadata(runtime.conversationId) : undefined;
-    const text = meta?.boreArchive;
-    const transcripts = meta?.boreTranscripts;
-    history.hidden = !text && !transcripts;
-    history.ontoggle = null;
-    history.replaceChildren();
-    if (text || transcripts) {
-      const summary = history.ownerDocument.createElement('summary');
-      summary.textContent = '切换前的历史（仅本地阅读）';
-      history.append(summary);
-      const body = history.ownerDocument.createElement('div');
-      history.append(body);
-      history.ontoggle = () => { body.textContent = history.open ? text ?? '' : ''; };
-      if (history.open) body.textContent = text ?? '';
-      if (transcripts) appendBoreHistory(history, transcripts, (index, provider, model, profileId) => {
-        if (!meta || runtime.conversationId !== meta.id || plugin.getConversationMetadata(meta.id)?.boreTranscripts !== transcripts) return;
-        const profile = profileId ? plugin.profiles.get(profileId) : null;
-        const resolved = profile && resolveProfile(plugin.settings, profile);
-        if (profileId && (!resolved || resolved.status !== 'available' || resolved.setup.providerId !== provider || resolved.setup.model !== model)) {
-          new Notice('原配置档已删除或模型已变化，历史仍可只读查看。');
-          return;
-        }
-        void switchRoute(provider, model, profileId && resolved?.status === 'available' ? {...resolved.setup, id:profileId} : undefined, index)
-          .catch(() => new Notice('原供应商不可用，已保留本地历史。'));
-      });
-    }
-  };
-  updateHistory();
+  let confirming = false;
+  const status = dom.inputWrapper.ownerDocument.createElement('div');
+  status.className = 'claudian-route-status';
+  status.setAttribute('role','status');
+  status.hidden = true;
+  dom.inputWrapper.before(status);
+  options.registerCleanup('切换状态',()=>status.remove());
 
   const busy = () => {
     if (runtime.isIdle && runtime.admitsConversationOperations && runtime.model.inputController.canStartSessionMessage && !conversation.hasPendingPersistence
@@ -292,34 +262,65 @@ function buildInputToolbar(
     return true;
   };
 
-  const switchRoute = async (providerId: string, model: string, profile?: ProfileSelection, restoreIndex?: number) => {
+  const switchRoute = async (providerId: string, model: string, profile?: ProfileSelection) => {
     const tab = runtimeRef.requirePublished();
     const id = runtime.conversationId;
     const from = runtime.providerId;
-    if (!id || !from || !plugin.switchBoreRoute || busy()) return;
+    if (confirming || !id || !from || !plugin.switchBoreRoute || busy()) return;
     const target = ProviderRegistry.getProviderDisplayName(providerId);
     const previous = plugin.getConversationMetadata(id);
     if (!previous || previous.providerId !== from) return;
-    const steward = previous.boreKind === 'steward';
-    const note = steward && profile ? '管家保留专用指令，仅采用配置档的执行设置。' : '';
-    const revision = runtime.identityRevision;
+    const restoreIndex = plugin.findBoreResume?.(id,providerId,model,profile?.id);
     const restoring = restoreIndex !== undefined;
-    const action = restoring ? '恢复原生会话' : '切换并新建';
-    const detail = restoring
-      ? '将使用当前连接访问原生历史。下次发送会延续原上下文，请确认账号和服务地址仍属于原连接。原生文件缺失时只能查看本地快照。'
-      : '新执行不继承旧消息。原生历史须在原项目、供应商和模型下恢复，未加载的分支仍依赖原生存储。';
-    if (!await confirm(plugin.app, `${action} · ${target} · ${model}？${detail}当前消息、附件和工具记录保存在库内。草稿和项目范围保持不变。${note}`, action)) return;
-    if (!options.isRuntimeLive(tab) || runtime.identityRevision !== revision || runtime.conversationId !== id || runtime.providerId !== from
-      || getSelectedSideChat() || busy() || runtime.model.hydrationState !== 'ready') return;
+    const revision = runtime.identityRevision;
+    const steward = previous.boreKind === 'steward';
+    const project = previous.projectId ? plugin.projects.get(previous.projectId) : null;
+    const role = steward ? '智能管家' : project?.name ?? '普通会话';
+    const profileRecord = profile && plugin.profiles.get(profile.id);
+    const configs = plugin.settings.providerConfigs;
+    const ui = ProviderRegistry.getChatUIConfig(providerId);
+    const connection = ui.getBoreConnectionStamp?.(plugin.settings);
+    const option = () => ui.getModelOptions(plugin.settings).find(o=>o.value===model && o.isAvailable!==false);
+    const label = option()?.label;
+    const routeAvailable = () => plugin.settings.providerConfigs === configs
+      && (!profile || !!profileRecord && profileRecord === plugin.profiles.get(profile.id))
+      && connection === ui.getBoreConnectionStamp?.(plugin.settings)
+      && ProviderRegistry.isEnabled(providerId,plugin.settings) && !!label && option()?.label===label;
+    const active = options.captureActiveTab?.(tab);
+    const grant = plugin.projects.captureHandoffGrant?.();
+    const sourceText = () => from !== providerId && !restoring ? continuityText(runtime.model.state.messages) : null;
+    const text = sourceText();
+    const sourceVersion = () => JSON.stringify(runtime.model.state.messages.map(m=>m.id));
+    const version = sourceVersion();
+    const rights = () => JSON.stringify([plugin.projects.executionMode?.(steward),
+      plugin.projects.captureScope?.(previous.projectId,steward).rights, getSessionSettingsSnapshot(runtime,plugin).boreChatOnly]);
+    const beforeRights = text ? rights() : null;
+    const valid = () => options.isRuntimeLive(tab) && !runtime.isDisposed && runtime.conversationId===id
+      && !getSelectedSideChat() && routeAvailable() && (!previous.projectId || !!project && project.path===plugin.projects.get(previous.projectId)?.path)
+      && (!text || dom.contentEl.isConnected && !!active?.() && !!grant?.() && beforeRights===rights());
+    if (!valid()) { new Notice('请在当前会话核对模型、项目及访问权限。'); return; }
+    const action = restoring ? '恢复原生会话' : text ? '切换并发送接续' : '在本会话切换';
+    const title = [role,target,label,model,profileRecord?.name].filter(Boolean).join(' · ');
+    const detail = restoring ? '将恢复匹配的原生会话，不发送接续。请核对连接与账号。'
+      : text ? '将自动发送以下文字一次，可能产生模型费用。请核对登录账号和敏感信息。目标已有上下文、角色与配置档仍可能生效，本轮禁用项目工具。'
+        : '本次仅切换，不发送消息。';
+    const preview = action+' · '+title+'？\n'+detail+'历史与草稿保留在本地。'+(text?'\n\n'+text:'');
+    const expires = Date.now()+120000;
+    confirming = true;
+    try { if (!await confirm(plugin.app,preview,action)) return; }
+    finally { confirming = false; }
+    if (Date.now()>=expires || !valid() || runtime.identityRevision !== revision || runtime.providerId !== from || version!==sourceVersion() || text!==sourceText()
+      || busy() || runtime.model.hydrationState !== 'ready') { new Notice('会话已变化，未执行切换。'); return; }
     const choice = resolveProfile(plugin.settings, profile ?? { providerId, model, reasoning: null, permissionMode: null });
     if (choice.status !== 'available' || choice.setup.model !== model
-      || !ProviderRegistry.getChatUIConfig(providerId).getModelOptions(plugin.settings)
-        .some(option => option.value === model && option.isAvailable !== false)) {
+      || !routeAvailable()) {
       new Notice('供应商未启用或模型不可用，请检查 CLI 安装、登录和模型目录。');
       return;
     }
     const settings = getChatSettingsSnapshot(plugin.settings, providerId, model, {
-      selectedReasoning: profile?.reasoning ?? undefined, selectedPermissionMode: profile?.permissionMode ?? undefined,
+      selectedReasoning: profile?.reasoning ?? undefined,
+      selectedPermissionMode: profile?.permissionMode ?? (providerId === from ? previous.selectedPermissionMode
+        : ProviderRegistry.getModelPolicy(providerId).permissionModes?.fallbackValue),
     });
     if (settings.model !== model) return;
     const lines = runtime.model.state.messages.map(m => {
@@ -327,6 +328,7 @@ function buildInputToolbar(
       return text ? (m.role === 'user' ? '我' : from) + '：' + text : '';
     }).filter(Boolean);
     const intent = plugin.chatModelSelection.beginIntent();
+    let committed = false;
     try {
       await runtime.withRouteLock(async () => {
         await runtime.history.drain();
@@ -335,7 +337,7 @@ function buildInputToolbar(
         if (!live()) return;
         try {
           await runtime.executionCoordinator.bindConversation(null);
-          if (!live()) throw Error('会话已改变');
+          if (!live() || !valid() || version!==sourceVersion() || text!==sourceText()) throw Error('会话或模型目录已改变');
           await plugin.switchBoreRoute!(id, { expected: previous,
             from, providerId, model, profileId: profile?.id,
             restoreIndex, transcript: runtime.model.state.messages, archive: lines.join('\n'), selections: conversationSelections(settings),
@@ -372,7 +374,9 @@ function buildInputToolbar(
           throw error;
         }
         if (!options.isRuntimeLive(tab)) return;
-        updateHistory();
+        tab.renderer.renderPastSegments?.();
+        status.hidden = true;
+        status.replaceChildren();
         tab.ui.promptSuggestion.discard();
         tab.ui.composerDropdown.clearProviderCatalog();
         await options.onProviderChanged?.(tab, providerId);
@@ -380,15 +384,75 @@ function buildInputToolbar(
         refreshTabProviderUI(tab);
         applyProviderUIGating(tab, plugin);
         onUserModified();
-        await plugin.chatModelSelection.commitIntent(intent, { providerId, model }, () => options.isRuntimeLive(tab) && runtime.providerId === providerId);
+        committed = true;
       });
+      if (!committed) return;
+      const currentRevision = runtime.identityRevision;
+      const segment = (previous.boreSegment ?? 0)+1;
+      const current = () => options.isRuntimeLive(tab) && runtime.identityRevision===currentRevision
+        && runtime.conversationId===id && runtime.providerId===providerId;
+      const seed = () => plugin.chatModelSelection.commitIntent(intent,{providerId,model},
+        () => current() && plugin.getConversationMetadata(id)?.selectedModel===model);
+      if (!text) { await seed(); return; }
+      const check = () => {
+        const now = plugin.getConversationMetadata(id);
+        const selected = getSessionSettingsSnapshot(runtime,plugin);
+        return current() && valid() && !!now && !now.isArchived && !now.sessionId && !now.resumeAtMessageId && now.boreSegment===segment && now.providerId===providerId
+          && now.projectId===previous.projectId && now.boreKind===previous.boreKind && now.profileId===profile?.id
+          && now.selectedModel===model && selected.model===model && selected.reasoning===settings.reasoning
+          && selected.permissionMode===settings.permissionMode && selected.serviceTier===settings.serviceTier;
+      };
+      const deliver = async (deadline:number) => {
+        let consumed = false;
+        let accepted = false;
+        try {
+          if (!check() || Date.now()>=deadline || busy() || runtime.model.state.messages.length) return;
+          status.hidden=false;
+          status.textContent='正在向 '+target+' 发送接续…';
+          accepted = await runtime.model.inputController.sendBoreSummary(text,()=>{
+            if (consumed || !check() || Date.now()>=deadline) throw Error('接续授权已失效');
+            consumed=true;
+          });
+        } catch { /* Delivery may be uncertain. Never retry on a timer. */ }
+        finally {
+          if (current()) {
+            status.hidden=accepted;
+            status.textContent=accepted ? '' : '未确认接续送达，请核对记录。';
+            if (accepted) await seed();
+            if (!accepted) {
+              const retry = status.ownerDocument.createElement('button');
+              retry.textContent='重新确认';
+              retry.onclick=async()=>{
+                if (retry.disabled || busy()) return;
+                retry.disabled=true;
+                try {
+                  if (!check() || runtime.model.state.messages.length) { new Notice('目标或历史已变化，请重新选择。'); return; }
+                  const deadline=Date.now()+120000;
+                  if (await confirm(plugin.app,preview,'确认重试') && retry.isConnected) await deliver(deadline);
+                } finally { retry.disabled=false; }
+              };
+              const dismiss = status.ownerDocument.createElement('button');
+              dismiss.textContent='取消接续';
+              dismiss.onclick=()=>{ status.hidden=true;status.replaceChildren(); };
+              status.append(retry,dismiss);
+            }
+          }
+        }
+      };
+      void deliver(expires).catch(()=>new Notice('请核对接续状态及默认模型。'));
     } catch {
-      new Notice(restoring ? '恢复未完成。请检查原项目、账号、模型和本机历史，并重新打开会话。'
+      new Notice(restoring ? '恢复未完成。请核对原连接、配置档、项目权限和本机历史。无法验证时仅支持本地查看。'
         : '切换未全部完成，请重新打开会话并核对当前供应商、CLI 和登录状态。');
     }
   };
 
+  const isSteward=()=>!!runtime.conversationId&&plugin.getConversationMetadata(runtime.conversationId)?.boreKind==='steward';
   const toolbarComponents = createInputToolbar(inputToolbar, {
+    executionMode:()=>{
+      const steward=isSteward();
+      const state=plugin.projects.executionMode?.(steward);
+      return state&&{...state,steward};
+    },
     getProfileRow: () => {
       if (getSelectedSideChat()) return null;
       const { profileId, changeable } = conversation.context;
@@ -426,10 +490,10 @@ function buildInputToolbar(
             else await selectBlank({ ...result.setup, id });
           }
         },
-        add: () => {
+        add: trigger => {
           const snapshot = getSessionSettingsSnapshot(core.session.runtime, plugin);
           const providerId = core.providerId;
-          new ProfileEditor(plugin, providerId && snapshot.model ? profileSetupFromChat(providerId, snapshot) : undefined).open();
+          new ProfileEditor(plugin, providerId && snapshot.model ? profileSetupFromChat(providerId, snapshot) : undefined).open(trigger);
         },
         manage: () => plugin.openProfilesSettings(),
       };
@@ -502,13 +566,24 @@ function buildInputToolbar(
       );
       if (!isSelectionTargetCurrent()) return;
 
-      // A bound conversation's model is its persisted selectedModel (also switched by session messages); blank-tab models change through session identity.
-      if (normalizedModel !== getSessionSelectedModel(tab, plugin)) tab.ui.promptSuggestion.discard();
-      await plugin.updateConversation(conversationId, {
-        selectedModel: normalizedModel,
+      // Keep native history attached. Fence turn admission until the local choice is durable.
+      const available = () => ProviderRegistry.isEnabled(boundProvider, plugin.settings) && uiConfig.getModelOptions(plugin.settings)
+        .some(option => option.value === model && option.isAvailable !== false);
+      if (!available() || providerSettings.model !== normalizedModel) {
+        new Notice('此模型已不可用，请刷新模型列表。');
+        return;
+      }
+      const revision = runtime.identityRevision;
+      let saved = false;
+      await runtime.withRouteLock(async () => {
+        if (!isSelectionTargetCurrent() || runtime.identityRevision !== revision || getSelectedSideChat()) return;
+        if (!available()) throw Error('模型已不可用');
+        await plugin.updateConversation(conversationId, { selectedModel: normalizedModel });
+        const current = plugin.getConversationMetadata(conversationId);
+        saved = current?.providerId === boundProvider && current.selectedModel === normalizedModel;
       });
-      if (!isSelectionTargetCurrent()) return;
-
+      if (!saved || !isSelectionTargetCurrent()) return;
+      tab.ui.promptSuggestion.discard();
       onUserModified();
       const didCommit = await plugin.chatModelSelection.commitIntent(
         selectionIntent,
@@ -517,12 +592,7 @@ function buildInputToolbar(
       );
       if (!didCommit || !isSelectionTargetCurrent()) return;
 
-      await uiConfig.prepareModelMetadata?.(
-        normalizedModel,
-        providerSettings,
-        { plugin: plugin.providerHost },
-      );
-      if (!isSelectionTargetCurrent()) return;
+      // Metadata warmup can launch an external provider. Discover missing options at send time.
       tab.ui.modelSelector.updateDisplay();
     },
     onEffortLevelChange: async (effort: string) => {
@@ -540,8 +610,15 @@ function buildInputToolbar(
       onUserModified();
     },
     onPermissionModeChange: async (mode: string) => {
-      if(plugin.projects?.captureScope && (mode==='bore-chat'||mode==='bore-tools')){
-        setBoreChatOnly(core.session.runtime,mode==='bore-chat');
+      if(plugin.projects?.captureScope){
+        if(getSelectedSideChat()||busy()||runtime.isWorking)return;
+        if(mode==='bore-chat'||mode==='bore-tools'){
+          setBoreChatOnly(runtime,mode==='bore-chat');
+          return;
+        }
+        if(mode.startsWith('bore:')&&!getSessionSettingsSnapshot(runtime,plugin).boreChatOnly){
+          await plugin.projects.setExecutionMode?.(isSteward(),mode.slice(5));
+        }
         return;
       }
       if (applySideSetting({ permissionMode: mode })) return;
@@ -549,7 +626,32 @@ function buildInputToolbar(
       await updateTabPermissionMode(tab, plugin, mode);
       onUserModified();
     },
-  });
+  },dom.infoRowEl);
+  if(plugin.projects.executionMode)options.registerCleanup('execution mode',plugin.projects.onChanged(()=>toolbarComponents.permissionToggle.updateDisplay()));
+  dom.infoRowEl.addClass('claudian-input-toolbar');
+  const attach=inputToolbar.createEl('button',{cls:'bore-attach',attr:{type:'button','aria-label':'添加图片'}});
+  inputToolbar.prepend(attach);
+  setIcon(attach,'paperclip');
+  const picker=inputToolbar.createEl('input',{attr:{type:'file',accept:'image/png,image/jpeg,image/webp,image/gif'}});
+  picker.hidden=true;
+  picker.multiple=true;
+  attach.onclick=()=>picker.click();
+  picker.onchange=()=>{
+    const tab=runtimeRef.current();
+    if(tab&&options.isRuntimeLive(tab)&&picker.files)void tab.ui.imageContextManager.attachPickedImages(Array.from(picker.files));
+    picker.value='';
+  };
+  const send=inputToolbar.createEl('button',{cls:'bore-send',attr:{type:'button','aria-label':'发送'}});
+  setIcon(send,'arrow-up');
+  send.onclick=()=>{
+    const tab=runtimeRef.current();
+    if(!tab||!options.isRuntimeLive(tab))return;
+    if(send.getAttribute('aria-label')==='停止生成'){
+      cancelSelectedDestinationTurn(tab);
+      return;
+    }
+    if(!hasCancellableSelectedWork(tab))void tab.controllers.inputController.sendMessage({intent:'send'});
+  };
   options.registerCleanup(
     'tab input toolbar menus',
     () => toolbarComponents.menus.destroy(),

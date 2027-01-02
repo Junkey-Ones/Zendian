@@ -40,7 +40,7 @@ export function createInlineEditCommand(deps: InlineEditCommandDeps): Command {
       const view = ctx instanceof MarkdownView
         ? ctx
         : host.app.workspace.getActiveViewOfType(MarkdownView);
-      if (!view) {
+      if (!view?.file || view.editor !== editor || (ctx.file && ctx.file !== view.file)) {
         new Notice(t('inlineEdit.viewUnavailable'));
         return;
       }
@@ -53,7 +53,7 @@ export function createInlineEditCommand(deps: InlineEditCommandDeps): Command {
         editor,
         view,
         editContext,
-        view.file?.path || 'unknown',
+        view.file.path,
         deps.sessions,
       );
       const result = await modal.openAndWait();

@@ -1,5 +1,5 @@
-/* 山隐笔记。限定 Markdown 窗格及设置预览，不改变插件面板中的表格或引用。 */
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) {
+/* 山隐笔记。笔记、设置预览和般若消息正文共用配色。 */
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) {
   --zd-md-ink: var(--zd-shanyin-pine, var(--text-accent));
   --zd-md-rule: color-mix(in srgb, var(--zd-md-ink) 21%, transparent);
   --zd-md-wash: color-mix(in srgb, var(--zd-md-ink) 8%, var(--background-primary));
@@ -7,7 +7,7 @@
   --grid-background-pattern-color: color-mix(in srgb, var(--text-normal) 5%, transparent);
 }
 
-.theme-dark :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) {
+.theme-dark :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) {
   --zd-md-header: var(--table-header-background-dark, var(--zd-md-wash));
 }
 
@@ -43,8 +43,8 @@ body:is(.table-width-default,.table-width-customized) .workspace-leaf-content[da
   width: 100% !important;
   min-width: 0;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body)
-:is(.markdown-preview-view table, .cm-table-widget .table-editor) {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block)
+:is(.markdown-preview-view table, .cm-table-widget .table-editor, .zendian-bore-text-block table) {
   --table-border-inner: var(--zd-md-rule);
   --table-th-border: var(--zd-md-rule);
   --table-row-hover-bg: color-mix(in srgb, var(--zd-md-ink) 6%, transparent);
@@ -53,8 +53,8 @@ body:is(.table-width-default,.table-width-customized) .workspace-leaf-content[da
   backdrop-filter: none;
   font-variant-numeric: tabular-nums;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body)
-:is(.markdown-preview-view table, .cm-table-widget .table-editor) thead th {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block)
+:is(.markdown-preview-view table, .cm-table-widget .table-editor, .zendian-bore-text-block table) thead th {
   background: var(--zd-md-header) !important;
   color: var(--zd-md-ink) !important;
   white-space: normal;
@@ -68,16 +68,16 @@ body:is(.table-width-default,.table-width-customized) .workspace-leaf-content[da
 }
 
 /* 保留警告等语义色，普通笔记按主题着色。 */
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout] {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout[data-callout] {
   border-radius: 8px !important;
   transform: none;
   box-shadow: none;
   transition: none !important;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout]::after {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout[data-callout]::after {
   content: none;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout] .callout-title {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout[data-callout] .callout-title {
   display: flex !important;
   background: transparent !important;
   box-shadow: none;
@@ -86,25 +86,25 @@ body:is(.table-width-default,.table-width-customized) .workspace-leaf-content[da
   margin-bottom: 0 !important;
   line-height: 1.5;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout .callout-icon svg {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout .callout-icon svg {
   fill: none !important;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout .callout-content p:first-child {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout .callout-content p:first-child {
   margin-block-start: .25em;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout .callout-content p:last-child {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout .callout-content p:last-child {
   margin-block-end: 0;
 }
-body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout="note"] {
+body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout[data-callout="note"] {
   background: var(--zd-md-wash) !important;
   color: var(--text-normal) !important;
   border: var(--callout-border-width) solid color-mix(in srgb, var(--zd-md-ink) calc(100% * var(--callout-border-opacity)), transparent) !important;
 }
-body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) .callout[data-callout="note"] .callout-title {
+body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) .callout[data-callout="note"] .callout-title {
   color: var(--zd-md-ink) !important;
 }
 
-.workspace-leaf-content[data-type="markdown"] .markdown-preview-view blockquote {
+:is(.workspace-leaf-content[data-type="markdown"] .markdown-preview-view, .zendian-bore-message-content .zendian-bore-text-block) blockquote {
   border: 0;
   border-inline-start: 3px solid var(--zd-md-ink);
   border-radius: 0 5px 5px 0;
@@ -112,10 +112,10 @@ body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], 
   transform: none;
   box-shadow: none;
 }
-.theme-dark .workspace-leaf-content[data-type="markdown"] .markdown-preview-view blockquote {
+.theme-dark :is(.workspace-leaf-content[data-type="markdown"] .markdown-preview-view, .zendian-bore-message-content .zendian-bore-text-block) blockquote {
   background: var(--blockquote-background-dark);
 }
-.workspace-leaf-content[data-type="markdown"] .markdown-preview-view blockquote::before {
+:is(.workspace-leaf-content[data-type="markdown"] .markdown-preview-view, .zendian-bore-message-content .zendian-bore-text-block) blockquote::before {
   content: none;
 }
 
@@ -136,23 +136,23 @@ body.callout-style-customize :is(.workspace-leaf-content[data-type="markdown"], 
 }
 
 /* 只装饰链接文本，不在原文两侧插入额外的括号。 */
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.internal-link, .is-live-preview .cm-hmd-internal-link .cm-underline) {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) :is(a.internal-link, .is-live-preview .cm-hmd-internal-link .cm-underline) {
   --zd-line: var(--link-decoration);
   --zd-hover-line: var(--link-decoration-hover);
   text-underline-offset: var(--zd-link-offset);
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.external-link, .is-live-preview .cm-link .cm-underline) {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) :is(a.external-link, .is-live-preview .cm-link .cm-underline) {
   --zd-line: var(--link-external-decoration);
   --zd-hover-line: var(--link-external-decoration-hover);
   text-underline-offset: var(--zd-external-offset);
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.internal-link, a.external-link, .is-live-preview :is(.cm-link,.cm-hmd-internal-link) .cm-underline) {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) :is(a.internal-link, a.external-link, .is-live-preview :is(.cm-link,.cm-hmd-internal-link) .cm-underline) {
   text-decoration: var(--zd-line);
   text-decoration-color: color-mix(in srgb, currentColor 48%, transparent);
   text-decoration-thickness: var(--link-decoration-thickness);
   overflow-wrap: anywhere;
 }
-:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body) :is(a.internal-link, a.external-link, .is-live-preview :is(.cm-link,.cm-hmd-internal-link) .cm-underline):hover {
+:is(.workspace-leaf-content[data-type="markdown"], .zd-settings-preview-body, .zendian-bore-message-content .zendian-bore-text-block) :is(a.internal-link, a.external-link, .is-live-preview :is(.cm-link,.cm-hmd-internal-link) .cm-underline):hover {
   text-decoration: var(--zd-hover-line);
   text-decoration-thickness: var(--link-decoration-thickness);
 }
@@ -236,3 +236,106 @@ body.heading-indicator-off.h2-style-twin .workspace-leaf-content[data-type="mark
     font-size: .94em;
   }
 }
+
+/* 般若使用 Obsidian 的 MarkdownRenderer。只压缩对话正文，保留工具、输入框和公式自己的字号。 */
+.zendian-bore-message-content .zendian-bore-text-block {
+  --bold-color: var(--zd-md-ink);
+  font-size: calc(14 * var(--zendian-bore-font-px, 1px));
+  line-height: 1.55;
+  --p-spacing: .45em;
+  --list-spacing: .12em;
+  --heading-spacing: .85em;
+  --h1-size: 1.28em;
+  --h2-size: 1.16em;
+  --h3-size: 1.08em;
+  --h4-size: 1.02em;
+  --h5-size: 1em;
+  --h6-size: .96em;
+}
+.zendian-bore-message-content .zendian-bore-text-block :is(h1,h2,h3,h4,h5,h6) {
+  line-height: 1.38;
+  margin: .86em 0 .34em;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+}
+.zendian-bore-message-content .zendian-bore-text-block strong {
+  color: var(--bold-color);
+}
+.zendian-bore-message-content .zendian-bore-text-block :is(h1,h2,h3,h4,h5,h6) strong {
+  color: inherit;
+}
+.zendian-bore-message-content .zendian-bore-text-block h1 {
+  padding-bottom: .25em;
+  border-bottom: 1px solid var(--zd-md-rule);
+}
+body:not(.heading-indicator-off) .zendian-bore-message-content .zendian-bore-text-block :is(h2,h3) {
+  position: relative;
+  padding-inline-start: .72em;
+}
+body:not(.heading-indicator-off) .zendian-bore-message-content .zendian-bore-text-block :is(h2,h3)::before,
+body:not(.heading-indicator-off) .zendian-bore-message-content .zendian-bore-text-block h2::after {
+  content: "";
+  position: absolute;
+  inset: .2em auto auto 0;
+  width: 3px;
+  height: .98em;
+  border-radius: 3px;
+  background: var(--zd-md-ink);
+}
+body:not(.heading-indicator-off) .zendian-bore-message-content .zendian-bore-text-block h2::after {
+  inset: .4em auto auto 5px;
+  height: .58em;
+  opacity: .65;
+}
+.zendian-bore-message-content .zendian-bore-text-block :is(p,ul,ol,blockquote,table,.callout,.zendian-bore-code-wrapper) {
+  margin-block: .45em;
+}
+.zendian-bore-message-content .zendian-bore-text-block :is(ul,ol) { padding-inline-start: 1.5em; }
+.zendian-bore-message-content .zendian-bore-text-block li { margin-block: .12em; }
+.zendian-bore-message-content .zendian-bore-text-block li :is(p,ul,ol) { margin-block: .14em; }
+.zendian-bore-message-content .zendian-bore-text-block li::marker { color: var(--zd-md-ink); }
+.zendian-bore-message-content .zendian-bore-text-block blockquote { margin-inline: 0; padding: .38em .8em; }
+.zendian-bore-message-content .zendian-bore-text-block .callout { padding: .55em .75em; }
+.zendian-bore-message-content .zendian-bore-text-block hr { margin-block: .9em; border-color: var(--zd-md-rule); }
+/* 短表沿用编辑器全宽布局，多列表保留般若的表内横向滚动。 */
+.zendian-bore-chat-panel .zendian-bore-message-content .zendian-bore-text-block table:not(:has(tr > :nth-child(5))) {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+}
+.zendian-bore-message-content .zendian-bore-text-block :is(a.internal-link,a.external-link) {
+  color: var(--zd-md-ink);
+  text-underline-offset: .18em;
+}
+.zendian-bore-message-content .zendian-bore-text-block :is(th,td) {
+  padding: .35em .58em;
+  border-color: var(--zd-md-rule);
+  font-size: .94em;
+  line-height: 1.45;
+  min-width: 5em;
+}
+.zendian-bore-chat-panel .zendian-bore-message-content .zendian-bore-text-block pre:not(.language-mermaid):has(code) {
+  background: var(--code-background);
+  padding: .6em .8em;
+  border: 1px solid var(--zd-md-rule);
+  border-radius: 7px;
+  line-height: 1.45;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.zendian-bore-chat-panel .zendian-bore-message-content .zendian-bore-text-block .has-language pre:not(.language-mermaid):has(code) { padding-top: 1.9em; }
+.zendian-bore-message-content .zendian-bore-text-block code { font-size: .9em; }
+.zendian-bore-message-content .zendian-bore-text-block > :first-child,
+.zendian-bore-message-content .zendian-bore-text-block blockquote > :first-child { margin-block-start: 0; }
+.zendian-bore-message-content .zendian-bore-text-block > :last-child,
+.zendian-bore-message-content .zendian-bore-text-block blockquote > :last-child { margin-block-end: 0; }
+
+/* 浅色窗格可能继承深色宿主的代码前景色。以窗格自身的正文色为准。 */
+.theme-light .zendian-bore-text-block {
+  --zd-md-ink: color-mix(in srgb, var(--zd-shanyin-pine, var(--text-accent)) 56%, var(--text-normal));
+  --code-background: color-mix(in srgb, var(--text-normal) 5%, var(--background-primary));
+  --code-normal: var(--text-normal);
+}
+.theme-light .zendian-bore-message-content .zendian-bore-text-block code,
+.theme-light .zendian-bore-text-block pre code { color: var(--text-normal); }

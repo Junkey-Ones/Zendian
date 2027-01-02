@@ -19,7 +19,7 @@ export interface ProfilePicker {
   current: { id: string; name: string } | null;
   options(): ProfileOption[];
   select(id?: string): Promise<void>;
-  add(): void;
+  add(trigger: HTMLElement): void;
   manage(): void;
 }
 

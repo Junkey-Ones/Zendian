@@ -35,8 +35,35 @@ export interface ProjectGitDiffResult extends SnapshotDiff {
   reason?: string;
 }
 
+export interface GitWriteOptions {
+  archived?: boolean;
+  gitIgnore?: readonly string[];
+  defaultIgnore?: readonly string[];
+  guard?: () => Promise<boolean>;
+  home?: { path: string; projectId: string | null };
+}
+
+export interface GitRestorePreview {
+  hash: string;
+  head: string;
+  contents: string;
+  overwrite: string[];
+  create: string[];
+  preserve: string[];
+}
+
+const gitWrites = new WeakMap<App, Set<string>>();
+
+async function checkWritable(options: GitWriteOptions) {
+  if (options.archived || (options.guard && !await options.guard())) {
+    throw new Error("项目已切换或移动、已归档或规则已变化，请重新打开版本页");
+  }
+}
+
 interface GitRuntime {
   vaultBasePath: string;
+  directProject?: (folder: string) => boolean;
+  directFile?: (folder: string, file: string) => boolean;
   existsSync(target: string): boolean;
   readFileSync(target: string): string;
   writeFileSync(target: string, content: string): void;
@@ -47,6 +74,7 @@ interface GitRuntime {
 
 interface FsLike {
   existsSync(p: string): boolean;
+  lstatSync(p: string): { isFile(): boolean; isDirectory(): boolean };
   readFileSync(p: string, enc: "utf8"): string;
   writeFileSync(p: string, content: string, enc: "utf8"): void;
 }
@@ -230,8 +258,39 @@ function createDesktopRuntime(app: App): GitRuntime | null {
     const nodePath = req("path") as PathLike;
     const cp = req("child_process") as ChildProcessLike;
     if (!fs?.existsSync || !fs?.readFileSync || !fs?.writeFileSync || !nodePath?.resolve || !cp?.execFile) return null;
+    const vaultBasePath = app.vault.adapter.getBasePath();
     return {
-      vaultBasePath: app.vault.adapter.getBasePath(),
+      vaultBasePath,
+      directFile: (folder, file) => {
+        try {
+          let parent = folder;
+          const parts = file.split("/");
+          return parts.every((part, i) => {
+            if (!part || part === "." || part === "..") return false;
+            parent = nodePath.resolve(parent, part);
+            const stat = fs.lstatSync(parent);
+            return i === parts.length - 1 ? stat.isFile() : stat.isDirectory();
+          });
+        } catch { return false; }
+      },
+      directProject: folder => {
+        try {
+          let dir = folder;
+          const base = nodePath.resolve(vaultBasePath);
+          while (dir !== base) {
+            const parent = nodePath.resolve(dir, "..");
+            if (parent === dir || !fs.lstatSync(dir).isDirectory()) return false;
+            dir = parent;
+          }
+          for (const name of [".git", ".gitignore"]) {
+            try {
+              const stat = fs.lstatSync(nodePath.resolve(folder, name));
+              if (name === ".git" ? !stat.isDirectory() : !stat.isFile()) return false;
+            } catch (err) { if ((err as GitExecError).code !== "ENOENT") return false; }
+          }
+          return true;
+        } catch { return false; }
+      },
       existsSync: (t) => fs.existsSync(t),
       readFileSync: (t) => fs.readFileSync(t, "utf8"),
       writeFileSync: (t, content) => fs.writeFileSync(t, content, "utf8"),
@@ -261,6 +320,7 @@ function createDesktopRuntime(app: App): GitRuntime | null {
 }
 
 function normalizeProjectPath(input: string): string | null {
+  if (/^[\\/]/.test(input)) return null;
   const clean = input.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   if (!clean || /[\x00-\x1f:]/.test(clean)) return null;
   const parts = clean.split("/");
@@ -274,7 +334,7 @@ function resolveProjectAbs(runtime: GitRuntime, projectPath: string): string | n
   const projectAbs = runtime.resolve(vaultAbs, clean);
   const rel = runtime.relative(vaultAbs, projectAbs);
   if (!rel || rel.startsWith("..") || rel.startsWith("/") || /^[a-zA-Z]:/.test(rel)) return null;
-  return projectAbs;
+  return runtime.directProject && !runtime.directProject(projectAbs) ? null : projectAbs;
 }
 
 export interface ProjectGitOptions {
@@ -296,24 +356,33 @@ function syncManagedGitignore(
   projectAbs: string,
   extraPatterns?: readonly string[],
   defaultPatterns?: readonly string[],
+  validateOnly = false,
 ): void {
   const baseDefaults = defaultPatterns && defaultPatterns.length > 0 ? defaultPatterns : DEFAULT_PROJECT_GITIGNORE;
   const patterns = Array.from(new Set([
     ...baseDefaults,
     ...(extraPatterns ?? []).map((p) => p.trim()).filter(Boolean),
   ]));
+  if (patterns.some(p => /[\r\n\0]/.test(p) || p.includes(IGNORE_START) || p.includes(IGNORE_END))) {
+    throw new Error("忽略规则不能包含受管区块标记或换行符");
+  }
   const managedBlock = [IGNORE_START, ...patterns, IGNORE_END].join("\n");
   const target = runtime.resolve(projectAbs, ".gitignore");
   const existing = runtime.existsSync(target) ? runtime.readFileSync(target) : "";
   const startIdx = existing.indexOf(IGNORE_START);
   const endIdx = existing.indexOf(IGNORE_END);
+  if ((startIdx >= 0 || endIdx >= 0) && (startIdx < 0 || endIdx <= startIdx ||
+      existing.lastIndexOf(IGNORE_START) !== startIdx || existing.lastIndexOf(IGNORE_END) !== endIdx ||
+      !existing.split(/\r?\n/).includes(IGNORE_START) || !existing.split(/\r?\n/).includes(IGNORE_END))) {
+    throw new Error(".gitignore 受管标记不完整或重复，已保留原文件");
+  }
   let next: string;
   if (startIdx >= 0 && endIdx > startIdx) {
     next = `${existing.slice(0, startIdx)}${managedBlock}${existing.slice(endIdx + IGNORE_END.length)}`;
   } else {
-    next = existing.trimEnd() ? `${existing.trimEnd()}\n\n${managedBlock}\n` : `${managedBlock}\n`;
+    next = existing ? `${existing}\n\n${managedBlock}\n` : `${managedBlock}\n`;
   }
-  if (next !== existing) {
+  if (!validateOnly && next !== existing) {
     runtime.writeFileSync(target, next);
   }
 }
@@ -353,9 +422,47 @@ export class ProjectGitService {
     return this.runtimeOverride ?? createDesktopRuntime(this.app);
   }
 
-  async ensureProjectRepo(
+  private async exclusive<T>(path: string, busy: T, run: () => Promise<T>): Promise<T> {
+    const key = normalizeProjectPath(path);
+    const active = gitWrites.get(this.app) ?? new Set<string>();
+    if (!key || active.has(key)) return busy;
+    gitWrites.set(this.app, active);
+    active.add(key);
+    try { return await run(); }
+    finally { active.delete(key); }
+  }
+
+  saveIgnoreRules(path: string, options: GitWriteOptions, persist: () => Promise<boolean>) {
+    return this.exclusive<{ ok: boolean; reason?: string }>(path, { ok: false, reason: "Git 正在处理，请稍后重试" }, async () => {
+      let saved = false;
+      try {
+        const runtime = this.getRuntime();
+        const cwd = runtime && resolveProjectAbs(runtime, path);
+        if (!runtime || !cwd) throw new Error("本地 Git 不可用或项目路径无效");
+        await checkWritable(options);
+        await runtime.execGit(["--version"], cwd);
+        syncManagedGitignore(runtime, cwd, options.gitIgnore, options.defaultIgnore, true);
+        await checkWritable(options);
+        saved = await persist();
+        if (!saved) throw new Error("项目或规则已变化，未覆盖其他修改");
+        const sync = await this.ensureRepo(path, options);
+        if (!sync.ok) throw new Error(sync.reason);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, reason: (saved ? "项目规则已保存，同步失败，请重试。" : "") +
+          (error instanceof Error ? error.message : String(error)) };
+      }
+    });
+  }
+
+  ensureProjectRepo(path: string, options: GitWriteOptions = {}) {
+    return this.exclusive(path, { ok: false, created: false, reason: "项目路径无效或 Git 正在处理，请稍后重试" },
+      () => this.ensureRepo(path, options));
+  }
+
+  private async ensureRepo(
     projectPath: string,
-    options: { archived?: boolean; gitIgnore?: readonly string[]; defaultIgnore?: readonly string[] } = {},
+    options: GitWriteOptions = {},
   ): Promise<{ ok: boolean; created: boolean; reason?: string }> {
     if (options.archived) return { ok: false, created: false, reason: "项目已归档冻结，暂停 Git 操作" };
     const runtime = this.getRuntime();
@@ -366,6 +473,7 @@ export class ProjectGitService {
     const gitDir = runtime.resolve(projectAbs, ".git");
     let created = false;
     try {
+      await checkWritable(options);
       if (!runtime.existsSync(gitDir)) {
         await runtime.execGit(["init"], projectAbs);
         created = true;
@@ -380,6 +488,7 @@ export class ProjectGitService {
           await runtime.execGit(["config", "user.email", "zendian@local"], projectAbs);
         }
       }
+      if (created) await checkWritable(options);
       syncManagedGitignore(runtime, projectAbs, options.gitIgnore, options.defaultIgnore);
       return { ok: true, created };
     } catch (error) {
@@ -387,18 +496,24 @@ export class ProjectGitService {
     }
   }
 
-  async stageProjectChanges(
+  stageProjectChanges(path: string, options: GitWriteOptions = {}) {
+    return this.exclusive(path, false, () => this.stageOnce(path, options));
+  }
+
+  private async stageOnce(
     projectPath: string,
-    options: { archived?: boolean; gitIgnore?: readonly string[]; defaultIgnore?: readonly string[] } = {},
+    options: GitWriteOptions = {},
   ): Promise<boolean> {
     if (options.archived) return false;
     const runtime = this.getRuntime();
     if (!runtime) return false;
     const projectAbs = resolveProjectAbs(runtime, projectPath);
     if (!projectAbs) return false;
-    const init = await this.ensureProjectRepo(projectPath, options);
+    const init = await this.ensureRepo(projectPath, options);
     if (!init.ok) return false;
     try {
+      if ((await runtime.execGit(["ls-files", "-u"], projectAbs)).stdout) throw new Error("请先解决 Git 文件冲突");
+      await checkWritable(options);
       await runtime.execGit(["add", "-A"], projectAbs);
       return true;
     } catch {
@@ -407,10 +522,15 @@ export class ProjectGitService {
   }
 
   /** 手动提交（对应「创建检查点」）：支持提交名 + 可选备注说明。 */
-  async commitCheckpoint(
+  commitCheckpoint(path: string, title: string, options: GitWriteOptions & { notes?: string } = {}) {
+    return this.exclusive(path, { ok: false, message: "项目路径无效或 Git 正在处理，请稍后重试" },
+      () => this.commitOnce(path, title, options));
+  }
+
+  private async commitOnce(
     projectPath: string,
     title: string,
-    options: { archived?: boolean; notes?: string; gitIgnore?: readonly string[]; defaultIgnore?: readonly string[] } = {},
+    options: GitWriteOptions & { notes?: string } = {},
   ): Promise<{ ok: boolean; hash?: string; message: string }> {
     if (options.archived) return { ok: false, message: "项目已归档冻结，无法提交" };
     const cleanTitle = title.trim();
@@ -420,10 +540,12 @@ export class ProjectGitService {
     const projectAbs = resolveProjectAbs(runtime, projectPath);
     if (!projectAbs) return { ok: false, message: "项目路径无效" };
 
-    const init = await this.ensureProjectRepo(projectPath, options);
+    const init = await this.ensureRepo(projectPath, options);
     if (!init.ok) return { ok: false, message: init.reason || "无法初始化项目 Git 仓库" };
 
     try {
+      if ((await runtime.execGit(["ls-files", "-u"], projectAbs)).stdout) throw new Error("请先解决 Git 文件冲突");
+      await checkWritable(options);
       await runtime.execGit(["add", "-A"], projectAbs);
       const cached = await runtime.execGit(["diff", "--cached", "--name-only"], projectAbs);
       if (!cached.stdout.trim()) {
@@ -432,6 +554,7 @@ export class ProjectGitService {
       const args = ["commit", "-m", cleanTitle];
       const cleanNotes = options.notes?.trim();
       if (cleanNotes) args.push("-m", cleanNotes);
+      await checkWritable(options);
       await runtime.execGit(args, projectAbs);
       const hash = (await runtime.execGit(["rev-parse", "--short", "HEAD"], projectAbs)).stdout.trim();
       return { ok: true, hash, message: `已创建检查点提交 ${hash}` };
@@ -440,46 +563,105 @@ export class ProjectGitService {
     }
   }
 
-  /** 恢复项目到指定历史检查点（恢复前自动提交一份「恢复前自动备份」，可随时反悔）。 */
-  async restoreToCommit(
-    projectPath: string,
-    commitHash: string,
-    options: { archived?: boolean } = {},
-  ): Promise<{ ok: boolean; backupHash?: string; message: string }> {
-    if (options.archived) return { ok: false, message: "项目已归档冻结，请先取消归档再恢复" };
-    if (!COMMIT_HASH_RE.test(commitHash)) return { ok: false, message: "提交哈希格式无效" };
+  /** 比较当前工作树与目标，保留目标之外的新增文件。预览本身不暂存。 */
+  async previewRestore(path: string, hash: string, options: GitWriteOptions = {}): Promise<GitRestorePreview> {
     const runtime = this.getRuntime();
-    if (!runtime) return { ok: false, message: "当前平台不支持本地 Git" };
-    const projectAbs = resolveProjectAbs(runtime, projectPath);
-    if (!projectAbs || !runtime.existsSync(runtime.resolve(projectAbs, ".git"))) {
-      return { ok: false, message: "未找到项目 Git 仓库" };
+    const cwd = runtime && resolveProjectAbs(runtime, path);
+    if (!runtime || !cwd || !runtime.existsSync(runtime.resolve(cwd, ".git"))) throw new Error("未找到项目 Git 仓库");
+    if (!COMMIT_HASH_RE.test(hash)) throw new Error("检查点标识无效");
+    const git = async (...args: string[]) => (await runtime.execGit(args, cwd)).stdout;
+    const head = (await git("rev-parse", "HEAD")).trim();
+    const target = (await git("rev-parse", "--verify", hash + "^{commit}")).trim();
+    await git("merge-base", "--is-ancestor", target, head);
+    if (await git("ls-files", "-u")) throw new Error("请先解决 Git 文件冲突");
+    const changes = (await git("diff", "--no-renames", "--name-status", "-z", target, "--")).split("\0");
+    const extra = (await git("ls-files", "--others", "--exclude-standard", "-z")).split("\0").filter(Boolean);
+    const preview: GitRestorePreview = { hash: target, head, contents: "", overwrite: [], create: [], preserve: [...extra] };
+    for (let i = 0; i < changes.length - 1; i += 2) {
+      const file = changes[i + 1];
+      if (changes[i] === "A") preview.preserve.push(file);
+      else if (changes[i] === "D") preview.create.push(file);
+      else if (changes[i] === "M") preview.overwrite.push(file);
+      else throw new Error("文件类型已变化，请先手动核对");
     }
+    preview.preserve.sort();
+    for (const file of preview.create) {
+      if (runtime.existsSync(runtime.resolve(cwd, file)) ||
+          preview.preserve.some(p => file.startsWith(p + "/") || p.startsWith(file + "/"))) {
+        throw new Error("恢复路径已有其他文件，请先核对 " + file);
+      }
+    }
+    const directFile = runtime.directFile;
+    if (directFile && preview.overwrite.some(file => !directFile(cwd, file))) {
+      throw new Error("恢复范围含链接或非普通文件，请先核对");
+    }
+    if (preview.overwrite.length) preview.contents = await git("hash-object", "--no-filters", "--", ...preview.overwrite);
+    const tree = await git("ls-tree", "-r", "-z", target);
+    const affected = new Set([...preview.create, ...preview.overwrite]);
+    for (const entry of tree.split("\0")) {
+      if (affected.has(entry.slice(entry.indexOf("\t") + 1)) && !entry.startsWith("100")) {
+        throw new Error("目标检查点包含链接或非普通文件，请先核对");
+      }
+    }
+    const home = options.home;
+    for (const file of [...preview.create, ...preview.overwrite]) {
+      if (!file.endsWith(".home") || !home) continue;
+      if (file !== home.path) throw new Error("目标检查点包含其他项目主页，已停止恢复");
+      const data = JSON.parse(await git("show", target + ":" + file));
+      if (!data || data.archived || data.status === "archived" || (data.projectId ?? null) !== home.projectId) {
+        throw new Error("目标主页已归档或项目身份不一致，已停止恢复");
+      }
+    }
+    return preview;
+  }
 
+  restoreToCommit(path: string, hash: string, options: GitWriteOptions & { preview?: GitRestorePreview; beforeRestore?: (paths: string[]) => void } = {}) {
+    return this.exclusive(path, { ok: false, message: "项目路径无效或 Git 正在处理，请稍后重试" },
+      () => this.restoreOnce(path, hash, options));
+  }
+
+  private async restoreOnce(path: string, hash: string, options: GitWriteOptions & { preview?: GitRestorePreview; beforeRestore?: (paths: string[]) => void }):
+    Promise<{ ok: boolean; backupHash?: string; message: string }> {
+    let backupHash: string | undefined;
     try {
-      // 1. 先自动提交当前改动，保证可无损反悔
-      let backupHash: string | undefined;
-      await runtime.execGit(["add", "-A"], projectAbs);
-      const dirty = await runtime.execGit(["diff", "--cached", "--name-only"], projectAbs);
-      if (dirty.stdout.trim()) {
-        await runtime.execGit(["commit", "-m", `恢复前自动备份（目标 ${commitHash.slice(0, 7)}）`], projectAbs);
-        backupHash = (await runtime.execGit(["rev-parse", "--short", "HEAD"], projectAbs)).stdout.trim();
+      await checkWritable(options);
+      const runtime = this.getRuntime();
+      const cwd = runtime && resolveProjectAbs(runtime, path);
+      if (!runtime || !cwd) throw new Error("当前平台不支持本地 Git 或项目路径无效");
+      const git = async (...args: string[]) => (await runtime.execGit(args, cwd)).stdout;
+      const plan = await this.previewRestore(path, hash, options);
+      if (options.preview && JSON.stringify(options.preview) !== JSON.stringify(plan)) throw new Error("文件或检查点已变化，请重新预览");
+      const files = [...plan.create, ...plan.overwrite];
+      if (!files.length) return { ok: true, message: "目标文件与当前内容一致，无需恢复" };
+      await checkWritable(options);
+      await git("add", "-A");
+      if (await git("diff", "--cached", "--name-only")) {
+        await checkWritable(options);
+        await git("commit", "-m", "恢复前自动备份（目标 " + hash.slice(0, 7) + "）");
+        backupHash = (await git("rev-parse", "HEAD")).trim();
       }
-      // 2. 从目标提交检出全部受管文件并提交为一次新检查点，保持线性无分支历史
-      await runtime.execGit(["checkout", commitHash, "--", "."], projectAbs);
-      await runtime.execGit(["add", "-A"], projectAbs);
-      const changed = await runtime.execGit(["diff", "--cached", "--name-only"], projectAbs);
-      if (changed.stdout.trim()) {
-        await runtime.execGit(["commit", "-m", `恢复至检查点 ${commitHash.slice(0, 7)}`], projectAbs);
+      const fresh = await this.previewRestore(path, hash, options);
+      if (fresh.head !== (backupHash ?? plan.head) || fresh.contents !== plan.contents ||
+          JSON.stringify(fresh.preserve) !== JSON.stringify(plan.preserve) ||
+          JSON.stringify(fresh.create) !== JSON.stringify(plan.create) ||
+          JSON.stringify(fresh.overwrite) !== JSON.stringify(plan.overwrite)) throw new Error("备份期间文件已变化，请重新预览");
+      await checkWritable(options);
+      if (await git("status", "--porcelain", "-z")) throw new Error("工作区仍有改动，请重新预览");
+      // 只检出预览列出的路径。checkout 同时更新索引，不能再次 add -A 混入外部写入。
+      options.beforeRestore?.(files);
+      await git("--literal-pathspecs", "checkout", plan.hash, "--", ...files);
+      await checkWritable(options);
+      const staged = (await git("diff", "--cached", "--name-only", "--no-renames", "-z")).split("\0").filter(Boolean);
+      if (staged.some(file => !files.includes(file)) || await git("--literal-pathspecs", "diff", "--cached", "--name-only", plan.hash, "--", ...files)) throw new Error("暂存区出现额外改动，已停止提交，请检查工作区");
+      if (staged.length) {
+        await checkWritable(options);
+        await git("commit", "-m", "恢复至检查点 " + hash.slice(0, 7));
       }
-      return {
-        ok: true,
-        backupHash,
-        message: backupHash
-          ? `已恢复至 ${commitHash.slice(0, 7)}（原内容已备份为 ${backupHash}）`
-          : `已恢复至 ${commitHash.slice(0, 7)}`,
-      };
+      return { ok: true, backupHash, message: "已恢复至 " + hash.slice(0, 7) +
+        (backupHash ? "，原内容已备份为 " + backupHash.slice(0, 7) : "") };
     } catch (error) {
-      return { ok: false, message: `恢复失败：${error instanceof Error ? error.message : String(error)}` };
+      return { ok: false, backupHash, message: "恢复失败：" + (error instanceof Error ? error.message : String(error)) +
+        (backupHash ? "。备份 " + backupHash.slice(0, 7) : "") };
     }
   }
 
@@ -497,6 +679,8 @@ export class ProjectGitService {
     }
     const initialized = runtime.existsSync(runtime.resolve(projectAbs, ".git"));
     if (!initialized) {
+      try { await runtime.execGit(["--version"], projectAbs); }
+      catch { return { available: false, initialized, archived: !!options.archived, stagedFiles: [], unstagedFiles: [], commits: [], reason: "未检测到本地 Git，请检查安装和可执行路径" }; }
       return { available: true, initialized: false, archived: Boolean(options.archived), stagedFiles: [], unstagedFiles: [], commits: [] };
     }
 

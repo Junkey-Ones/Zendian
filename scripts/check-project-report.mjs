@@ -41,3 +41,51 @@ assert((await h.generateMarkdownReport('项目', planned, options)).includes('(�
 assert.equal(JSON.parse(await h.generateJsonReport('项目', planned, options)).tasks[0].startDate, '2026-12-30');
 console.log('✓ Markdown、CSV 与 JSON 报告保留跨年计划开始日');
 console.log('✓ 显示名称不会成为导出路径，重复报告不覆盖，CSV 文本、标签和路径统一转义');
+
+// Exercise the production menu callbacks without touching the user's vault.
+{
+  const viewSource = fs.readFileSync('src/homepage/ProjectConsoleView.ts','utf8');
+  const tree = ts.createSourceFile('ProjectConsoleView.ts',viewSource,ts.ScriptTarget.Latest,true);
+  const view = tree.statements.find(node=>ts.isClassDeclaration(node)&&node.name?.text==='ProjectConsoleView');
+  const menuMethods = view.members.filter(node=>['captureExportTarget','showProjectActions'].includes(node.name?.getText(tree)));
+  const compiled = ts.transpileModule(`class Console { ${menuMethods.map(node=>node.getText(tree)).join('\n')} };return Console;`,
+    {compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText;
+  let menu;
+  class Menu {
+    rows = new Map();
+    setUseNativeMenu(){return this;}
+    setParentElement(){return this;}
+    addSeparator(){}
+    addItem(build){
+      let title;
+      build({setTitle(value){title=value;return this;},setIcon(){return this;},onClick:callback=>this.rows.set(title,callback)});
+    }
+    onHide(callback){this.hide=callback;}
+    showAtPosition(){menu=this;}
+  }
+  const Console=new Function('Menu','Notice','computeArchiveTargetPath',compiled)(Menu,class {},()=>true);
+  const calls=[],file={path:'项目/项目主页.home'};
+  const panel=Object.assign(new Console(),{
+    app:{vault:{getAbstractFileByPath:()=>file}},file,projPath:'项目',fileEpoch:1,data:{projectId:'A'},
+    exportProject:format=>calls.push(format),openPackageExport:()=>calls.push('package'),
+  });
+  const anchor={isConnected:true,ownerDocument:{activeElement:{}},getAttribute(){},setAttribute(){},getClientRects:()=>[{}],getBoundingClientRect:()=>({})};
+  panel.showProjectActions(anchor);
+  assert.deepEqual([...menu.rows.keys()],['项目属性','导出 Markdown 报告','导出 JSON 数据','导出 CSV 表格','导出项目迁移包…','归档项目']);
+  const pick=menu.rows.get('导出 JSON 数据');
+  menu.hide();pick();pick();
+  assert.deepEqual(calls,['json']);
+  panel.showProjectActions(anchor);
+  panel.fileEpoch++;
+  menu.rows.get('导出 CSV 表格')();
+  panel.showProjectActions(anchor);
+  panel.data.projectId='B';
+  menu.rows.get('导出项目迁移包…')();
+  panel.showProjectActions(anchor);
+  menu.hide();await Promise.resolve();
+  menu.rows.get('导出 Markdown 报告')();
+  assert.deepEqual(calls,['json']);
+  await assert.rejects(()=>h.exportToFile('项目','项目/过期.md',{},()=>false),/已变化/);
+  assert(!disk.has('项目/过期.md'));
+  console.log('✓ 项目更多四种导出直达、选择只执行一次、取消/换页/换身份/写入前失效不导出');
+}

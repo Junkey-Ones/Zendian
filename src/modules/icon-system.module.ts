@@ -6,7 +6,7 @@
 import { getIcon, requestUrl } from "obsidian";
 import type { IFeatureModule, ModuleContext } from "../types/module.types";
 import type { PluginSettings } from "../types/settings.types";
-import { IconPickerModal } from "../ui/icon-picker-modal";
+import { IconPicker } from "../ui/icon-picker-modal";
 import { getPluginDataPath } from "../utils/plugin-paths";
 import { normalizeSvgIconColors, parseSafeSvg } from "../utils/safe-svg";
 
@@ -55,6 +55,7 @@ export class IconSystemModule implements IFeatureModule {
   private compiledRules: { regex: RegExp; iconId: string; color?: string }[] = [];
   private customIcons: Record<string, string> = {};
   private installedLibraries: string[] = [];
+  private readonly picker = new IconPicker();
   private ctx!: ModuleContext;
   private iconsRoot = "";
   private eventRefs: Array<() => void> = [];
@@ -74,6 +75,7 @@ export class IconSystemModule implements IFeatureModule {
   }
 
   unload(): void {
+    this.picker.close();
     this.removeStyle();
     this.disconnectObserver();
     this.stopPolling();
@@ -86,6 +88,7 @@ export class IconSystemModule implements IFeatureModule {
   onSettingsChanged(changedKeys: string[], settings: PluginSettings): void {
     if (changedKeys.includes("iconSystem")) {
       this.syncSettings(settings.iconSystem);
+      if (!this.enabled || !this.customEnabled) this.picker.close();
       this.apply();
       if (this.enabled) {
         this.removeAllIcons();
@@ -258,28 +261,35 @@ export class IconSystemModule implements IFeatureModule {
   private registerFileMenu(): void {
     const ref = this.ctx.app.workspace.on("file-menu", (menu, file) => {
       if (!this.enabled || !this.customEnabled) return;
-      if (!("path" in file)) return;
-
-      const filePath = (file as any).path as string;
-
+      const filePath = file.path;
+      const doc = activeDocument;
+      const trigger = doc.querySelector<HTMLElement>(`${EXPLORER} [data-path="${CSS.escape(filePath)}"]`)
+        ?? doc.activeElement as HTMLElement ?? doc.body;
+      const valid = () => this.enabled && this.customEnabled && file.path === filePath &&
+        this.ctx.app.vault.getAbstractFileByPath(filePath) === file;
       menu.addItem((item) => {
-        item
-          .setTitle("自定义图标")
-          .setIcon("image")
-          .onClick(() => {
-            const libraries = ["Lucide", ...this.installedLibraries];
-            new IconPickerModal(this.ctx.app, libraries, async (iconId) => {
-              if (iconId === null) {
-                delete this.customIcons[filePath];
-              } else {
-                this.customIcons[filePath] = iconId;
+        item.setTitle("自定义图标").setIcon("image").onClick(() => {
+          if (!valid()) return;
+          const settings = this.ctx.getSettings();
+          const current = settings.iconSystem.customIcons[filePath];
+          this.picker.open(this.ctx.app, {
+            trigger, current, subtitle: filePath, reset: current ? "恢复默认" : undefined,
+            newWindow: settings.mobile.openPanelsInNewWindow ?? true,
+            libraries: () => this.ctx.getSettings().iconSystem.installedLibraries,
+            choose: async iconId => {
+              const latest = this.ctx.getSettings().iconSystem;
+              if (!valid() || latest.customIcons[filePath] !== current) {
+                throw new Error("文件位置或图标已变化，请重新选择");
               }
-              await this.ctx.updateSettings({
-                iconSystem: { ...this.ctx.getSettings().iconSystem, customIcons: this.customIcons },
-              });
-              this.refreshIcon(filePath);
-            }).open();
+              if (iconId === current) return;
+              const customIcons = { ...latest.customIcons };
+              if (iconId === null) delete customIcons[filePath];
+              else customIcons[filePath] = iconId;
+              await this.ctx.updateSettings({ iconSystem: { ...latest, customIcons } });
+              if (valid()) this.refreshIcon(filePath);
+            },
           });
+        });
       });
     });
     this.eventRefs.push(() => this.ctx.app.workspace.offref(ref));

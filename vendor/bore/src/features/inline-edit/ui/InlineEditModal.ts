@@ -1,8 +1,8 @@
 import { StateEffect, StateField, type Text } from '@codemirror/state';
 import type { DecorationSet } from '@codemirror/view';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
-import type { App, Component, Editor, MarkdownView } from 'obsidian';
-import { Notice } from 'obsidian';
+import type { App, Component, Editor } from 'obsidian';
+import { MarkdownView, Notice } from 'obsidian';
 
 import type { InlineEditService } from '@/core/auxiliary/InlineEditService';
 import type { CursorContext } from '@/core/prompt/editorContext';
@@ -264,28 +264,36 @@ export class InlineEditModal {
   async openAndWait(): Promise<InlineEditDecision> {
     // Use the editor/view provided by Obsidian's editorCallback.
     // This avoids timing issues during leaf/view transitions (e.g., navigating via Search in the same tab).
-    let editor = this.editor;
-    let editorView = getEditorView(editor);
+    const editor = this.editor;
+    const editorView = getEditorView(editor);
+    const file = this.view.file;
+    const current = () => !!file && this.view.file === file && file.path === this.notePath
+      && this.view.editor === editor && getEditorView(editor) === editorView
+      && this.view.getMode() === 'source'
+      && this.app.workspace.getActiveViewOfType(MarkdownView) === this.view
+      && this.app.vault.getAbstractFileByPath(this.notePath) === file;
 
-    // Fallback: in rare cases Obsidian may re-initialize the editor between callback and modal open.
-    if (!editorView) {
-      editor = this.view.editor;
-      editorView = getEditorView(editor);
-    }
-
-    if (!editorView) {
+    if (!editorView || !current() || editorView.state.readOnly) {
       new Notice(t('inlineEdit.editorUnavailable'));
       return { decision: 'reject' };
     }
 
     const sourceDoc = editorView.state.doc;
+    const selection = editorView.state.selection;
+    const selected = editor.getSelection();
     const providerContext = resolveInlineEditProviderContext(this.host);
+    if (!ProviderRegistry.isEnabled(providerContext.providerId, this.host.settings)) {
+      new Notice(t('inlineEdit.modelUnavailable'));
+      return { decision: 'reject' };
+    }
     return new Promise((resolve) => {
       let opening: InlineEditOpening;
       const finish = (result: InlineEditDecision) => {
         if (opening.phase === 'settled') return;
         if (opening.phase === 'starting') opening.releaseEditor();
         opening = { phase: 'settled' };
+        this.app.workspace.offref(active);
+        this.app.workspace.offref(opened);
         releaseOwner?.();
         resolve(result);
       };
@@ -302,12 +310,17 @@ export class InlineEditModal {
         return;
       }
       opening = { phase: 'starting', releaseEditor: onInlineEditEditorDestroyed(editorView, close) };
+      const check = () => { if (!current()) close(); };
+      const active = this.app.workspace.on('active-leaf-change', check);
+      const opened = this.app.workspace.on('file-open', check);
       void ProviderWorkspaceRegistry.ensureInitialized(
         this.host.providerHost,
         providerContext.providerId,
       ).then(() => {
         if (opening.phase !== 'starting') return;
-        if (editorView.state.doc !== sourceDoc) {
+        if (!current() || editorView.state.readOnly || editorView.state.doc !== sourceDoc
+          || !editorView.state.selection.eq(selection) || editor.getSelection() !== selected
+          || !ProviderRegistry.isEnabled(providerContext.providerId, this.host.settings)) {
           new Notice(t('inlineEdit.stale'));
           close();
           return;
@@ -322,6 +335,7 @@ export class InlineEditModal {
           this.notePath,
           finish,
           providerContext,
+          current,
         );
         opening.releaseEditor();
         opening = { phase: 'shown', session };
@@ -396,6 +410,7 @@ export class InlineEditSession {
     private notePath: string,
     private resolve: (result: InlineEditDecision) => void,
     providerContext: InlineEditProviderContext,
+    private readonly current: () => boolean = () => true,
   ) {
     const { modelOverride, providerId, reasoningOverride } = providerContext;
     this.#inlineEdit = { providerId, service: ProviderRegistry.createInlineEditService(host.providerHost, providerId) };
@@ -434,7 +449,17 @@ export class InlineEditSession {
     };
   }
 
+  private stopTransition?: () => void;
+
+  #watchProvider(): void {
+    this.stopTransition?.();
+    this.stopTransition = this.host.providerHost.executionLifecycleRegistry.registerTransitionHook(
+      this.#inlineEdit.providerId, { beforeTransition: () => this.close() },
+    );
+  }
+
   show() {
+    this.#watchProvider();
     this.releaseMentionCacheEvents ??= this.mentionDataProvider.register(this.app.vault);
     this.releaseEditorLifetime = onInlineEditEditorDestroyed(this.editorView, () => {
       this.#close('editor-destroyed');
@@ -494,6 +519,10 @@ export class InlineEditSession {
     this.selectionListener = (e: Event) => {
       const target = e.target as Node | null;
       if (target && this.inputEl && (target === this.inputEl || this.inputEl.contains(target))) {
+        return;
+      }
+      if (!this.current() || this.editorView.state.doc !== this.source.doc) {
+        this.#rejectStaleSource();
         return;
       }
       const prevFrom = this.source.from;
@@ -711,15 +740,17 @@ export class InlineEditSession {
    */
   async #runPickedProvider(): Promise<boolean> {
     const providerId = this.pickedProviderId;
+    if (this.#isSettled || !this.current() || !ProviderRegistry.isEnabled(providerId, this.host.settings)) return false;
     if (providerId === this.#inlineEdit.providerId) return true;
     // The registry shares a start in flight and retries a failed one.
     const started = await this.#startProvider(providerId);
     if (this.#isSettled) return false;
     if (providerId !== this.pickedProviderId) return this.#runPickedProvider();
-    if (!started) return false;
+    if (!started || !this.current() || !ProviderRegistry.isEnabled(providerId, this.host.settings)) return false;
     if (providerId !== this.#inlineEdit.providerId) {
       this.#inlineEdit.service.end();
       this.#inlineEdit = { providerId, service: ProviderRegistry.createInlineEditService(this.host.providerHost, providerId) };
+      this.#watchProvider();
       this.inputResources?.bindProvider(providerId);
     }
     return true;
@@ -1103,7 +1134,14 @@ export class InlineEditSession {
 
     this.#phase = { name: 'settled' };
     this.cleanup();
-    this.editor.replaceRange(proposal.text, from, to);
+    try {
+      if (!this.#isSourceUnchanged()) throw new Error('stale');
+      this.editor.replaceRange(proposal.text, from, to);
+    } catch {
+      new Notice(t('inlineEdit.stale'));
+      this.resolve({ decision: 'reject' });
+      return;
+    }
     this.#focusEditor();
     this.resolve({ decision: 'accept', editedText: proposal.text });
   }
@@ -1139,6 +1177,8 @@ export class InlineEditSession {
   }
 
   private cleanup(options?: { editorDestroyed?: boolean }) {
+    this.stopTransition?.();
+    this.stopTransition = undefined;
     this.releaseMentionCacheEvents?.();
     this.releaseMentionCacheEvents = null;
     this.releasePreviews();
@@ -1158,7 +1198,13 @@ export class InlineEditSession {
   }
 
   #isSourceUnchanged(): boolean {
-    return this.editorView.state.doc === this.source.doc;
+    const { doc, from, to } = this.source;
+    if (!this.current() || this.editorView.state.readOnly || this.editorView.state.doc !== doc
+      || !ProviderRegistry.isEnabled(this.pickedProviderId, this.host.settings)) return false;
+    const offset = (pos: { line: number; ch: number }) => doc.line(pos.line + 1).from + pos.ch;
+    if (this.source.mode === 'cursor') return offset(this.editor.getCursor()) === from;
+    return offset(this.editor.getCursor('from')) === from && offset(this.editor.getCursor('to')) === to
+      && this.editor.getSelection() === this.source.selectedText;
   }
 
   #rejectStaleSource(): void {
@@ -1186,7 +1232,7 @@ export class InlineEditSession {
   }
 
   #focusEditor(): void {
-    this.editorView.focus();
+    if (this.current()) this.editorView.focus();
   }
 
   private handleKeydown(e: KeyboardEvent) {

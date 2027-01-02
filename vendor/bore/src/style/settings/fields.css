@@ -127,8 +127,7 @@
   input[type="text"].claudian-settings-cli-path-input,
   textarea.claudian-settings-env-textarea,
   textarea.claudian-agent-skill-instructions,
-  .claudian-deepseek-preset-plugins textarea,
-  .claudian-env-snippet-control textarea
+  .claudian-deepseek-preset-plugins textarea
 ) {
   font-family: var(--font-monospace);
   font-size: var(--font-ui-smaller);

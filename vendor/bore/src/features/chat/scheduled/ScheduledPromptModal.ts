@@ -1,4 +1,4 @@
-import { Notice, Scope, setIcon } from 'obsidian';
+import { Notice, setIcon } from 'obsidian';
 
 import type { NewSessionRecipient } from '@/core/messaging/MailboxFile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
@@ -10,7 +10,6 @@ import { SendTimePicker } from '@/features/chat/scheduled/SendTimePicker';
 import { ScheduledMessageGoneError } from '@/features/chat/session-messaging/ScheduledMessages';
 import type { ListedTask } from '@/features/chat/session-messaging/ScheduledTasks';
 import { t } from '@/i18n/i18n';
-import { AccessibleModal } from '@/shared/modals/AccessibleModal';
 import { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
 const DEFAULT_MINUTES = 9 * 60;
@@ -19,12 +18,30 @@ const PICKER_CLASSES = 'claudian-input-toolbar claudian-inline-menu-layer claudi
 
 let nextLetterId = 0;
 
+interface Draft {
+  title: string;
+  text: string;
+  at: Date;
+  repeat: ListedTask['repeat'];
+  recipientId: string | null;
+  newSession: NewSessionRecipient;
+  revision: string;
+}
+
+// Only implicit dismissal keeps a draft, scoped to the host and original task revision.
+const drafts = new WeakMap<ChatFeatureHost, Map<string, Draft>>();
+const pending = new WeakMap<ChatFeatureHost, Set<string>>();
+
 /** Writes a prompt for later, or changes one, as a letter: who it goes to, when, and what it says. */
-export class ScheduledPromptModal extends AccessibleModal {
+export class ScheduledPromptModal {
   private readonly id = `claudian-letter-${nextLetterId++}`;
   private readonly menus = new ToolbarMenuGroup();
-  /** Escape leaves an open menu before it leaves the letter. */
-  private readonly menuScope = new Scope(this.scope);
+  private draft?: Draft;
+  private done = false;
+  private disposed = false;
+  private close!: () => void;
+  private readonly key: string;
+  private readonly revision: string;
   private headEl!: HTMLElement;
   private titleInput!: HTMLInputElement;
   private recipientPicker!: RecipientPicker;
@@ -46,60 +63,92 @@ export class ScheduledPromptModal extends AccessibleModal {
     private readonly createRecipientPicker: CreateRecipientPicker,
     private readonly scheduled?: ListedTask,
   ) {
-    super(host.app);
-    this.scope.register(['Mod'], 'Enter', () => {
-      void this.save();
-      return false;
-    });
-    this.menuScope.register([], 'Escape', () => {
-      if (!this.menus.closeOpenMenu('escape')) this.close();
-      return false;
-    });
+    this.key = scheduled ? 'schedule:edit:' + scheduled.id : 'schedule:new';
+    this.revision = JSON.stringify(scheduled ?? null);
   }
 
-  onOpen(): void {
-    // Hidden, but it names the letter and its text. Obsidian would show an `aria-label` as a tooltip over them.
-    this.setTitle(t('chat.scheduled.prompt'));
-    this.modalEl.addClass('claudian-letter');
-    this.app.keymap.pushScope(this.menuScope);
-    this.headEl = this.contentEl.createDiv({ cls: 'claudian-letter-head' });
+  open(trigger: HTMLElement): void {
+    if (pending.get(this.host)?.has(this.key)) return;
+    if (!this.host.openBorePanel) {
+      new Notice(t('chat.scheduled.saveFailed'));
+      return;
+    }
+    void this.host.openBorePanel({
+      kind: 'schedule', key: this.key, title: t(this.scheduled ? 'chat.scheduled.prompt' : 'chat.scheduled.add'), trigger,
+      mount: (main, actions, close) => this.mount(main, actions, close),
+      dispose: () => this.dispose(),
+    }).then(() => {
+      // Obsidian may reset focus while revealing a new window. Never move it off another control.
+      const initial = this.scheduled ? this.textArea : this.titleInput;
+      if (!initial || initial.ownerDocument === trigger.ownerDocument) return;
+      trigger.ownerDocument.defaultView?.setTimeout(() => {
+        const doc = initial.ownerDocument;
+        if (!this.disposed && initial.isConnected && doc.activeElement === doc.body) {
+          initial.focus({ preventScroll: true });
+        }
+      }, 250);
+    }).catch(() => new Notice(t('chat.scheduled.saveFailed')));
+  }
+
+  private mount(main: HTMLElement, actions: HTMLElement, close: () => void): () => boolean {
+    this.close = close;
+    const draft = drafts.get(this.host)?.get(this.key);
+    if (draft?.revision === this.revision) this.draft = draft;
+    this.headEl = main.createDiv({ cls: 'claudian-letter-head' });
     const fields = this.headEl.createDiv({ cls: 'claudian-letter-fields' });
     this.buildTitle(fields);
     this.buildRecipient(fields);
     const time = this.createRow(fields, 'time', t('chat.scheduled.send'));
     this.timePicker = new SendTimePicker({
-      keymap: this.app.keymap,
       rowEl: time.rowEl,
       labelEl: time.labelEl,
       stampHostEl: this.headEl.createDiv({ cls: 'claudian-letter-stamp-host' }),
-      at: this.scheduled?.at ? new Date(this.scheduled.at) : atMinutes(localDay(new Date(), 1), DEFAULT_MINUTES),
-      repeat: this.scheduled?.repeat,
+      at: this.draft?.at ?? (this.scheduled?.at ? new Date(this.scheduled.at) : atMinutes(localDay(new Date(), 1), DEFAULT_MINUTES)),
+      repeat: this.draft ? this.draft.repeat : this.scheduled?.repeat,
       busyDays: this.findBusyDays(),
       onChange: () => this.syncTime(),
     });
-    this.textArea = this.contentEl.createEl('textarea', {
+    this.textArea = main.createEl('textarea', {
       cls: 'claudian-letter-body',
-      attr: { rows: '6', 'aria-labelledby': this.titleEl.id, placeholder: t('chat.scheduled.placeholder') },
+      attr: { rows: '6', 'aria-label': t('chat.scheduled.prompt'), placeholder: t('chat.scheduled.placeholder') },
     });
-    this.textArea.value = this.scheduled?.message.text ?? '';
+    this.textArea.value = this.draft?.text ?? this.scheduled?.message.text ?? '';
     this.textArea.addEventListener('input', () => this.syncTime());
-    this.buildFooter();
+    this.buildFooter(actions);
     this.syncRecipient();
     this.syncTime();
-    (this.scheduled ? this.textArea : this.titleInput).focus();
+    const initial = this.scheduled ? this.textArea : this.titleInput;
+    initial.focus();
+    const inputs: HTMLElement[] = [this.textArea, this.titleInput];
+    for (const field of inputs) {
+      field.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing || event.repeat || !(event.metaKey || event.ctrlKey)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void this.save();
+      });
+    }
+    return () => this.saving || this.timePicker.close(true) || this.menus.closeOpenMenu('escape');
   }
 
-  /** A save that has started still counts, so the letter stays until it succeeds, or fails with the text kept. */
-  close(): void {
-    if (!this.saving) super.close();
-  }
-
-  onClose(): void {
-    this.timePicker.close(false);
-    this.menus.destroy();
-    this.recipientPicker.dispose();
-    this.app.keymap.popScope(this.menuScope);
-    this.contentEl.empty();
+  private dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    try {
+      if (!this.done && this.textArea && (this.titleInput.value || this.textArea.value)) {
+        const cache = drafts.get(this.host) ?? new Map<string, Draft>();
+        drafts.set(this.host, cache);
+        cache.set(this.key, {
+          title: this.titleInput.value, text: this.textArea.value, revision: this.revision,
+          at: this.timePicker.at, repeat: this.timePicker.repeat,
+          recipientId: this.recipientPicker.value, newSession: this.readNewSession(),
+        });
+      } else drafts.get(this.host)?.delete(this.key);
+    } finally {
+      this.timePicker?.close(false);
+      this.menus.destroy();
+      this.recipientPicker?.dispose();
+    }
   }
 
   private createRow(parent: HTMLElement, name: string, label: string): { rowEl: HTMLElement; labelEl: HTMLElement } {
@@ -114,7 +163,7 @@ export class ScheduledPromptModal extends AccessibleModal {
       cls: 'claudian-letter-field claudian-letter-title',
       attr: { type: 'text', required: 'true', 'aria-labelledby': labelEl.id, placeholder: t('chat.scheduled.taskTitlePlaceholder') },
     });
-    this.titleInput.value = this.scheduled?.title ?? '';
+    this.titleInput.value = this.draft?.title ?? this.scheduled?.title ?? '';
     this.titleInput.addEventListener('input', () => this.syncTime());
   }
 
@@ -124,11 +173,11 @@ export class ScheduledPromptModal extends AccessibleModal {
       el: rowEl.createDiv({ cls: PICKER_CLASSES }),
       labelEl,
       menus: this.menus,
-      recipientId: this.scheduled && 'recipientId' in this.scheduled ? this.scheduled.recipientId : null,
+      recipientId: this.draft ? this.draft.recipientId : this.scheduled && 'recipientId' in this.scheduled ? this.scheduled.recipientId : null,
       onChange: () => this.syncRecipient(),
     });
 
-    const saved = this.scheduled && 'newSession' in this.scheduled ? this.scheduled.newSession : undefined;
+    const saved = this.draft ? this.draft.newSession : this.scheduled && 'newSession' in this.scheduled ? this.scheduled.newSession : undefined;
     this.newSessionEl = fields.createDiv();
     const model = this.createRow(this.newSessionEl, 'model', t('chat.modelPicker.model'));
     this.sessionPicker = new NewSessionPicker(model.rowEl.createDiv({ cls: PICKER_CLASSES }), this.host, this.menus, saved);
@@ -139,15 +188,14 @@ export class ScheduledPromptModal extends AccessibleModal {
     this.projectPicker = new ProjectPicker(project.rowEl.createDiv({ cls: PICKER_CLASSES }), project.labelEl, projects, this.menus, saved?.projectId);
   }
 
-  private buildFooter(): void {
-    const footer = this.contentEl.createDiv({ cls: 'claudian-letter-footer' });
+  private buildFooter(footer: HTMLElement): void {
     const status = footer.createDiv({ cls: 'claudian-letter-status' });
     this.noteEl = status.createDiv();
     this.errorEl = status.createDiv({ cls: 'claudian-letter-error', attr: { role: 'alert', id: `${this.id}-error` } });
     this.cancelButton = footer.createEl('button', {
       cls: 'claudian-letter-cancel', text: t('common.cancel'), attr: { type: 'button' },
     });
-    this.cancelButton.addEventListener('click', () => this.close());
+    this.cancelButton.addEventListener('click', () => { if (!this.saving) { this.done = true; this.close(); } });
     this.saveButton = footer.createEl('button', { cls: 'mod-cta claudian-letter-save', attr: { type: 'button' } });
     setIcon(this.saveButton.createSpan({ attr: { 'aria-hidden': 'true' } }), 'send');
     this.saveButton.createSpan({ text: t(this.scheduled ? 'common.save' : 'chat.scheduled.schedule') });
@@ -166,7 +214,7 @@ export class ScheduledPromptModal extends AccessibleModal {
   private syncTime(): void {
     const { hasPassed } = this;
     const staysPaused = this.scheduled?.at === null && this.timePicker.repeat !== undefined;
-    this.noteEl.setText(hasPassed ? '' : staysPaused ? t('chat.scheduled.paused')
+    this.noteEl.setText(this.host.scheduledPrompts.isBlocked?.() ? t('chat.scheduled.blocked') : hasPassed ? '' : staysPaused ? t('chat.scheduled.paused')
       : t('chat.scheduled.sendsIn', { when: formatTimeUntil(this.timePicker.at) }));
     const error = hasPassed ? t('chat.scheduled.passed') : '';
     // Set only when it changes, since setting it announces it again.
@@ -176,7 +224,7 @@ export class ScheduledPromptModal extends AccessibleModal {
   }
 
   private syncSaveButton(): void {
-    this.saveButton.disabled = this.saving || this.hasPassed || !this.titleInput.value.trim() || !this.textArea.value.trim();
+    this.saveButton.disabled = !!this.host.scheduledPrompts.isBlocked?.() || this.saving || this.hasPassed || !this.titleInput.value.trim() || !this.textArea.value.trim();
   }
 
   private findBusyDays(): ReadonlySet<number> {
@@ -193,12 +241,20 @@ export class ScheduledPromptModal extends AccessibleModal {
   }
 
   private async save(): Promise<void> {
+    if (this.disposed || this.done || this.saving) return;
     this.syncTime();
     if (this.saveButton.disabled) return;
+    const commits = pending.get(this.host) ?? new Set<string>();
+    if (commits.has(this.key)) return;
+    pending.set(this.host, commits);
+    commits.add(this.key);
     this.setSaving(true);
     const recipientId = this.recipientPicker.value;
     const { repeat } = this.timePicker;
     try {
+      if (this.scheduled && JSON.stringify(this.host.scheduledPrompts.list().find(task => task.id === this.scheduled?.id)) !== this.revision) {
+        throw new ScheduledMessageGoneError();
+      }
       await this.host.scheduledPrompts.save({
         title: this.titleInput.value.trim(),
         text: this.textArea.value.trim(),
@@ -206,11 +262,15 @@ export class ScheduledPromptModal extends AccessibleModal {
         ...(recipientId === null ? { newSession: this.readNewSession() } : { recipientId }),
       }, this.scheduled?.id);
       this.saving = false;
-      this.close();
+      this.done = true;
+      drafts.get(this.host)?.delete(this.key);
+      if (!this.disposed) this.close();
     } catch (error) {
       // The letter stays open, so what the user wrote is not lost.
-      this.setSaving(false);
+      if (!this.disposed) this.setSaving(false);
       new Notice(t(error instanceof ScheduledMessageGoneError ? 'chat.scheduled.gone' : 'chat.scheduled.saveFailed'));
+    } finally {
+      commits.delete(this.key);
     }
   }
 

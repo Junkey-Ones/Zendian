@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { type Profile, type ProfileInput, type ProfileLookup, type ProfileMove, ProfileNameError, type Profiles } from '@/core/types/Profile';
+import { type Profile, ProfileChangedError, type ProfileInput, type ProfileLookup, type ProfileMove, ProfileNameError, type Profiles } from '@/core/types/Profile';
 import type { ClaudianSettings } from '@/core/types/settings';
 import { SerialQueue } from '@/utils/SerialQueue';
 
@@ -38,8 +38,13 @@ export class ProfileService implements Profiles {
     return match ? { status: 'found', profile: match } : { status: 'missing' };
   }
 
-  save(input: ProfileInput): Promise<Profile> {
+  save(input: ProfileInput, expected?: Profile): Promise<Profile> {
     return this.#queue.run(async () => {
+      // Recheck the exact source inside the serial queue, including copies and external edits.
+      if (expected && ((input.id !== undefined && expected.id !== input.id) ||
+          this.get(expected.id) !== expected || !await this.store.matches(expected))) {
+        throw new ProfileChangedError();
+      }
       const name = input.name.trim();
       if (!name) throw new ProfileNameError('required');
       const existing = this.lookupByName(name);

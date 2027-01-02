@@ -43,6 +43,7 @@ export function createTabRuntimeCallbacks(
   };
   return {
     getProviderCatalogConfig: tab => commandDiscovery.getProviderCatalogConfig(tab),
+    captureActiveTab: runtime => membership.captureActiveTab(runtime),
     isRuntimeLive: runtime => membership.isTabAlive(runtime),
     forkRequestCallback: (forkContext) => {
       const sourceTab = liveRuntime();

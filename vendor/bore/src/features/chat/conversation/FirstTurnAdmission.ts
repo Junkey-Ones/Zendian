@@ -50,6 +50,11 @@ export class FirstTurnAdmission {
     const { state } = this.deps;
     const linkedContent = this.deps.getLinkedContentController();
     const creation = state.currentConversationId ? null : linkedContent.beginSubmission();
+    // An empty native segment does not start a new logical conversation. Its provider
+    // must not silently receive a previous segment's frozen Linked content.
+    const existing = state.currentConversationId && this.deps.host.projects?.captureScope && !transcriptBeforeTurn.some(isCanonicalUserMessage)
+      ? this.deps.host.getConversationMetadata(state.currentConversationId) : null;
+    const continued = !!(existing?.boreSegment || existing?.boreTranscripts || existing?.boreArchive);
     // The draft context freezes with the Linked content at first input.
     const context = creation ? this.deps.conversationController.freezeDraftContext() : null;
 
@@ -65,7 +70,7 @@ export class FirstTurnAdmission {
         });
       },
       titleFirstTurn: async () => {
-        if (state.messages.length !== 1 || !state.currentConversationId) return;
+        if (continued || state.messages.length !== 1 || !state.currentConversationId) return;
         if(this.deps.host.getConversationSummary(state.currentConversationId)?.boreKind==='steward')return;
         const firstUserMessage = state.messages.find(message => message.role === 'user');
         if (!firstUserMessage) return;
@@ -77,7 +82,7 @@ export class FirstTurnAdmission {
           this.deps.conversationController.releaseDraftContext();
         }
       },
-      bind: request => this.#bindLinkedContent(request, { isCompact, creation, transcriptBeforeTurn }),
+      bind: request => this.#bindLinkedContent(request, { isCompact, creation, transcriptBeforeTurn, continued }),
     };
   }
 
@@ -90,11 +95,12 @@ export class FirstTurnAdmission {
     request: ChatTurnRequest,
     admission: {
       isCompact: boolean;
+      continued: boolean;
       creation: LinkedContentSubmissionToken | null;
       transcriptBeforeTurn: readonly ChatMessage[];
     },
   ): ChatTurnRequest {
-    const isFirstTurn = !admission.isCompact && !admission.transcriptBeforeTurn.some(isCanonicalUserMessage);
+    const isFirstTurn = !admission.continued && !admission.isCompact && !admission.transcriptBeforeTurn.some(isCanonicalUserMessage);
     const frozenPath = admission.creation
       ? admission.creation.path
       : this.deps.getLinkedContentController().getSnapshot().path;

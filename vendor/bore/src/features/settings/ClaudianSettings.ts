@@ -27,7 +27,7 @@ import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWrit
 import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
 import { frameSettingsGroups } from '@/shared/settings/SettingsGroups';
 
-type SettingsTabId = 'sessions' | 'steward' | 'advanced' | 'general' | 'providers' | 'profiles' | 'skills';
+type SettingsTabId = 'memory' | 'sessions' | 'steward' | 'advanced' | 'general' | 'providers' | 'profiles' | 'skills';
 
 /** Display options with a few fixed values, shown as buttons. */
 type DisplayChoice = Exclude<DisplayOption, 'chatFontScale' | 'pluginRenderedFenceLanguages'>;
@@ -77,7 +77,10 @@ export class ClaudianSettingTab extends PluginSettingTab {
     });
   }
 
-  stewardPanel?:(container:HTMLElement)=>void;
+  private readonly stewardControls=new CommittedControls();
+  memoryPanel?:(container:HTMLElement)=>()=>void;
+  private closeMemory?:()=>void;
+  stewardPanel?:(container:HTMLElement,controls:CommittedControls)=>void;
   private mounted?: HTMLElement;
   private cleanup?: () => void;
 
@@ -127,7 +130,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     setLocale(this.host.settings.locale as Locale);
 
     const providerTabs = ProviderRegistry.getRegisteredProviderIds();
-    const tabIds: SettingsTabId[] = native ? ['general','providers','profiles','skills','sessions','steward','advanced'] : ['general','providers','profiles','skills'];
+    const tabIds: SettingsTabId[] = native ? ['general','providers','profiles','skills','sessions','steward','memory','advanced'] : ['general','providers','profiles','skills'];
     const preferredProvider = providerTabs.includes(this.host.settings.settingsProvider)
       ? this.host.settings.settingsProvider
       : providerTabs[0] ?? null;
@@ -229,9 +232,9 @@ export class ClaudianSettingTab extends PluginSettingTab {
       }
     };
     for (const id of tabIds) {
-      const labels={general:'通用',providers:'提供商',profiles:'配置档',skills:'技能',sessions:'会话',steward:'管家',advanced:'高级'};
+      const labels={general:'通用',providers:'提供商',profiles:'配置档',skills:'技能',sessions:'会话',steward:'管家',memory:'记忆',advanced:'高级'};
       const label = (native&&this.host.settings.locale==='zh-CN')?labels[id]:
-        id==='sessions'?'Sessions':id==='steward'?'Steward':id==='advanced'?t('settings.advanced'):t(`settings.tabs.${id}`);
+        id==='memory'?'Memory':id==='sessions'?'Sessions':id==='steward'?'Steward':id==='advanced'?t('settings.advanced'):t(`settings.tabs.${id}`);
       const button = tabBar.createEl('button', {
         cls: native ? 'zd-settings-subtab' : `claudian-settings-tab${id === this.activeTab ? ' claudian-settings-tab--active' : ''}`,
         text: label,
@@ -240,13 +243,15 @@ export class ClaudianSettingTab extends PluginSettingTab {
       if(native){
         button.addClass('zd-settings-subtab');
         button.empty();
-        setIcon(button.createSpan({cls:'zd-settings-subtab-icon'}),{general:'house',providers:'cpu',profiles:'layout-grid',skills:'layers',sessions:'messages-square',steward:'bot',advanced:'settings'}[id]);
+        setIcon(button.createSpan({cls:'zd-settings-subtab-icon'}),{general:'house',providers:'cpu',profiles:'layout-grid',skills:'layers',sessions:'messages-square',steward:'bot',memory:'brain',advanced:'settings'}[id]);
         button.createSpan({text:label});
       }
       button.addEventListener('click', () => {
         void this.textEdits.flush();
         panel.skills?.flush();
         for (const details of containerEl.querySelectorAll<HTMLDetailsElement>('details.zd-environment')) details.open = false;
+        this.closeMemory?.();
+        this.closeMemory=undefined;
         this.activeTab = id;
         syncNavigation();
         for (const tabId of tabIds) {
@@ -257,7 +262,8 @@ export class ClaudianSettingTab extends PluginSettingTab {
           void renderProviderTab(this.activeProviderTab);
         }
         if (id === 'profiles') panel.profiles?.render();
-        if (id === 'steward')this.stewardPanel?.(tabContents.get('steward')!);
+        if (id === 'memory') this.closeMemory=this.memoryPanel?.(tabContents.get('memory')!);
+        if (id === 'steward')this.stewardPanel?.(tabContents.get('steward')!,this.stewardControls);
         if (id === 'skills') renderSkillsTab();
       });
       tabButtons.set(id, button);
@@ -277,8 +283,9 @@ export class ClaudianSettingTab extends PluginSettingTab {
       if(content)frameSettingsGroups(content);
     }
     if(native){
+      if(this.activeTab==='memory')this.closeMemory=this.memoryPanel?.(tabContents.get('memory')!);
       const steward=tabContents.get('steward')!;
-      if(this.activeTab==='steward')this.stewardPanel?.(steward);
+      if(this.activeTab==='steward')this.stewardPanel?.(steward,this.stewardControls);
       const tools=tabContents.get('skills')!;
       tools.before(containerEl.createDiv({cls:'zd-bore-tools-note',text:'在此管理技能。MCP 与执行权限见「提供商」，项目读写仍需 ZENdian 授权与审批。'}));
       for(const [id,content] of tabContents){
@@ -720,6 +727,9 @@ export class ClaudianSettingTab extends PluginSettingTab {
     if (!panel) return;
     this.panel = null;
     this.controls.release();
+    this.closeMemory?.();
+    this.closeMemory=undefined;
+    this.stewardControls.release();
     for (const provider of panel.providers.values()) {
       if (provider.phase === 'rendered') provider.handle?.dispose();
     }

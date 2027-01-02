@@ -1,9 +1,11 @@
+import {createMemorySearch} from '../../../../src/services/memory-search';
+import type {MemoryCenter} from '../../../../src/services/memory-center';
 import * as fs from 'node:fs';
 import { TFile,TFolder } from 'obsidian';
 import {createZENdianAPI, type CreateZENdianAPIOptions} from '../../../../src/services/zendian-api';
 import {boreProjectGateway} from '../../../../src/services/bore-project-gateway';
 import {DEFAULT_SETTINGS} from '../../../../src/types/settings.types';
-export function setup(root?:string){
+export function setup(root?:string,autonomousRecords?:WeakSet<object>){
   const permissions={...DEFAULT_SETTINGS.aiBridge, allowManageProject:true,allowManageTasks:true};
   const confirm=vi.fn<NonNullable<CreateZENdianAPIOptions['confirmTaskWrite']>>(async()=>true);
   const rows=['A','B'].map(id=>{
@@ -25,15 +27,22 @@ export function setup(root?:string){
     row.file.stat.mtime++;
   });
   const app={vault:{configDir:".obsidian",
-    getFileByPath:(path:string)=>rows.find(r=>r.file.path===path)?.file??rows.find(r=>r.note.path===path)?.note??null,
+    getMarkdownFiles:()=>rows.map(r=>r.note),getFileByPath:(path:string)=>rows.find(r=>r.file.path===path)?.file??rows.find(r=>r.note.path===path)?.note??null,
     getAbstractFileByPath:(path:string)=>rows.find(r=>r.id===path)?.folder??null,
     read:async(file:TFile)=>root?fs.readFileSync(root+'/'+file.path,'utf8'):rows.find(r=>r.file===file)!.raw,process
   }} as unknown as CreateZENdianAPIOptions['app'];
-  const api=createZENdianAPI({app,confirmTaskWrite:confirm,getAiSettings:()=>permissions,
+  let readMemory!:Parameters<NonNullable<CreateZENdianAPIOptions['bindLocalMemory']>>[0];
+  let lookup:ReturnType<typeof createMemorySearch>|undefined;
+  const api=createZENdianAPI({app,searchExternalMemory:async q=>lookup?lookup.external(q):{ok:false},bindLocalMemory:read=>{readMemory=read;},autonomousRecords,confirmTaskWrite:confirm,getAiSettings:()=>permissions,
     listRawProjects:async()=>rows.map(({id,archived})=>({projectId:id,name:'同名',path:id,type:'generic',status:'active',archived,updatedAt:null})),
     taskSyncService:{getTasks:async path=>JSON.parse(rows.find(r=>r.id===path)!.raw).tasks,
       addTask:vi.fn(),toggleTask:vi.fn(),updateTask:vi.fn()}});
   const gateway=boreProjectGateway(api,undefined,path=>rows.find(r=>r.id===path)?.file.stat.mtime);
-  return {app,permissions,confirm,process,api,gateway,rows};
+  const storage=new Map<string,unknown>();
+  const installSearch=(read:MemoryCenter)=>{
+    Object.assign(app,{loadLocalStorage:(k:string)=>storage.get(k)??null,saveLocalStorage:(k:string,v:unknown)=>storage.set(k,v)});
+    return lookup=createMemorySearch(app,api,read);
+  };
+  return {app,installSearch,readMemory,permissions,confirm,process,api,gateway,rows};
 }
 

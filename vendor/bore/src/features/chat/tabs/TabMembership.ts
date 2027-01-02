@@ -52,7 +52,12 @@ export class TabMembership implements TabMembershipView {
     return this.#shutdown === 'draining';
   }
 
-  /** The optimistic active tab; committed activation history is recorded separately. */
+  /** A transfer approval expires when this tab loses its current activation. */
+  captureActiveTab(tab: AssembledTabRuntime): () => boolean {
+    const epoch = this.#activationClock;
+    return () => !this.isDestroyed() && this.#activeTabId === tab.id && this.#activationClock === epoch && this.isTabAlive(tab);
+  }
+
   getActiveTabId(): TabId | null {
     return this.#activeTabId;
   }

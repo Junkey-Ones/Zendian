@@ -263,7 +263,7 @@
     "copyMessage": "复制消息",
     "showEarlierMessages": "显示更早的消息",
     "renderFailed": "消息内容渲染失败。",
-    "interruptedHint": "· 接下来想让 Claudian 做什么？",
+    "interruptedHint": "· 接下来想让般若做什么？",
     "sessionRuntime": {
       "stateNotSaved": "无法保存会话状态。状态仍保留在内存中。"
     },
@@ -279,7 +279,36 @@
       "searchArchived": "搜索已归档会话",
       "clearSearch": "清除搜索",
       "showArchive": "显示已归档会话",
-      "showSessions": "显示活跃会话"
+      "showSessions": "显示活跃会话",
+      "history": "历史记录",
+      "back": "返回",
+      "pinned": "已置顶",
+      "missing": "已缺失",
+      "openTab": "在新标签页打开",
+      "openBackground": "在后台标签页打开",
+      "switchOpen": "切换到已打开的会话",
+      "assign": "分配到此设备",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "markUnread": "标为未读",
+      "markRead": "标为已读",
+      "rename": "重命名",
+      "copyId": "复制会话 ID",
+      "archive": "归档",
+      "restore": "恢复",
+      "foldedOne": "{title}（含 {count} 个折叠会话）",
+      "foldedOther": "{title}（含 {count} 个折叠会话）",
+      "one": "{count} 个会话",
+      "other": "{count} 个会话",
+      "running": "无法归档运行中的会话",
+      "pinLinked": "置顶关联内容",
+      "unpinLinked": "取消置顶关联内容",
+      "archiveAll": "归档全部会话",
+      "restoreAll": "恢复全部会话",
+      "deleteAll": "删除全部会话",
+      "copied": "已复制会话 ID",
+      "confirmDelete": "永久删除这 {sessions}？",
+      "selection": "{action} {sessions}"
     },
     "linkedContent": {
       "label": "关联内容：",
@@ -659,6 +688,9 @@
       "fileNotFound": "{message}（文件不存在）",
       "permissionDenied": "{message}（无访问权限）",
       "preview": "图片预览：{name}",
+      "zoomIn": "放大",
+      "zoomOut": "缩小",
+      "fit": "适应窗口",
       "closePreview": "关闭图片预览",
       "previewImage": "预览 {name}",
       "zoomLevel": "{percent}%"
@@ -680,6 +712,7 @@
       "rewindConversationOnly": "Grok Build 只能回退对话，不能回退文件。"
     },
     "scheduled": {
+      "blocked": "自动投递已暂停，暂时无法新增或保存计划。",
       "title": "已计划",
       "add": "计划提示词",
       "empty": "没有已计划的提示词",
@@ -989,6 +1022,7 @@
   },
   "settings": {
     "profiles": {
+      "changed": "配置档或模型选项已变化，请重新打开核对。",
       "label": "配置档",
       "help": "可重复使用的聊天设置。在新聊天的模型选择器中选择配置档。",
       "add": "添加配置档",
@@ -1118,6 +1152,10 @@
       "nameRequired": "请输入片段名称",
       "insert": "插入",
       "modal": {
+        "warning": "环境变量 · 展开可能显示明文密钥",
+        "shared": "共享",
+        "destination": "保存到{scope}片段列表，不会自动应用。",
+        "stale": "来源已变更，请返回原设置检查片段。",
         "titleEdit": "编辑片段",
         "titleSave": "保存片段",
         "name": "名称",
@@ -1342,20 +1380,20 @@
       "noSkills": "暂无技能。",
       "skillBadge": "技能",
       "diagnosticsTitle": "需要处理的技能",
-      "loadFailed": "无法加载共享技能。",
+      "loadFailed": "无法加载技能。",
       "savedRefreshFailed": "已保存，但刷新提供商失败。",
       "collisionFailed": "名为“{name}”的技能已存在。",
-      "saveFailed": "保存共享技能失败：{message}",
-      "deleteFailed": "将共享技能移至回收站失败：{message}",
+      "saveFailed": "保存技能失败：{message}",
+      "deleteFailed": "将技能移至回收站失败：{message}",
       "staleConflict": "此技能已在外部被修改，请先刷新后再保存。",
-      "created": "已创建共享技能“{name}”。",
-      "updated": "已更新共享技能“{name}”。",
-      "deleted": "已将共享技能“{name}”移至回收站。",
+      "created": "已创建技能“{name}”。",
+      "updated": "已更新技能“{name}”。",
+      "deleted": "已将技能“{name}”移至回收站。",
       "fix": "修复",
       "fixed": "已修复技能“{name}”。",
       "modal": {
-        "titleEdit": "编辑共享技能",
-        "titleAdd": "添加共享技能",
+        "titleEdit": "编辑技能",
+        "titleAdd": "新建技能",
         "titleFix": "修复技能",
         "name": "技能名称",
         "nameDesc": "小写字母和数字，以单个连字符分隔",
@@ -1368,7 +1406,7 @@
         "instructionsPlaceholder": "审查提供的代码并报告需要处理的问题…"
       },
       "delete": {
-        "title": "删除共享技能",
+        "title": "删除技能",
         "description": "整个技能文件夹（包括脚本、参考资料和资源文件）将被移至回收站。",
         "confirm": "移至回收站"
       }
@@ -1468,6 +1506,14 @@
         "placeholder": "commit\ncompact\nskill:review"
       },
       "sync": {
+        "back": "返回",
+        "unlink": "仅解除链接",
+        "keepSource": "保留原命令",
+        "trashSource": "移入回收站",
+        "overwrite": "替换共享技能",
+        "convert": "转换并回收原命令",
+        "move": "迁移技能",
+        "drop": "移除属性：",
         "title": "同步技能",
         "repairTitle": "修复技能链接",
         "loading": "正在检查技能文件夹…",

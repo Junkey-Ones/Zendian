@@ -9,7 +9,7 @@ import { ProfileStore } from '@/app/profiles/ProfileStore';
 import { ProfileService } from '@/app/profiles/ProfileService';
 import { writeFileSync } from 'node:fs';
 
-it('mounts seven native panels with synthetic settings and preserves existing choices', async () => {
+it('mounts eight native panels with synthetic settings and preserves existing choices', async () => {
   const app = new App();
   const settings = structuredClone(DEFAULT_CLAUDIAN_SETTINGS);
   expect(settings.enableAutoTitleGeneration).toBe(false);
@@ -26,7 +26,7 @@ it('mounts seven native panels with synthetic settings and preserves existing ch
   const root = document.body.createDiv({ cls: 'zd-bore-native' });
   const close = tab.mount(root);
   const tabs = root.querySelectorAll<HTMLButtonElement>(':scope > .zd-settings-subtabs button');
-  expect(tabs).toHaveLength(7);
+  expect(tabs).toHaveLength(8);
   for (const button of tabs) {
     button.click();
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -61,7 +61,7 @@ it('mounts seven native panels with synthetic settings and preserves existing ch
   menu.items[2].clickHandler!();
   menu.hide();
   await vi.waitFor(() => expect(settings.sessionAutoArchiveAfter).toBe('14d'));
-  tabs[6].click();
+  tabs[7].click();
   const env = root.querySelector<HTMLDetailsElement>('details.zd-environment')!;
   expect(env.open).toBe(false);
   env.open = true;
@@ -81,7 +81,7 @@ it('mounts seven native panels with synthetic settings and preserves existing ch
   slider.dispatchEvent(new Event('input'));
   slider.dispatchEvent(new Event('change'));
   await vi.waitFor(() => expect(settings.chatFontScale).toBe(110));
-  tabs[6].click();
+  tabs[7].click();
   const api = root.querySelector<HTMLElement>('.claudian-settings-advanced .checkbox-container')!;
   const original = settings.allowPluginAPIActions;
   api.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));

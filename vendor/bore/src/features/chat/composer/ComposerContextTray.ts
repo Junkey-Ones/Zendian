@@ -27,7 +27,7 @@ export interface ComposerContextItem {
   ariaLabel?: string;
   /** Fills the card shown while the item is hovered or keyboard-focused. */
   preview?: (cardEl: HTMLElement) => void;
-  onActivate?: () => void;
+  onActivate?: (trigger: HTMLElement) => void;
   onRemove?: () => void;
 }
 
@@ -275,7 +275,7 @@ export class ComposerContextTray {
     if (item.onActivate) {
       contentEl.addEventListener('click', () => {
         this.hoverCard.close();
-        item.onActivate?.();
+        item.onActivate?.(contentEl);
       });
     }
 

@@ -1,4 +1,4 @@
-import { type App, Notice, setIcon } from 'obsidian';
+import { Notice } from 'obsidian';
 
 import { ManagedResourcePathError } from '@/core/storage/VaultFileAdapter';
 import type { AgentSkillInput } from '@/features/agent-skills/AgentSkill';
@@ -14,7 +14,9 @@ import {
 } from '@/features/agent-skills/ClaudeCommandRepository';
 import { AgentSkillValidationError,type AgentSkillValidationField } from '@/features/agent-skills/validateAgentSkill';
 import { t } from '@/i18n/i18n';
-import { EditorModal, FieldError } from '@/shared/modals/EditorModal';
+import type { FeatureHost } from '@/features/FeatureHost';
+import { SkillSyncStaleError } from '@/features/agent-skills/ClaudeSkillSync';
+import { FieldError } from '@/shared/modals/EditorModal';
 
 export function storageErrorMessage(error: unknown): string {
   if (
@@ -54,50 +56,66 @@ export interface AgentSkillEditorOptions {
   successMessage(name: string): string;
 }
 
-/** Edits a skill or command as the note it is: a file, its properties and its text. */
-export class AgentSkillEditor extends EditorModal {
-  constructor(app: App, private readonly options: AgentSkillEditorOptions) {
-    super(app, options.title, 'claudian-agent-skill-modal');
+const drafts = new WeakMap<HTMLElement, AgentSkillInput>();
+const triggers = new WeakMap<HTMLElement, number>();
+let nextId = 0;
+
+export class AgentSkillEditor {
+  constructor(private readonly openPanel: NonNullable<FeatureHost['openBorePanel']>, private readonly options: AgentSkillEditorOptions) {}
+
+  open(trigger: HTMLElement): void {
+    if (!triggers.has(trigger)) triggers.set(trigger, ++nextId);
+    let dispose = () => {};
+    let first: HTMLInputElement | undefined;
+    void this.openPanel({
+      kind: 'skill', key: 'skill:' + triggers.get(trigger), title: this.options.title, trigger,
+      mount: (main, actions, close) => {
+        const form = this.form(trigger, main, actions, close);
+        dispose = form.dispose;
+        first = form.name;
+        first.focus();
+        return form.busy;
+      },
+      dispose: () => dispose(),
+    }).then(() => {
+      if (!first || first.ownerDocument === trigger.ownerDocument) return;
+      trigger.ownerDocument.defaultView?.setTimeout(() => {
+        if (first?.isConnected && first.ownerDocument.activeElement === first.ownerDocument.body) first.focus();
+      }, 250);
+    }).catch(() => new Notice(t('settings.agentSkills.saveFailed', { message: this.options.title })));
   }
 
-  onOpen(): void {
-    const { initial, file, replaces, droppedKeys } = this.options;
-    const strip = this.contentEl.createDiv({ cls: 'claudian-note-strip' });
-    const tab = strip.createDiv({ cls: 'claudian-note-tab' });
-    setIcon(tab.createSpan(), 'file-text');
-    const tabName = tab.createSpan();
-    const where = strip.createDiv({ cls: 'claudian-note-folder', attr: { dir: 'ltr' } });
-    if (replaces) {
-      where.createSpan({ text: replaces });
-      where.createSpan({ text: ' → ', attr: { 'aria-hidden': 'true' } });
-    }
-    const folder = where.createSpan();
-    const page = this.contentEl.createDiv({ cls: 'claudian-note-page' });
-
-    if (droppedKeys?.length) {
-      const warning = page.createDiv({ cls: 'claudian-agent-skill-warning' });
-      setIcon(warning.createSpan({ attr: { 'aria-hidden': 'true' } }), 'triangle-alert');
-      warning.createSpan({ text: t('settings.skills.droppedFrontmatterWarning', { keys: droppedKeys.join(', ') }) });
-    }
-
-    const properties = page.createDiv({ cls: 'claudian-note-properties' });
-    const property = (icon: string, label: string): HTMLElement => {
-      const key = properties.createDiv({ cls: 'claudian-note-key', attr: { 'aria-hidden': 'true' } });
-      setIcon(key.createSpan(), icon);
-      key.createSpan({ text: label });
-      return properties.createDiv({ cls: 'claudian-note-value' });
+  private form(trigger: HTMLElement, page: HTMLElement, actions: HTMLElement, close: () => void) {
+    const { file, replaces, droppedKeys } = this.options;
+    const initial = drafts.get(trigger) ?? this.options.initial;
+    let saving = false;
+    let disposed = false;
+    let done = false;
+    const path = page.createDiv({ cls: 'zd-skill-path' });
+    if (droppedKeys?.length) page.createDiv({ cls: 'claudian-agent-skill-warning',
+      text: t('settings.skills.droppedFrontmatterWarning', { keys: droppedKeys.join(', ') }) });
+    const field = (key: 'name' | 'description' | 'instructions') => {
+      const el = page.createEl('label', { cls: 'zd-skill-field' });
+      el.createSpan({ text: t(`settings.agentSkills.modal.${key}`) });
+      return el;
     };
-    const nameValue = property('type', t('settings.skills.sync.nameField'));
-    const name = nameValue.createEl('input', { cls: 'claudian-plain-field claudian-note-name', attr: { type: 'text' } });
-    const descriptionValue = property('text', t('settings.skills.sync.descriptionField'));
-    const description = descriptionValue.createEl('textarea', { cls: 'claudian-plain-field', attr: { rows: '2' } });
-    // Wraps, but stays the single line that providers read.
+    const nameValue = field('name');
+    const name = nameValue.createEl('input', { attr: { type: 'text' } });
+    const descriptionValue = field('description');
+    const description = descriptionValue.createEl('textarea', { attr: { rows: '2' } });
     description.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
     });
-    const instructions = page.createEl('textarea', {
-      cls: 'claudian-plain-field claudian-agent-skill-instructions', attr: { rows: '12' },
-    });
+    const instructions = field('instructions').createEl('textarea', { attr: { rows: '8' } });
+    const cancel = actions.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
+    const saveButton = actions.createEl('button', { cls: 'mod-cta', text: t('common.save'), attr: { type: 'button' } });
+    const note = page.createDiv({ cls: 'zd-panel-caption' });
+    const finish = () => {
+      done = true;
+      drafts.delete(trigger);
+      if (!disposed) close();
+    };
+    cancel.addEventListener('click', () => { if (!saving && !disposed) finish(); });
 
     const fields = { name, description, instructions };
     const errors = {
@@ -105,8 +123,7 @@ export class AgentSkillEditor extends EditorModal {
       description: new FieldError(description, descriptionValue),
       instructions: new FieldError(instructions, page),
     };
-    const { note, saveButton } = this.addFooter(() => { void save(); });
-    note.setAttribute('aria-hidden', 'true');
+    saveButton.addEventListener('click', () => { void save(); });
     const hints = {
       name: this.options.nameDesc ?? t('settings.agentSkills.modal.nameDesc'),
       description: this.options.descriptionDesc ?? t('settings.agentSkills.modal.descriptionDesc'),
@@ -120,20 +137,21 @@ export class AgentSkillEditor extends EditorModal {
       field.setAttribute('aria-description', hints[key]);
       field.addEventListener('focus', () => { note.setText(hints[key]); });
     }
+    note.setText(hints.name);
     const showFile = (): void => {
-      const path = `${file.before}${name.value.trim() || '…'}${file.after}`;
-      const split = path.lastIndexOf('/');
-      folder.setText(path.slice(0, split));
-      tabName.setText(path.slice(split + 1));
+      const target = `${file.before}${name.value.trim() || '…'}${file.after}`;
+      path.setText(replaces ? replaces + ' → ' + target : target);
     };
     name.addEventListener('input', showFile);
     showFile();
 
-    const setSaving = (saving: boolean): void => {
+    const setSaving = (value: boolean): void => {
+      saving = cancel.disabled = value;
       for (const field of Object.values(fields)) field.disabled = saving;
       saveButton.disabled = saving;
     };
     const save = async (): Promise<void> => {
+      if (saving || disposed || done) return;
       setSaving(true);
       const input: AgentSkillInput = {
         name: name.value.trim(),
@@ -145,7 +163,7 @@ export class AgentSkillEditor extends EditorModal {
         new Notice(result.refreshFailed
           ? t('settings.agentSkills.savedRefreshFailed')
           : this.options.successMessage(result.value.name));
-        this.close();
+        finish();
       } catch (error) {
         // A disabled field cannot take the focus.
         setSaving(false);
@@ -153,12 +171,18 @@ export class AgentSkillEditor extends EditorModal {
         if (problem) {
           errors[problem.field].show(problem.message);
         } else {
-          new Notice(error instanceof AgentSkillRevisionConflictError || error instanceof ClaudeCommandRevisionConflictError
+          new Notice(error instanceof SkillSyncStaleError || error instanceof AgentSkillRevisionConflictError || error instanceof ClaudeCommandRevisionConflictError
             ? t('settings.agentSkills.staleConflict')
             : t('settings.agentSkills.saveFailed', { message: storageErrorMessage(error) }));
         }
       }
     };
-    name.focus();
+    return {
+      name, busy: () => saving,
+      dispose: () => {
+        disposed = true;
+        if (!done) drafts.set(trigger, { name: name.value, description: description.value, instructions: instructions.value });
+      },
+    };
   }
 }

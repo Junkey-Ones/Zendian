@@ -1,4 +1,4 @@
-import { type App } from 'obsidian';
+import { Notice } from 'obsidian';
 
 import { commandNameFromPath } from '@/features/agent-skills/ClaudeCommandRepository';
 import {
@@ -10,7 +10,7 @@ import {
   type SkillSyncResult,
 } from '@/features/agent-skills/ClaudeSkillSync';
 import { t } from '@/i18n/i18n';
-import { AccessibleModal } from '@/shared/modals/AccessibleModal';
+import type { FeatureHost } from '@/features/FeatureHost';
 
 type ItemChoice = 'apply' | 'replace' | 'skip';
 
@@ -24,6 +24,7 @@ interface ItemDraft {
 interface SyncReview {
   phase: 'preview' | 'confirming';
   plan: SkillSyncPlan;
+  needs: Map<string, CardNeeds>;
   drafts: Map<string, ItemDraft>;
 }
 
@@ -86,42 +87,73 @@ function itemLabel(item: SkillSyncItem): string {
  * Preview → final confirmation → result. Nothing on disk changes until the
  * user confirms the link step.
  */
-export class SkillSyncModal extends AccessibleModal {
+export class SkillSyncModal {
   #step: SyncStep = { phase: 'closed' };
+  private contentEl!: HTMLElement;
+  private actions!: HTMLElement;
+  private close!: () => void;
+  private setTitle!: (title: string) => void;
 
   constructor(
-    app: App,
+    private readonly openPanel: NonNullable<FeatureHost['openBorePanel']>,
     private readonly sync: ClaudeSkillSync,
-    /** Called after any attempt; `result` is null when Sync threw before finishing. */
     private readonly onFinished: (result: SkillSyncResult | null) => void,
-  ) {
-    super(app);
-  }
+    private readonly commit: (operation: () => Promise<SkillSyncResult>) => Promise<SkillSyncResult>,
+  ) {}
 
-  onOpen(): void {
-    this.modalEl.addClass('claudian-skill-sync-modal');
-    this.modalEl.addClass('claudian-fields');
-    this.setTitle(t('settings.skills.sync.title'));
-    this.contentEl.createEl('p', { text: t('settings.skills.sync.loading') });
-    void this.#load();
-  }
-
-  onClose(): void {
-    this.#step = { phase: 'closed' };
-    this.contentEl.empty();
-  }
-
-  async #load(): Promise<void> {
-    const loading: SyncStep = { phase: 'loading' };
-    this.#step = loading;
-    let plan: SkillSyncPlan;
+  async open(trigger: HTMLButtonElement): Promise<void> {
+    if (trigger.disabled || this.#step.phase !== 'closed') return;
+    trigger.disabled = true;
+    this.#step = { phase: 'loading' };
     try {
-      plan = await this.sync.plan();
+      const plan = await this.sync.plan();
+      if (!trigger.isConnected || plan.state === 'linked') return;
+      trigger.disabled = false;
+      await this.openPanel({
+        kind: 'sync', key: 'skill-sync', title: t('settings.skills.sync.title'),
+        compact: !plan.items.length, trigger,
+        mount: (main, actions, close, setTitle) => {
+          this.contentEl = main;
+          this.actions = actions;
+          this.close = close;
+          this.setTitle = setTitle ?? (() => undefined);
+          this.#review(plan);
+          return () => this.#back();
+        },
+        dispose: () => { this.#step = { phase: 'closed' }; },
+      });
     } catch (error) {
-      if (this.#step === loading) this.#renderFailure(error);
-      return;
+      new Notice(t('settings.skills.sync.failed', { message: String(error) }));
+    } finally {
+      trigger.disabled = false;
     }
-    if (this.#step !== loading) return;
+  }
+
+  #back(): boolean {
+    const review = this.#step;
+    if (review.phase === 'executing') return true;
+    if (review.phase !== 'confirming' || !review.plan.items.length) return false;
+    review.phase = 'preview';
+    this.#renderPreview(review);
+    return true;
+  }
+
+  #focusCancel(cancel: HTMLButtonElement): void {
+    cancel.focus();
+    const doc = cancel.ownerDocument;
+    doc.defaultView?.setTimeout(() => {
+      if (cancel.isConnected && !cancel.disabled && doc.activeElement === doc.body) cancel.focus();
+    }, 250);
+  }
+
+  #reset(): void {
+    this.contentEl.empty();
+    this.actions.empty();
+    const scroll = this.contentEl.closest('.zd-panel-scroll');
+    if (scroll) scroll.scrollTop = 0;
+  }
+
+  #review(plan: SkillSyncPlan): void {
     const drafts = new Map<string, ItemDraft>();
     for (const item of plan.items) {
       drafts.set(item.id, { choice: 'apply', name: item.proposedName, description: item.description });
@@ -129,7 +161,7 @@ export class SkillSyncModal extends AccessibleModal {
     if (plan.state === 'foreign-link' || plan.state === 'broken-link') {
       this.setTitle(t('settings.skills.sync.repairTitle'));
     }
-    const review: SyncReview = { phase: 'preview', plan, drafts };
+    const review: SyncReview = { phase: 'preview', plan, drafts, needs: new Map() };
     this.#step = review;
     if (plan.items.length > 0) this.#renderPreview(review);
     else this.#renderConfirm(review);
@@ -152,8 +184,9 @@ export class SkillSyncModal extends AccessibleModal {
   }
 
   #renderPreview(review: SyncReview): void {
-    const { plan, drafts } = review;
-    this.contentEl.empty();
+    this.setTitle(t('settings.skills.sync.title'));
+    const { plan, drafts, needs } = review;
+    this.#reset();
 
     this.contentEl.createEl('p', { text: t('settings.skills.sync.intro') });
     const points = this.contentEl.createEl('ul', { cls: 'claudian-skill-sync-points' });
@@ -173,33 +206,35 @@ export class SkillSyncModal extends AccessibleModal {
     this.contentEl.createEl('h3', { text: t('settings.skills.sync.attentionTitle') });
     const attentionEl = this.contentEl.createDiv({ cls: 'claudian-skill-sync-cards' });
 
-    const actions = this.contentEl.createDiv({ cls: 'claudian-agent-skill-modal-actions' });
+    const actions = this.actions;
     const cancel = actions.createEl('button', {
       attr: { type: 'button' },
       text: t('common.cancel'),
       cls: 'claudian-cancel-btn',
     });
-    cancel.addEventListener('click', () => this.close());
+    this.#focusCancel(cancel);
+    cancel.addEventListener('click', () => { if (cancel.isConnected && this.#step.phase !== 'executing') this.close(); });
     const next = actions.createEl('button', {
       attr: { type: 'button' },
       text: t('settings.skills.sync.continue'),
       cls: 'mod-cta',
     });
-    next.addEventListener('click', () => this.#renderConfirm(review));
+    next.addEventListener('click', () => {
+      if (next.isConnected && !next.disabled && review.phase === 'preview') this.#renderConfirm(review);
+    });
 
     // Only items that need a decision get a card. An item joins once it blocks
     // (for example after another item is renamed onto its name) and then stays;
     // a card gains fields when a new problem needs them.
     const cards = new Map<string, (reasons: SkillSyncBlockingReason[]) => void>();
-    const needs = new Map<string, CardNeeds>();
     const update = (): void => {
       const blocking = this.sync.getBlockingReasons(plan, this.#resolutions(drafts));
-      let grown = needs.size === 0;
+      let grown = cards.size === 0;
       for (const [id, reasons] of blocking) {
         for (const reason of reasons) {
           if (reason.code === 'name-conflict' && reason.with === 'shared') {
             void this.sync.reviewTarget(plan, reason.name)?.then(() => {
-              if (this.#step === review && review.phase === 'preview') update();
+              if (this.#step === review && review.phase === 'preview' && attentionEl.isConnected) update();
             });
           }
         }
@@ -228,8 +263,8 @@ export class SkillSyncModal extends AccessibleModal {
 
   /** Returns a callback that moves focus back to the same field after the cards are rebuilt. */
   #captureFocus(): () => void {
-    const active = this.contentEl.ownerDocument.activeElement;
-    if (!(active instanceof HTMLInputElement) || !active.dataset.field || !this.contentEl.contains(active)) {
+    const active = this.contentEl.ownerDocument.activeElement as HTMLInputElement | null;
+    if (active?.tagName !== 'INPUT' || !active.dataset.field || !this.contentEl.contains(active)) {
       return () => undefined;
     }
     const { item, field } = active.dataset;
@@ -274,7 +309,14 @@ export class SkillSyncModal extends AccessibleModal {
       fieldInputs.push(input);
     };
     if (!needs.unfixable) {
-      if (needs.name) addField('nameField', draft.name, value => { draft.name = value; });
+      if (needs.name) addField('nameField', draft.name, value => {
+        draft.name = value;
+        if (draft.choice === 'replace') {
+          draft.choice = 'apply';
+          const apply = choices.querySelector<HTMLInputElement>('input[value="apply"]');
+          if (apply) apply.checked = true;
+        }
+      });
       if (needs.description) addField('descriptionField', draft.description, value => { draft.description = value; });
     }
 
@@ -300,12 +342,12 @@ export class SkillSyncModal extends AccessibleModal {
       radio.checked = draft.choice === value;
       radio.addEventListener('change', () => {
         draft.choice = value;
-        for (const input of fieldInputs) input.disabled = value !== 'apply';
+        for (const input of fieldInputs) input.disabled = value === 'skip';
         onChange();
       });
       label.appendText(` ${t(labelKey)}`);
     }
-    for (const input of fieldInputs) input.disabled = draft.choice !== 'apply';
+    for (const input of fieldInputs) input.disabled = draft.choice === 'skip';
 
     return current => {
       const ready = current.length === 0;
@@ -318,8 +360,9 @@ export class SkillSyncModal extends AccessibleModal {
     if (this.#step !== review) return;
     review.phase = 'confirming';
     const { plan } = review;
-    this.contentEl.empty();
-    this.setTitle(t('settings.skills.sync.confirmTitle'));
+    this.#reset();
+    this.setTitle(t(plan.state === 'foreign-link' || plan.state === 'broken-link'
+      ? 'settings.skills.sync.repairTitle' : 'settings.skills.sync.confirmTitle'));
     if (plan.state === 'foreign-link' || plan.state === 'broken-link') {
       this.contentEl.createEl('p', { text: t('settings.skills.sync.repairBody') });
     } else if (plan.state === 'missing' && plan.items.length === 0) {
@@ -329,26 +372,53 @@ export class SkillSyncModal extends AccessibleModal {
     } else {
       this.contentEl.createEl('p', { text: t('settings.skills.sync.confirmBody') });
     }
+    for (const item of plan.items) {
+      const draft = review.drafts.get(item.id)!;
+      const discard = draft.choice === 'skip' || item.kind === 'leftover'
+        || item.issues.some(issue => issue.code === 'already-shared');
+      const name = draft.name.trim();
+      const matches = plan.shared.filter(entry => entry.path.split('/').pop()?.toLowerCase() === name.toLowerCase());
+      const action = item.kind === 'link' ? 'unlink'
+        : discard ? (item.kind === 'command' ? 'keepSource' : 'trashSource')
+        : matches.length ? 'overwrite' : item.kind === 'command' ? 'convert' : 'move';
+      const row = this.contentEl.createDiv({ cls: 'zd-skill-path' });
+      const label = t(`settings.skills.sync.${action}`);
+      row.createEl('strong', { text: action === 'overwrite' && item.kind === 'command'
+        ? label + ' · ' + t('settings.skills.sync.convert') : label });
+      row.createDiv({ text: item.id });
+      if (!discard && item.kind !== 'link') {
+        for (const match of matches) row.createDiv({ text: '− ' + match.path });
+        row.createDiv({ text: '→ .agents/skills/' + name + '/SKILL.md' });
+        for (const issue of item.issues) {
+          if (issue.code === 'dropped-frontmatter') row.createDiv({ text: t('settings.skills.sync.drop') + issue.keys.join(', ') });
+        }
+      }
+    }
     this.contentEl.createEl('p', {
       cls: 'claudian-agent-skill-warning',
       text: t('settings.skills.sync.devicesWarning'),
     });
 
-    const actions = this.contentEl.createDiv({ cls: 'claudian-agent-skill-modal-actions' });
+    const actions = this.actions;
     const cancel = actions.createEl('button', {
       attr: { type: 'button' },
       text: t('common.cancel'),
       cls: 'claudian-cancel-btn',
     });
-    cancel.addEventListener('click', () => this.close());
+    this.#focusCancel(cancel);
+    cancel.addEventListener('click', () => { if (cancel.isConnected && this.#step.phase !== 'executing') this.close(); });
+    if (plan.items.length) {
+      const back = actions.createEl('button', { text: t('settings.skills.sync.back') });
+      back.addEventListener('click', () => this.#back());
+    }
     const confirm = actions.createEl('button', {
       attr: { type: 'button' },
       text: t('settings.skills.sync.confirm'),
       cls: 'mod-warning',
     });
     confirm.addEventListener('click', () => {
-      if (this.#step !== review || review.phase !== 'confirming') return;
-      confirm.disabled = true;
+      if (!confirm.isConnected || this.#step !== review || review.phase !== 'confirming') return;
+      actions.querySelectorAll('button').forEach(button => { button.disabled = true; });
       void this.#execute(review);
     });
   }
@@ -358,7 +428,8 @@ export class SkillSyncModal extends AccessibleModal {
     this.#step = executing;
     let result: SkillSyncResult;
     try {
-      result = await this.sync.execute(review.plan, this.#resolutions(review.drafts));
+      const decisions = this.#resolutions(review.drafts);
+      result = await this.commit(() => this.sync.execute(review.plan, decisions));
     } catch (error) {
       if (this.#step === executing) this.#renderFailure(error);
       this.onFinished(null);
@@ -373,7 +444,7 @@ export class SkillSyncModal extends AccessibleModal {
       this.close();
       return;
     }
-    this.contentEl.empty();
+    this.#reset();
     this.setTitle(t('settings.skills.sync.title'));
     this.contentEl.createEl('p', { text: t('settings.skills.sync.partial') });
     this.contentEl.createEl('p', {
@@ -397,7 +468,7 @@ export class SkillSyncModal extends AccessibleModal {
 
   #renderFailure(error: unknown): void {
     this.#step = { phase: 'result' };
-    this.contentEl.empty();
+    this.#reset();
     this.contentEl.createEl('p', {
       text: t('settings.skills.sync.failed', {
         message: error instanceof Error ? error.message : String(error),
@@ -407,7 +478,7 @@ export class SkillSyncModal extends AccessibleModal {
   }
 
   #renderCloseButton(): void {
-    const actions = this.contentEl.createDiv({ cls: 'claudian-agent-skill-modal-actions' });
+    const actions = this.actions;
     const close = actions.createEl('button', {
       attr: { type: 'button' },
       text: t('common.confirm'),

@@ -113,14 +113,6 @@
   min-width: 0;
 }
 
-.zd-console-layout.has-drawer {
-  grid-template-columns: minmax(0, 1fr) 340px;
-}
-
-.zd-console-layout.has-drawer.is-drawer-stacked {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .zd-console-primary {
   position: relative;
   isolation: isolate;
@@ -129,23 +121,6 @@
   gap: 0;
   min-width: 0;
   padding-top: 24px;
-}
-
-/* ── 稿 14：宽屏右侧项目属性编辑抽屉（保留上下文与只读路径）── */
-.zd-console-prop-drawer {
-  position: sticky;
-  top: 0;
-  min-width: 0;
-  max-height: calc(100vh - 56px);
-  padding: 20px 0 24px;
-  overflow-y: auto;
-  border-radius: var(--zd-po-radius-card);
-}
-
-.zd-console-layout.is-drawer-stacked .zd-console-prop-drawer {
-  position: static;
-  max-height: none;
-  padding-top: 0;
 }
 
 /* ── 项目身份页眉（透明承接水墨山影，正文区域绝不铺底图）── */
@@ -609,14 +584,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: start;
-}
-
-.zd-console-body .zc-unified-tasks-host:has(.zc-unified-tasks-drawer > *) {
-  grid-template-columns: minmax(0, 1fr) 340px;
-}
-
-.zd-console-root.is-compact .zd-console-body .zc-unified-tasks-host:has(.zc-unified-tasks-drawer > *) {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 /* ── 概览底部可折叠活动统计与热力图 ── */
@@ -1646,12 +1613,6 @@ button.zd-proj-overview__rich-content {
     width: 100%;
     justify-content: flex-start;
   }
-  .zc-root.zd-console-root .zc-task-quick-create {
-    flex-wrap: wrap;
-  }
-  .zc-root.zd-console-root .zc-task-quick-create input {
-    flex: 1 1 100%;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1698,8 +1659,6 @@ button.zd-proj-overview__rich-content {
   button.zd-project-status-tag,
   button.zc-panel-action,
   button.zc-add-btn,
-  button.zc-release-submit,
-  button.zc-timeline-checkpoint,
   button.zc-timeline-filter,
   button.zd-proj-overview__ghost-btn,
   button.zd-proj-overview__primary-btn,
@@ -1736,9 +1695,7 @@ button.zd-proj-overview__rich-content {
   button.zd-proj-form__close-btn,
   button.zd-proj-form__primary-btn,
   button.zd-proj-form__secondary-btn
-),
-.zc-root.zd-console-root .zc-release-actions button,
-.zc-root.zd-console-root .zc-task-quick-create button {
+) {
   box-shadow: none;
   background-image: none;
   text-shadow: none;
@@ -2021,9 +1978,6 @@ button.zd-proj-overview__rich-content {
   border-radius: 8px;
 }
 
-
-
-
 .zc-root.zd-console-root button.zd-proj-overview__checkbox {
   height: 17px;
   width: 17px;
@@ -2193,7 +2147,7 @@ button.zd-proj-overview__rich-content {
   flex: 0 0 auto;
 }
 
-.zc-root.zd-console-root button:is(.zc-panel-action, .zc-add-btn.zc-add-btn--inline, .zc-release-submit, .zc-timeline-checkpoint) {
+.zc-root.zd-console-root button:is(.zc-panel-action, .zc-add-btn.zc-add-btn--inline) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2210,31 +2164,31 @@ button.zd-proj-overview__rich-content {
   cursor: pointer;
 }
 
-.zc-root.zd-console-root button:is(.zc-panel-action, .zc-add-btn.zc-add-btn--inline, .zc-release-submit, .zc-timeline-checkpoint):hover:not(:disabled) {
+.zc-root.zd-console-root button:is(.zc-panel-action, .zc-add-btn.zc-add-btn--inline):hover:not(:disabled) {
   background: var(--wash);
   border-color: var(--zd-po-border-strong);
 }
 
-.zc-root.zd-console-root button:is(.zc-panel-action.is-primary, .zc-release-submit, .zc-add-btn.zc-add-btn--inline) {
+.zc-root.zd-console-root button:is(.zc-panel-action.is-primary, .zc-add-btn.zc-add-btn--inline) {
   border-color: transparent;
   background: var(--zd-po-accent-fill);
   color: var(--zd-po-btn-text);
 }
 
-.zc-root.zd-console-root button:is(.zc-panel-action.is-primary, .zc-release-submit, .zc-add-btn.zc-add-btn--inline):hover:not(:disabled) {
+.zc-root.zd-console-root button:is(.zc-panel-action.is-primary, .zc-add-btn.zc-add-btn--inline):hover:not(:disabled) {
   background: var(--zd-po-accent-fill);
   filter: brightness(1.06);
 }
 
-.zc-root.zd-console-root button:is(.zc-panel-action, .zc-release-submit) .zc-icon,
-.zc-root.zd-console-root button:is(.zc-add-btn, .zc-timeline-checkpoint) .zc-icon {
+.zc-root.zd-console-root button:is(.zc-panel-action) .zc-icon,
+.zc-root.zd-console-root button:is(.zc-add-btn) .zc-icon {
   display: inline-flex;
   align-items: center;
   width: 14px;
   height: 14px;
 }
 
-.zc-root.zd-console-root button:is(.zc-panel-action, .zc-release-submit, .zc-add-btn, .zc-timeline-checkpoint) svg {
+.zc-root.zd-console-root button:is(.zc-panel-action, .zc-add-btn) svg {
   width: 14px;
   height: 14px;
 }
@@ -2271,44 +2225,6 @@ button.zd-proj-overview__rich-content {
   background: var(--wash);
   color: var(--jade);
   font-weight: 600;
-}
-
-.zc-root.zd-console-root .zc-task-quick-create {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.zc-root.zd-console-root .zc-task-quick-create input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--zd-po-surface);
-  color: var(--ink);
-  box-shadow: none;
-  font-size: 13px;
-}
-
-.zc-root.zd-console-root .zc-task-quick-create button {
-  height: 36px;
-  min-height: 0;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--zd-po-accent-fill);
-  color: var(--zd-po-btn-text);
-  font-size: 13px;
-  font-weight: 500;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.zc-root.zd-console-root .zc-task-quick-create button:hover:not(:disabled) {
-  filter: brightness(1.06);
 }
 
 /* 8. 修复 files.jpg 目录树按钮阴影与搜索框 */
@@ -2501,108 +2417,11 @@ button.zd-proj-overview__rich-content {
   overflow: visible;
 }
 
-.zc-root.zd-console-root .zc-release-row {
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--zd-po-surface);
-  box-shadow: none;
-}
-
-.zc-root.zd-console-root .zc-release-actions button {
-  height: 28px;
-  min-height: 0;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-}
-
-.zc-root.zd-console-root .zc-release-actions button:hover {
-  background: var(--wash);
-  color: var(--ink);
-}
-
 .zc-root.zd-console-root .zc-empty {
   border: 1px dashed var(--rule);
   border-radius: 12px;
   background: transparent;
   color: var(--muted);
-}
-
-/* 12. 稿 14：右侧项目属性抽屉扁平化（对齐 exec-b3a9016f） */
-.zc-root.zd-console-root .zd-console-prop-drawer .zd-proj-form {
-  background: var(--zd-po-surface);
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  box-shadow: none;
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer .zd-proj-form > .zd-proj-form__header,
-.zc-root.zd-console-root .zd-console-prop-drawer .zd-proj-form > .zd-proj-form__footer {
-  background: var(--zd-po-surface);
-  border-color: var(--rule);
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer .zd-proj-form__title {
-  font-family: var(--book);
-  font-size: 17px;
-  font-weight: 650;
-  color: var(--ink);
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer button.zd-proj-form__close-btn {
-  height: 28px;
-  width: 28px;
-  min-height: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer button.zd-proj-form__close-btn:hover {
-  background: var(--wash);
-  color: var(--ink);
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer .zd-proj-form__readonly-path,
-.zc-root.zd-console-root .zd-console-prop-drawer :is(.zd-proj-form__input, .zd-proj-form__select, .zd-proj-form__textarea) {
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
-  color: var(--ink);
-  box-shadow: none;
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer :is(.zd-proj-form__input, .zd-proj-form__select, .zd-proj-form__textarea):focus {
-  border-color: var(--jade);
-  box-shadow: none;
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer button.zd-proj-form__secondary-btn {
-  height: 32px;
-  min-height: 0;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink);
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer button.zd-proj-form__secondary-btn:hover {
-  background: var(--wash);
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer button.zd-proj-form__primary-btn {
-  height: 32px;
-  min-height: 0;
-  border: 0;
-  border-radius: 8px;
-  background: var(--zd-po-accent-fill);
-  color: var(--zd-po-btn-text);
-}
-
-.zc-root.zd-console-root .zd-console-prop-drawer button.zd-proj-form__primary-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
 }
 
 /* 课程项目主页：本月带日期的紧凑学习节律日历（铺满宽度、视觉饱满、一目了然） */
@@ -3679,16 +3498,6 @@ button.zd-proj-overview__rich-content {
   min-height: 0;
   padding: 0 12px;
   font-size: 12px;
-}
-.zd-research-memo-textarea {
-  width: 100%;
-  min-height: 140px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.55;
-  resize: vertical;
 }
 button.zd-proj-overview__stage-dot {
   padding: 0;

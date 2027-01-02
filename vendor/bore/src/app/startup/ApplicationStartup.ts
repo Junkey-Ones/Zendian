@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Notice, type Plugin } from 'obsidian';
 
 import { StartupProfiler } from '@/core/performance/StartupProfiler';
@@ -23,6 +24,7 @@ import { SharedStorageService } from '../storage/SharedStorageService';
 
 export type StartupProviderCatalog = Pick<
   typeof ProviderRegistry,
+  | 'getChatUIConfig'
   | 'getConversationHistoryService'
   | 'getEnabledProviderIds'
   | 'getProviderDisplayName'
@@ -108,7 +110,23 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
   );
   const chatModelSelection = new ChatModelSelectionCoordinator(settingsCoordinator);
   const pinnedLinkedContentPaths = new PinnedLinkedContentPathCoordinator(settingsCoordinator);
+  const profiles = new ProfileService(loadedProfiles.records, storage.profiles, settingsCoordinator);
   const conversationRepository = new ConversationRepository({
+    nativeScope: record => {
+      const provider = record.providerId;
+      if (!providers.getEnabledProviderIds(settings).includes(provider) || !projects.captureHandoffGrant()) return undefined;
+      const ui = providers.getChatUIConfig(provider);
+      const connection = ui.getBoreConnectionStamp?.(settings);
+      if (!connection || !ui.getModelOptions(settings).some(o=>o.value===record.selectedModel && o.isAvailable!==false)) return undefined;
+      const profile = profiles.get(record.profileId);
+      if (record.profileId && (!profile || profile.providerId!==provider)) return undefined;
+      const project = projects.get(record.projectId);
+      if (record.projectId && !project) return undefined;
+      const scope = projects.captureScope(record.projectId,record.boreKind==='steward');
+      // Only this combined digest goes to device metadata. Never persist connection inputs.
+      return createHash('sha256').update(JSON.stringify([record.id,provider,connection,profile,
+        record.projectId,project?.path,record.boreKind,scope.rights])).digest('hex');
+    },
     providers,
     providerSettings,
     ensureProviderWorkspace: providerId => options.ensureProviderWorkspace(providerId),
@@ -183,7 +201,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     nativeSessionArchives,
     runtimeSettings,
     sessionMetadata,
-    profiles: new ProfileService(loadedProfiles.records, storage.profiles, settingsCoordinator),
+    profiles,
     projects,
     deferredReconciliation,
   };

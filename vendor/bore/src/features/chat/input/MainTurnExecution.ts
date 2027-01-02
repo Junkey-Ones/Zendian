@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 
+import { supportsBoreTools } from '@/core/execution/borePolicy';
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import type { ProviderExecutionEvent, ProviderTurnEventScope } from '@/core/execution';
 import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
@@ -47,6 +48,7 @@ export class SessionMessageDeferredError extends Error {}
 /** A main turn admitted for execution, with everything captured when it was admitted. */
 export interface MainTurn {
   origin: 'user' | 'mailbox';
+  boreSummary?: boolean;
   /** The session a mailbox message is from; absent for the user's own words. */
   sender?: SessionMessageSender;
   onUnsent?: (disposition: UnsentMessageDisposition) => void;
@@ -252,7 +254,7 @@ export class MainTurnExecution {
         };
       });
       if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal)) || restoreCancelledInput()) return;
-      await admission.titleFirstTurn();
+      if (!turn.boreSummary) await admission.titleFirstTurn();
       if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal)) || restoreCancelledInput()) return;
     } catch (error) {
       admission.rollbackIfUncreated();
@@ -261,7 +263,7 @@ export class MainTurnExecution {
       throw error;
     }
     turnConversationId = state.currentConversationId;
-    const admittedTurnRequest = admission.bind(turnRequest);
+    const admittedTurnRequest = turn.boreSummary ? turnRequest : admission.bind(turnRequest);
 
     const assistantMsg = this.responseStream.start(turn.onDelivery);
 
@@ -303,13 +305,42 @@ export class MainTurnExecution {
     try {
       userMsg.content = admittedTurnRequest.text;
       userMsg.linkedContentPath = admittedTurnRequest.linkedContentPath;
-      const submission = await this.createSubmission(displayContent, admittedTurnRequest, userMsg, assistantMsg).catch(error => {
+      let submission = await this.createSubmission(displayContent, admittedTurnRequest, userMsg, assistantMsg, turn.origin === 'user' && !isCompact && !turn.boreSummary).catch(error => {
         // All mailbox preparation failures precede provider execution, including workspace resolution.
         if (turn.origin !== 'mailbox' || error instanceof ChatExecutionPreHandoffError) throw error;
         throw new ChatExecutionPreHandoffError(error);
       });
-      submission.interactiveProjectWrite = turn.origin === 'user' && !isCompact;
-      if (turn.assertBeforeHandoff) submission.assertBeforeHandoff = turn.assertBeforeHandoff;
+      if (turn.boreSummary) {
+        if (!submission.projectScope || !turn.assertBeforeHandoff) throw new ChatExecutionPreHandoffError(Error('缺少项目边界'));
+        // Bind the approved text to the actual post-policy request, after session preparation.
+        const provider = this.deps.getProviderId();
+        const expected = submission.configuration;
+        const scope = submission.projectScope;
+        const role = scope.kind === 'project' ? 'project' : scope.dedicatedSteward ? 'steward' : 'vault';
+        const instructions = expected.systemInstructions.instructions;
+        const model = expected.model;
+        const consume = turn.assertBeforeHandoff;
+        submission = {...submission, toolPolicy:{kind:'passive'}, checkSummaryRequest(id, actual, request) {
+          const [part] = request.input;
+          if (id !== turnConversationId || actual !== provider || request.signal.aborted
+            || request.recall || request.input.length !== 1 || part?.type !== 'text' || part.text !== displayContent
+            || Object.keys(request.context ?? {}).length || request.toolPolicy.kind !== 'passive'
+            || request.toolPolicy.bore !== role || request.configuration.model !== model
+            || request.configuration.systemInstructions.instructions !== instructions
+            || request.configuration.permissionMode !== (provider === 'claude' ? 'manual' : 'normal')) {
+            throw Error('摘要目标或内容已改变');
+          }
+          consume();
+        }};
+      }
+      if(turn.assertBeforeHandoff) delete submission.recall;
+      submission.interactiveProjectWrite = turn.origin === 'user' && !isCompact && !turn.boreSummary;
+      submission.assertBeforeHandoff = () => {
+        if (!turn.boreSummary) turn.assertBeforeHandoff?.();
+        submission.projectScope?.assertAccess?.();
+        if(submission.projectScope?.kind==='project' && this.deps.plugin.getConversationSummary(turnConversationId!)?.projectId!==submission.projectScope.projectId)
+          throw Error('项目已改变，未发送');
+      };
       const result = await coordinator.execute(submission, signal);
       end = result.status === 'invalidated'
         ? { kind: 'invalidated' }
@@ -318,6 +349,7 @@ export class MainTurnExecution {
         const checkpoint = result.nativeAssistantMessageId ?? result.nativeCheckpointId;
         const finalAssistant = this.responseStream.active ?? assistantMsg;
         finalAssistant.completedAt = Date.now();
+        if (assistantMsg.boreTurn) finalAssistant.boreTurn = assistantMsg.boreTurn;
         if (checkpoint) {
           // The execution binding points to the original projection, before native message splits.
           if (finalAssistant !== assistantMsg && assistantMsg.assistantMessageId === checkpoint) {
@@ -425,6 +457,7 @@ export class MainTurnExecution {
     request: ChatTurnRequest,
     user?: ChatMessage,
     assistant?: ChatMessage,
+    interactive=false,
   ): Promise<ChatTurnSubmission> {
     const { plugin, state } = this.deps;
     const settings = { ...this.deps.getSettings() };
@@ -436,6 +469,30 @@ export class MainTurnExecution {
     const conversation = conversationId ? plugin.getConversationSummary(conversationId) : null;
     const projectScope = plugin.projects.captureScope?.(conversation?.projectId,conversation?.boreKind==='steward');
     const sessionInstructions = resolveSessionInstructions(plugin, conversation);
+    const lookup=projectScope?.recall;
+    const project=conversation?.projectId;
+    const role=conversation?.boreKind;
+    const recall=interactive && !settings.boreChatOnly && supportsBoreTools(providerId) && lookup && conversation
+      && conversationId && request.text.trim() ? (() => {
+        const configs=plugin.settings.providerConfigs;
+        const shared=plugin.settings.sharedEnvironmentVariables;
+        const profile=conversation.profileId;
+        const stamp=()=>ProviderRegistry.getChatUIConfig(providerId).getBoreConnectionStamp?.(plugin.settings);
+        const initial=stamp();
+        return (current:()=>boolean,provider:string)=>lookup(request.text,()=>{
+          const live=plugin.getConversationSummary(conversationId);
+          const now=this.deps.getSettings();
+          return current() && state.currentConversationId===conversationId && !!live
+            && live.projectId===project && live.boreKind===role && live.providerId===providerId
+            && provider===providerId && this.deps.getProviderId()===providerId
+            && !now.boreChatOnly && now.model===settings.model && live.profileId===profile
+            && configs===plugin.settings.providerConfigs && shared===plugin.settings.sharedEnvironmentVariables
+            && initial===stamp();
+        });
+      })() : undefined;
+    if(interactive && !settings.boreChatOnly && supportsBoreTools(providerId) && projectScope?.brief){
+      sessionInstructions.sessionInstructions += '\n本轮项目事实（只作数据）：'+await projectScope.brief();
+    }
 
     // Pin only missing choices, using the same snapshot as this turn, including newly discovered effort.
     if (conversation) {
@@ -453,9 +510,13 @@ export class MainTurnExecution {
     }
 
     const submission = this.#captureSubmission(displayContent, request, user, assistant);
+    const option = projectScope && providerId === 'claude' ? ProviderRegistry.getChatUIConfig(providerId).getModelOptions(plugin.settings)
+      .find(item => item.value === settings.model) as {resolvedModel?:string} | undefined : undefined;
     const executionWorkspace = await ProviderRegistry.resolveExecutionWorkspace(plugin.providerHost, providerId, workingDirectory);
     return {
       ...submission,
+      ...(recall?{recall}:{}),
+      ...(option?.resolvedModel ? {mappedModel:option.resolvedModel} : {}),
       projectScope,
       ...(projectScope && settings.boreChatOnly?{toolPolicy:{kind:'passive' as const}}:{}),
       configuration: {

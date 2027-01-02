@@ -47,9 +47,9 @@ it('opens and unloads the production Bore factory without Claudian installed',as
     settings.className='zd-bore-native';
     const dispose=plugin.renderBoreSettings(settings);
     const tabs=settings.querySelectorAll<HTMLButtonElement>(':scope > .zd-settings-subtabs button');
-    expect(Array.from(tabs,b=>b.textContent)).toEqual(['通用','提供商','配置档','技能','会话','管家','高级']);
+    expect(Array.from(tabs,b=>b.textContent)).toEqual(['通用','提供商','配置档','技能','会话','管家','记忆','高级']);
     expect(settings.querySelectorAll('select[aria-label="当前提供商"] option')).toHaveLength(7);
-    expect(settings.querySelectorAll('.zd-settings-subtab-icon')).toHaveLength(7);
+    expect(settings.querySelectorAll('.zd-settings-subtab-icon')).toHaveLength(8);
     expect(settings.querySelectorAll('select[aria-label="当前提供商"]')).toHaveLength(1);
     for (const button of tabs) {
       button.click();

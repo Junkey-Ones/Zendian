@@ -417,12 +417,12 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
     const sidebar = document.body.createDiv();
     surface.mountSidebar(sidebar);
     surface.renderSidebar();
-    const archive = within(sidebar).getByRole('button', { name: 'Cannot archive a running session' }) as HTMLButtonElement;
+    const archive = within(sidebar).getByRole('button', { name: t('chat.sessions.running') }) as HTMLButtonElement;
     expect(archive.disabled).toBe(true);
     expect(await axe(archive)).toHaveNoViolations();
     wide = false;
     surface.leaveWide();
-    fireEvent.click(ui.getByRole('button', { name: 'Chat history' }));
+    fireEvent.click(ui.getByRole('button', { name: t('chat.sessions.history') }));
 
     if (target === 'running') await manager.createTab('second');
     conversations.get('conversation')!.isArchived = true;
@@ -432,7 +432,7 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
     const rowTitle = target === 'running' ? 'Conversation' : 'third';
     const row = ui.getByText(rowTitle, { exact: true }).closest<HTMLElement>('.claudian-history-item')!;
     const deleting = vi.spyOn(lifecycle, 'delete');
-    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(row).getByRole('button', { name: t('common.delete') }));
     expect(deleting).toHaveBeenCalledWith([target === 'running' ? 'conversation' : 'third']);
     await deleting.mock.results[0].value;
     expect(deleteConversation.mock.calls).toEqual(target === 'idle' ? [['third']] : []);

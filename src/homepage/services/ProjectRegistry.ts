@@ -25,7 +25,12 @@ export class ProjectRegistry {
                    : target.data.tasks?.filter(t=>t.id===taskId && !t.completed))?.length!==1) throw Error("项目或任务已变化");
     const file=this.app.vault.getFileByPath(target.homePath);
     if (!(file instanceof TFile) || !current()) throw Error("建议已失效");
-    await this.app.workspace.getLeaf("tab").openFile(file);
+    const leaf=this.app.workspace.getLeaf("tab");
+    await leaf.openFile(file);
+    if(!milestone && authorized() && current()){
+      const view=leaf.view as typeof leaf.view & {openRecommendedTask?(projectId:string,taskId:string):void};
+      view?.openRecommendedTask?.(id,taskId);
+    }
   }
 
   async discover(authorized?:()=>boolean): Promise<{ projects: RegisteredProject[]; errors: string[] }> {

@@ -32,7 +32,7 @@ export function isProjectData(value: unknown): value is ProjectConsoleData {
   if (!data.tasks.every(task => task && typeof task === "object" && typeof task.text === "string" && typeof task.completed === "boolean")) return false;
   if (!uniqueIds(data.tasks, true)) return false;
   if (data.workMemory !== undefined && (!Array.isArray(data.workMemory) || data.workMemory.length>40 ||
-    !data.workMemory.every(m=>m && ["goal","constraint","decision","pending","handoff"].includes(m.state) &&
+    !data.workMemory.every(m=>m && ["goal","constraint","decision","risk","pending","handoff"].includes(m.state) &&
       [m.text,m.reason].every(x=>typeof x==="string" && x.length<=300 && x.trim()) &&
       typeof m.updatedAt==="string" && Number.isFinite(Date.parse(m.updatedAt)) &&
       (m.source===undefined || (isPortableProjectPath(m.source) && Number.isFinite(m.sourceMtime)))) ||

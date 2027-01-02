@@ -64,6 +64,7 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
 
 /** Feature-neutral application capabilities for settings, inline edit, and chat. */
 export class ClaudianFeatureHost implements FeatureHost {
+  openBorePanel?: FeatureHost['openBorePanel'];
   readonly app: App;
   readonly providerHost: ProviderHost;
   readonly storage: SharedAppStorage;
@@ -172,6 +173,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   getWorkspaceConversationIds(): ReadonlySet<string> {
     return this.domains.views.getWorkspaceConversationIds();
+  }
+
+  findBoreResume(id:string,provider:string,model:string,profile?:string) {
+    return this.domains.conversations.findBoreResume(id,provider,model,profile);
   }
 
   switchBoreRoute(id: string, route: import('@/core/types/chat').BoreRoute): Promise<void> {

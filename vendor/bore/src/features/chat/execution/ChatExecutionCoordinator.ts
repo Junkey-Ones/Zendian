@@ -79,6 +79,9 @@ function policyScope({projectScope}:ChatTurnSubmission){
 }
 
 export interface ChatTurnSubmission {
+  recall?:(current:()=>boolean,provider:string)=>Promise<string>;
+  readonly mappedModel?: string;
+  checkSummaryRequest?: (id: string, provider: string, request: ProviderExecutionRequest) => void;
   interactiveProjectWrite?:boolean;
   readonly projectScope?: import('@/core/types/project').ProjectScope;
   /** Revalidate transient interaction ownership after asynchronous preparation. */
@@ -548,9 +551,14 @@ export class ChatExecutionCoordinator {
       submission.assertBeforeHandoff?.();
       binding.model = submission.configuration.model;
       leaveScope = binding.sessionTools?.enterScope?.(submission.projectScope, controller.signal, submission.interactiveProjectWrite===true);
-      run = binding.session.execute(
-        applyBorePolicy(createExecutionRequest(submission, controller.signal),binding.conversation.providerId,policyScope(submission)),
-      );
+      const request = applyBorePolicy(createExecutionRequest(submission, controller.signal),
+        binding.conversation.providerId,policyScope(submission),submission.projectScope?.rights);
+      const recall=submission.recall;
+      const provider=binding.session.providerId;
+      const send=recall && request.toolPolicy.kind==='provider-default' && request.toolPolicy.bore
+        ? {...request,recall:()=>recall(()=>!controller.signal.aborted && this.#isBindingCurrent(binding),provider)} : request;
+      submission.checkSummaryRequest?.(binding.conversation.conversationId, binding.session.providerId, send);
+      run = binding.session.execute(send);
     } catch (error) {
       leaveScope?.();
       throw error instanceof ChatExecutionPreHandoffError ? error : new ChatExecutionPreHandoffError(error);
@@ -686,7 +694,7 @@ export class ChatExecutionCoordinator {
     this.#pendingSteerAttempts.set(submission.submissionId, attempt);
     let accepted = false;
     try {
-      accepted = await binding.session.steer(applyBorePolicy(createExecutionRequest({...submission,toolPolicy:active.submission.toolPolicy}, signal),binding.conversation.providerId,policyScope(active.submission)));
+      accepted = await binding.session.steer(applyBorePolicy(createExecutionRequest({...submission,toolPolicy:active.submission.toolPolicy}, signal),binding.conversation.providerId,policyScope(active.submission),active.submission.projectScope?.rights));
     } catch (error) {
       // A missing acknowledgement leaves the attempt available for a later echo.
       if (attempt.acceptance.phase !== 'echoed') throw error;
@@ -1023,6 +1031,10 @@ export class ChatExecutionCoordinator {
         if (next !== identity) {
           identity = next;
           if (event.type === 'turn_started') {
+            const {configuration, messages} = active.submission;
+            if (active.submission.projectScope && messages && configuration.model) {
+              messages.assistant.boreTurn = {provider:active.binding.conversation.providerId, model:configuration.model, mapped:active.submission.mappedModel};
+            }
             attachAcceptedSubmission(active.submission, identity.nativeUserMessageId);
           }
           attachRequestedTurnIdentity(active.submission.messages, identity);

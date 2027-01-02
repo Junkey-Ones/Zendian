@@ -23,6 +23,7 @@ export type ScheduledPromptDraft = LaterRecipient & {
  * session sends itself or another for later is that agent's own work and is not among them.
  */
 export interface ScheduledPrompts {
+  isBlocked?(): boolean;
   /** The first due first, then the paused ones. Throws while a file cannot be read. */
   list(): ListedTask[];
   /** Adds a prompt, or changes one. Rejects when its recipient is unavailable. */

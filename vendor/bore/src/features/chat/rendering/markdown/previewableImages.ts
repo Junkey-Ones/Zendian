@@ -1,5 +1,5 @@
 import { t } from '@/i18n/i18n';
-import type { ImagePreviewSource } from '@/shared/modals/ImagePreviewModal';
+import { localImageSource, type ImagePreviewSource } from '@/shared/modals/ImagePreviewModal';
 
 /** Native button wrapping a rendered Markdown image so it opens a full preview. */
 export const PREVIEWABLE_IMAGE_BUTTON_CLASS = 'claudian-previewable-image';
@@ -25,8 +25,8 @@ export function getImagePreview(trigger: Element): ImagePreviewSource | null {
 
 /**
  * Wraps the Markdown images at or inside `root` in native preview buttons: Claudian's `![[...]]`
- * embeds, Obsidian's vault embeds (whose image may arrive when the embed loads), and external
- * `![](url)` images wherever they sit (paragraphs, lists, tables, emphasis). Runs on the rendered
+ * embeds, Obsidian's vault embeds (whose image may arrive when the embed loads), and local
+ * data images wherever they sit (paragraphs, lists, tables, emphasis). Runs on the rendered
  * DOM, so it neither depends on the host sanitizer keeping `<button>` markup nor misses embeds
  * that load later. Idempotent.
  */
@@ -34,7 +34,7 @@ export function makeImagesPreviewable(root: Element): void {
   const images = [...root.querySelectorAll<HTMLImageElement>('img')];
   if (root.localName === 'img') images.push(root as HTMLImageElement);
   for (const image of images) {
-    if (image.closest(EXCLUDED_IMAGE_CONTAINERS)) continue;
+    if (image.closest(EXCLUDED_IMAGE_CONTAINERS) || !localImageSource(image.currentSrc || image.src)) continue;
     const button = image.parentElement!.createEl('button', {
       cls: PREVIEWABLE_IMAGE_BUTTON_CLASS,
       attr: { type: 'button', 'aria-label': t('chat.images.previewImage', { name: previewName(image) }) },

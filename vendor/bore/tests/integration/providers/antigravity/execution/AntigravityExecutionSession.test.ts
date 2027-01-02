@@ -236,7 +236,7 @@ describe('AntigravityExecutionSession', () => {
     expect(peer.resumeRequests[0].mcpServers).toEqual(peer.newRequests[0].mcpServers);
     // Without the eager flag agy hides the tools behind `call_mcp_tool` and schema-file reads.
     const tools = await peer.listMCPTools('session-new');
-    expect(tools.map(tool => tool.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'zendian_preview_project_change', 'zendian_commit_project_change', 'zendian_get_steward_context', 'claudian_list_profiles', 'claudian_create_session', 'claudian_list_tasks', 'claudian_manage_task']);
+    expect(tools.map(tool => tool.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'zendian_workspace', 'zendian_preview_project_change', 'zendian_commit_project_change', 'zendian_get_steward_context', 'claudian_list_profiles', 'claudian_create_session', 'claudian_list_tasks', 'claudian_manage_task']);
     expect(tools.every(tool => tool._meta?.['antigravity/alwaysLoad'] === true)).toBe(true);
     await peer.callMCP('session-new', 'claudian_list_destinations', {});
     expect(list).toHaveBeenCalledTimes(1);
@@ -2315,7 +2315,10 @@ it('Bore ACP isolation',async()=>{
  const {SessionMessagingService}=await import('@/features/chat/session-messaging/SessionMessagingService');
  const lab=setup();
  const other=lab.rows[1].raw;
- const projects=new ProjectService(lab.gateway);
+ const {createBoreWorkspace}=await import('../../../../../../../src/services/bore-workspace');
+ const {boreProjectGateway}=await import('../../../../../../../src/services/bore-project-gateway');
+ const workspace=createBoreWorkspace({app:lab.app,api:lab.api,settings:()=>lab.permissions,save:async()=>{},confirm:lab.confirm,completed:vi.fn()});
+ const projects=new ProjectService(boreProjectGateway(lab.api,undefined,undefined,undefined,workspace));
  await projects.refresh();
  const messaging=new SessionMessagingService({blockUnattended:true,getActiveConversationId:()=>null,
    refreshModelControls:()=>{},getHost:()=>({projects,getConversationSummary:()=>({projectId:'A'})} as never)});
@@ -2326,15 +2329,17 @@ it('Bore ACP isolation',async()=>{
    const model=peer.configOptions.find(option=>option.id==='model');
    if(model?.type==='select') model.options=[{name:'Hydrogen',value:'gemini-4-hydrogen'}];
  });
- const run=session.execute({...request('合成项目进度',{model:'antigravity/gemini-4-hydrogen'}),toolPolicy:{kind:'provider-default',bore:'project'}});
+ const run=session.execute({recall:async()=>'RECALL-DATA',...request('合成项目进度',{model:'antigravity/gemini-4-hydrogen'}),toolPolicy:{kind:'provider-default',bore:'project'}});
  const events=collect(run.events);
  const peer=await Promise.race([firstPeer(),events.then(x=>{throw Error(JSON.stringify(x))})]);
  await Promise.race([peer.waitForPrompts(1),events.then(x=>{throw Error(JSON.stringify(x))})]);
+ expect(JSON.stringify(peer.prompts[0].request.prompt)).toContain('RECALL-DATA');
+ expect(JSON.stringify(peer.prompts[0].appendsAtReceipt)).not.toContain('RECALL-DATA');
  expect(peer.configRequests).toContainEqual(expect.objectContaining({configId:'model',value:'gemini-4-hydrogen'}));
  expect(peer.prompts).toHaveLength(1);
  expect(peer.newRequests[0].cwd).toBe(vault);
  const names=(await peer.listMCPTools('session-new')).map(tool=>tool.name);
- expect(names).toEqual(['claudian_list_destinations','claudian_read_session','zendian_preview_project_change','zendian_commit_project_change','zendian_get_steward_context']);
+ expect(names).toEqual(['claudian_list_destinations','claudian_read_session','zendian_workspace','zendian_preview_project_change','zendian_commit_project_change','zendian_get_steward_context']);
  const call=async(name:string,args:Record<string,unknown>={})=>{
    const reply=await peer.callMCP('session-new',name,args) as {result:{isError:boolean;content:{text:string}[]}};
    expect(reply.result.isError).toBe(false);
@@ -2350,6 +2355,16 @@ it('Bore ACP isolation',async()=>{
  expect((await call('zendian_commit_project_change',{draftId})).repeated).toBe(true);
  expect(lab.confirm).toHaveBeenCalledTimes(1);
  expect(lab.process).toHaveBeenCalledTimes(1);
+ const tasks=await call('zendian_workspace',{action:'listTasks'});
+ const batch={action:'applyTasks',expectedRevision:String(tasks.version),changesJson:JSON.stringify([
+   {action:'create',text:'复习重点',due:'2026-12-30',dueTime:'16:30'},
+   {action:'create',text:'模拟考试',due:'2026-12-30',dueTime:'18:00'}])};
+ const receipt=await call('zendian_workspace',batch);
+ expect(receipt.verified).toBe(true);
+ expect((await call('zendian_workspace',batch)).repeated).toBe(true);
+ expect((await call('zendian_workspace',{action:'listTasks'})).tasks).toHaveLength(3);
+ expect(lab.confirm).toHaveBeenCalledTimes(2);
+ expect(lab.process).toHaveBeenCalledTimes(2);
  expect(lab.rows[1].raw).toBe(other);
  for(const tool of ['run_command','write_file','read_file','delegate_task'])
    expect(await peer.requestPermission(permissionRequest(tool))).toEqual({outcome:{outcome:'cancelled'}});
@@ -2370,4 +2385,66 @@ it('does not fall back to the native default if Hydrogen is absent',async()=>{
   expect(events).toContainEqual(expect.objectContaining({type:'execution_error',message:expect.stringContaining('hydrogen')}));
   expect(spawned).toHaveLength(1);
   expect(spawned[0].prompts).toHaveLength(0);
+});
+
+import {hydrogenPatrol} from '@/providers/antigravity/runtime/HydrogenPatrol';
+import {patrolBatch} from '@/app/projects/PatrolBatch';
+
+it('routes one scoped global and per-project patrol through a fresh tool-free Hydrogen High session',async()=>{
+  const base=(await createHost()).getRuntimeHost('antigravity');
+  const host=Object.create(base) as ProviderRuntimeHost;
+  Object.defineProperty(host,'config',{value:{...base.config,enabled:true,visibleModels:['gemini-4-hydrogen']}});
+  const items=['privateA','privateB'].map(projectId=>({projectId,taskId:'secret',title:'原文',project:'同名',
+    reason:'前置于「隐私」',version:11,conflict:false,isCurrent:()=>true,validate:async()=>()=>true}));
+  const projects=items.map(item=>[item]);
+  const batch=patrolBatch(items,projects);
+  expect(batch.prompt).not.toMatch(/private|secret/);
+  expect(batch.prompt).toContain('原文');
+  const rows=[[[2,'先确认交付时间'],[1,'核对前置任务进度']],[[1,'核对前置任务进度']],[[2,'先确认交付时间']]];
+  expect(()=>batch.parse(JSON.stringify([rows[0],rows[2],rows[1]]))).toThrow();
+  const peer=new AntigravityNativeProcess('zendian-patrol',agents);
+  const model=peer.configOptions.find(o=>o.id==='model');
+  if(model?.type==='select')model.options=[{name:'Hydrogen',value:'gemini-4-hydrogen'}];
+  vi.mocked(spawn).mockReturnValue(peer.child);
+  const signal=new AbortController().signal;
+  await expect(hydrogenPatrol(host,items,projects,signal,()=>false)).rejects.toThrow();
+  expect(spawn).not.toHaveBeenCalled();
+  const run=hydrogenPatrol(host,items,projects,signal,()=>true);
+  await Promise.race([peer.waitForPrompts(1),run]);
+  expect(vi.mocked(spawn).mock.calls[0][1]).toContain('--sandbox');
+  expect(peer.newRequests[0].cwd).not.toBe(vault);
+  expect(peer.newRequests[0].mcpServers).toEqual([]);
+  expect(peer.resumeRequests).toHaveLength(0);
+  expect(agents.get('session-new')).toMatchObject({kind:'custom',frontmatter:{tools:[],excludeDefaultComponents:true,subagent:false}});
+  expect(peer.configRequests).toContainEqual(expect.objectContaining({configId:'thought_level',value:'high'}));
+  expect(peer.prompts).toHaveLength(1);
+  peer.emit({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify(rows)}},'session-new');
+  peer.finishPrompt({stopReason:'end_turn',usage:{inputTokens:900,outputTokens:210,totalTokens:1110}});
+  const result=await run;
+  expect(result.groups.map(group=>group[0].index)).toEqual([1,0,0]);
+  expect(result.usage.totalTokens).toBe(1110);
+  await expect(stat(peer.newRequests[0].cwd)).rejects.toMatchObject({code:'ENOENT'});
+});
+
+it.each(['missing-agent','wrong-model','lost-grant','tool-call'])('fails closed during Hydrogen patrol: %s',async fault=>{
+  const base=(await createHost()).getRuntimeHost('antigravity');
+  const host=Object.create(base) as ProviderRuntimeHost;
+  Object.defineProperty(host,'config',{value:{...base.config,enabled:true,visibleModels:['gemini-4-hydrogen']}});
+  const tasks=[{projectId:'A',taskId:'t',title:'复习章节',project:'课程',reason:'今天截止',version:1,
+    conflict:false,isCurrent:()=>true,validate:async()=>()=>true}];
+  const peer=new AntigravityNativeProcess(fault==='missing-agent'?undefined:'zendian-patrol',agents);
+  const model=peer.configOptions.find(o=>o.id==='model');
+  if(model?.type==='select'&&fault!=='wrong-model')model.options=[{name:'Hydrogen',value:'gemini-4-hydrogen'}];
+  let permitted=true;
+  if(fault==='lost-grant')peer.configGate=async()=>{permitted=false;};
+  vi.mocked(spawn).mockReturnValue(peer.child);
+  const run=hydrogenPatrol(host,tasks,[tasks],new AbortController().signal,()=>permitted);
+  if(fault==='tool-call'){
+    await Promise.race([peer.waitForPrompts(1),run]);
+    peer.emit(invokeSubagent('unexpected'),'session-new');
+  }
+  await expect(run).rejects.toThrow();
+  expect(peer.prompts).toHaveLength(fault==='tool-call'?1:0);
+  expect(spawn).toHaveBeenCalledOnce();
+  await expect(stat(peer.newRequests[0].cwd)).rejects.toMatchObject({code:'ENOENT'});
 });

@@ -47,7 +47,7 @@ export interface VersionDiffPreview {
   truncated?: boolean;
   identical?: boolean;
   onCopySnippet?: () => void;
-  onRestorePreview?: () => void;
+  onRestorePreview?: (trigger: HTMLButtonElement) => void;
 }
 
 export interface VersionFilterChip {
@@ -65,8 +65,8 @@ export interface VersionHistoryPanelModel {
   diff?: VersionDiffPreview;
   corruptedWarning?: string;
   externalGuidance?: string;
-  headerActions?: readonly { label: string; onClick: () => void }[];
-  onCreateCheckpoint?: () => void;
+  headerActions?: readonly { label: string; onClick: (trigger: HTMLButtonElement) => void }[];
+  onCreateCheckpoint?: (trigger: HTMLButtonElement) => void;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -154,7 +154,8 @@ export function renderVersionHistoryPanel(
         sBtn.type = "button";
         sBtn.className = "zd-ver-panel__secondary-btn";
         sBtn.textContent = act.label;
-        sBtn.addEventListener("click", () => act.onClick());
+        sBtn.dataset.versionAction = "rules";
+        sBtn.addEventListener("click", () => act.onClick(sBtn));
         actionsWrap.appendChild(sBtn);
       }
     }
@@ -163,7 +164,8 @@ export function renderVersionHistoryPanel(
       btn.type = "button";
       btn.className = "zd-ver-panel__primary-btn";
       btn.textContent = "新建检查点";
-      btn.addEventListener("click", () => model.onCreateCheckpoint?.());
+      btn.dataset.versionAction = "create";
+      btn.addEventListener("click", () => model.onCreateCheckpoint?.(btn));
       actionsWrap.appendChild(btn);
     }
     header.appendChild(actionsWrap);
@@ -381,7 +383,8 @@ export function renderVersionHistoryPanel(
       restoreBtn.type = "button";
       restoreBtn.className = "zd-ver-panel__primary-btn";
       restoreBtn.textContent = "预览恢复";
-      restoreBtn.addEventListener("click", () => model.diff?.onRestorePreview?.());
+      restoreBtn.dataset.versionAction = "restore";
+      restoreBtn.addEventListener("click", () => model.diff?.onRestorePreview?.(restoreBtn));
       actions.appendChild(restoreBtn);
     }
 

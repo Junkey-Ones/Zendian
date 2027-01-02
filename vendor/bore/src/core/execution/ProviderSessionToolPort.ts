@@ -26,6 +26,7 @@ type SessionToolResponse<T> = Promise<T & { readonly undeliveredMessages?: reado
  * model-facing messages.
  */
 export interface ProviderSessionToolPort {
+  workspace?(request:import('@/core/types/project').WorkspaceRequest,signal:AbortSignal):Promise<unknown>;
   projectChange?(change:import('@/core/types/project').StewardChange,signal:AbortSignal): Promise<unknown>;
   stewardContext?(signal: AbortSignal,notePath?:string): Promise<unknown>;
   listProfiles(signal: AbortSignal): SessionToolResponse<{ profiles: SessionToolProfile[] }>;

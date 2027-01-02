@@ -15,9 +15,7 @@ export interface SearchResultHit {
   dateLabel?: string;
   snippet?: string;
   query?: string;
-  selected?: boolean;
   onSelect: () => void;
-  onOpen: () => void;
   onSplit?: () => void;
 }
 
@@ -197,7 +195,9 @@ export function renderSearchResultsPanel(
       btn.textContent = chip.label;
       btn.setAttribute("aria-pressed", chip.active ? "true" : "false");
       if (chip.active) btn.dataset.active = "true";
-      btn.addEventListener("click", () => chip.onSelect());
+      btn.addEventListener("click", () => {
+        if (container.contains(btn)) chip.onSelect();
+      });
       filterGroup.appendChild(btn);
     }
 
@@ -236,16 +236,57 @@ export function renderSearchResultsPanel(
   const list = doc.createElement("div");
   list.className = "zd-search-panel__list";
 
-  let selectedHit: SearchResultHit | undefined;
-  for (const hit of model.hits) {
-    if (hit.selected && !selectedHit) selectedHit = hit;
+  const preview = doc.createElement("aside");
+  preview.className = "zd-search-panel__preview";
+  preview.setAttribute("aria-label", "结果预览");
 
+  // 正文扫描可能在用户浏览时重新排序，按命中身份恢复，不沿用行号。
+  const previous = container.querySelector<HTMLElement>(".zd-search-panel");
+  const sameQuery = previous?.dataset.query === model.query;
+  const focused = sameQuery && container.contains(doc.activeElement) ? doc.activeElement : null;
+  const focusedId = focused?.closest<HTMLElement>(".zd-search-panel__row")?.dataset.hit;
+  const previousId = sameQuery ? focusedId ?? previous?.dataset.preview : undefined;
+  const initial = model.hits.find(hit => hit.id === previousId) ?? model.hits[0];
+  root.dataset.query = model.query;
+  let restoreFocus: HTMLButtonElement | undefined;
+  let current: HTMLButtonElement | undefined;
+
+  function showPreview(hit: SearchResultHit, button: HTMLButtonElement): void {
+    if (current === button) return;
+    current?.removeAttribute("aria-current");
+    current = button;
+    button.setAttribute("aria-current", "true");
+    root.dataset.preview = hit.id;
+    const meta = doc.createElement("div");
+    meta.className = "zd-search-panel__preview-meta";
+    meta.textContent = `预览 · ${KIND_TEXT[hit.kind]} · ${hit.relativePath}`;
+    const title = doc.createElement("h4");
+    title.className = "zd-search-panel__preview-title";
+    appendHighlightedText(doc, title, hit.title.trim() || "未命名", hit.query ?? model.query);
+    preview.replaceChildren(meta, title);
+    if (hit.snippet) {
+      const body = doc.createElement("p");
+      body.className = "zd-search-panel__preview-snippet";
+      appendHighlightedText(doc, body, hit.snippet, hit.query ?? model.query);
+      preview.appendChild(body);
+    }
+  }
+
+  for (const hit of model.hits) {
+    const row = doc.createElement("div");
+    row.className = "zd-search-panel__row";
+    row.dataset.hit = hit.id;
     const btn = doc.createElement("button");
     btn.type = "button";
     btn.className = "zd-search-panel__hit";
-    btn.setAttribute("aria-pressed", hit.selected ? "true" : "false");
-    if (hit.selected) btn.dataset.selected = "true";
-    btn.addEventListener("click", () => hit.onSelect());
+    btn.title = hit.relativePath;
+    btn.addEventListener("click", () => {
+      if (container.contains(row)) hit.onSelect();
+    });
+    row.addEventListener("focusin", () => showPreview(hit, btn));
+    row.addEventListener("mouseenter", () => showPreview(hit, btn));
+    if (hit === initial) showPreview(hit, btn);
+    if (hit.id === focusedId) restoreFocus = btn;
 
     const top = doc.createElement("div");
     top.className = "zd-search-panel__hit-top";
@@ -290,66 +331,25 @@ export function renderSearchResultsPanel(
       btn.appendChild(snippet);
     }
 
-    list.appendChild(btn);
+    row.appendChild(btn);
+    if (hit.onSplit && hit.kind !== "task") {
+      const split = doc.createElement("button");
+      split.type = "button";
+      split.className = "zd-search-panel__secondary-btn";
+      split.textContent = "分栏";
+      split.title = `在右侧打开 ${hit.relativePath}`;
+      split.setAttribute("aria-label", `分栏打开 ${hit.title} · ${hit.relativePath}`);
+      split.addEventListener("click", () => {
+        if (container.contains(row)) hit.onSplit?.();
+      });
+      if (hit.id === focusedId && focused?.classList.contains(split.className)) restoreFocus = split;
+      row.appendChild(split);
+    }
+    list.appendChild(row);
   }
 
-  workspace.appendChild(list);
-
-  const previewTarget = selectedHit ?? model.hits[0];
-  const preview = doc.createElement("aside");
-  preview.className = "zd-search-panel__preview";
-  preview.setAttribute("aria-label", "结果预览");
-
-  const pvKind = doc.createElement("div");
-  pvKind.className = "zd-search-panel__preview-meta";
-  pvKind.textContent = `${KIND_TEXT[previewTarget.kind]} · ${previewTarget.relativePath}`;
-
-  const pvTitle = doc.createElement("h4");
-  pvTitle.className = "zd-search-panel__preview-title";
-  appendHighlightedText(
-    doc,
-    pvTitle,
-    previewTarget.title.trim() || "未命名",
-    previewTarget.query ?? model.query,
-  );
-
-  preview.appendChild(pvKind);
-  preview.appendChild(pvTitle);
-
-  if (previewTarget.snippet) {
-    const pvBody = doc.createElement("p");
-    pvBody.className = "zd-search-panel__preview-snippet";
-    appendHighlightedText(
-      doc,
-      pvBody,
-      previewTarget.snippet,
-      previewTarget.query ?? model.query,
-    );
-    preview.appendChild(pvBody);
-  }
-
-  const actions = doc.createElement("div");
-  actions.className = "zd-search-panel__preview-actions";
-
-  const openBtn = doc.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "zd-search-panel__primary-btn";
-  openBtn.textContent = "打开到此处";
-  openBtn.addEventListener("click", () => previewTarget.onOpen());
-  actions.appendChild(openBtn);
-
-  if (previewTarget.onSplit) {
-    const splitBtn = doc.createElement("button");
-    splitBtn.type = "button";
-    splitBtn.className = "zd-search-panel__secondary-btn";
-    splitBtn.textContent = "在右侧打开";
-    splitBtn.addEventListener("click", () => previewTarget.onSplit?.());
-    actions.appendChild(splitBtn);
-  }
-
-  preview.appendChild(actions);
-  workspace.appendChild(preview);
-
+  workspace.append(list, preview);
   root.appendChild(workspace);
   container.replaceChildren(root);
+  restoreFocus?.focus({ preventScroll: true });
 }

@@ -78,7 +78,7 @@ const FLOATING_MENU_VIEWPORT_MARGIN = 8;
 const FLOATING_MENU_MIN_WIDTH = 160;
 
 interface ToolbarMenuItemOptions {
-  role: 'menuitemradio' | 'option' | 'tab';
+  role: 'menuitemradio' | 'menuitemcheckbox' | 'option' | 'tab';
   /** Options and tabs report aria-selected; the other roles report aria-checked. */
   checked: boolean;
   /** Dialog controls take one tab stop each; menu items are reached with arrow keys only. */

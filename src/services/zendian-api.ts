@@ -1,3 +1,5 @@
+import type {MemoryQuery} from "./memory-search";
+import type {LocalMemoryReader,LocalMemoryPage} from "./memory-center";
 import {projectRecords,type RecordLease,type RecordRequest} from "./project-records";
 import { taskChain, flowError, isTaskState, taskMarks, type FlowFields } from "./task-flow";
 import { isTaskScheduleValid } from "./task-schedule";
@@ -40,6 +42,7 @@ export interface ApiResult<T = unknown> {
 
 export interface ApiCapabilities {
   stewardVersion: 1;
+  allowSearchGlobalMemory?:boolean;
   version: 1;
   scope: AiBridgeScope;
   allowReadProject: boolean;
@@ -134,6 +137,7 @@ export interface ApiUpdateTaskOptions extends FlowFields {
 export interface ZENdianAPIV1 {
   readonly version: 1;
   getCapabilities(): ApiCapabilities;
+  searchMemory(input:MemoryQuery):Promise<ApiResult>;
   getStewardContext(input:Pick<RecordRequest,"projectPath"|"expectedProjectId">):Promise<ApiResult>;
   getProjectSnapshot(input:RecordRequest):Promise<ApiResult>;
   previewProjectChange(input:RecordRequest,lease?:RecordLease):Promise<ApiResult>;
@@ -156,6 +160,10 @@ export interface ZENdianAPIV1 {
 }
 
 export interface CreateZENdianAPIOptions {
+  globalMemoryGranted?:()=>boolean;
+  searchExternalMemory?:(input:MemoryQuery)=>Promise<ApiResult>;
+  bindLocalMemory?:(read:LocalMemoryReader)=>void;
+  autonomousRecords?:WeakSet<object>;
   app: App;
   getAiSettings: () => AiBridgeSettings;
   getCurrentProjectPath?: () => string | null;
@@ -169,7 +177,7 @@ export interface CreateZENdianAPIOptions {
 }
 
 const API_METHODS = Object.freeze([
-  "getCapabilities", "getStewardContext", "getProjectSnapshot", "previewProjectChange", "commitProjectChange",
+  "getCapabilities", "searchMemory", "getStewardContext", "getProjectSnapshot", "previewProjectChange", "commitProjectChange",
   "listProjects",
   "notes",
   "projectReport",
@@ -410,6 +418,7 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
   });
 
   const records=projectRecords({
+    autonomous:lease=>!!deps.autonomousRecords?.has(lease),
     app:deps.app, tasks:path=>deps.taskSyncService.getTasks(path), confirm:deps.confirmTaskWrite,
     manageTasks:path=>!!deps.confirmTaskWrite&&!checkWriteScope(path,"tasks"),
     completed:(path,taskId,id)=>deps.taskSyncService.logCompletion?.(path,taskId,true,id),
@@ -417,7 +426,16 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
     allowed:(path,write)=>!checkReadAllowed(path)&&(!write||(deps.getAiSettings().scope!=="readonly"&&deps.getAiSettings().allowManageProject===true)),
     resolve:async(path,id)=>(await resolveProjectOrError(path,id)).ok,
   });
+  deps.bindLocalMemory?.(async target=>{
+    const result=await records("local",target);
+    if(!result.ok||!result.data) throw Error("项目不可用或授权已变化");
+    return result.data as LocalMemoryPage;
+  });
   const api: ZENdianAPIV1 = {
+    async searchMemory(input){
+      if(!deps.searchExternalMemory||checkReadAllowed())return {ok:false,error:"未开放记忆检索"};
+      return deps.searchExternalMemory(input);
+    },
     getStewardContext:r=>records("context",r),
     getProjectSnapshot:r=>records("read",r),
     previewProjectChange:(r,lease)=>records("preview",r,lease),
@@ -430,6 +448,7 @@ export function createZENdianAPI(deps: CreateZENdianAPIOptions): ZENdianAPIV1 {
       return {
         version: 1, stewardVersion: 1,
         scope: s.scope,
+        allowSearchGlobalMemory:active&&!!s.allowReadProject&&s.scope!=="current-project"&&deps.globalMemoryGranted?.()===true,
         allowReadProject: active && Boolean(s.allowReadProject),
         allowManageProject: active && s.allowReadProject && s.allowManageProject===true && s.scope!=="readonly" && !!deps.confirmTaskWrite,
         allowManageTasks: active && Boolean(s.allowManageTasks) && s.scope !== "readonly",

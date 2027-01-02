@@ -40,7 +40,8 @@ export function renderScheduledList(container: HTMLElement, options: ScheduledLi
   });
   section.setAttribute('aria-labelledby', label.id);
   const actions = header.createDiv({ cls: 'claudian-session-header-actions' });
-  createSessionHeaderAction(actions, 'plus', t('chat.scheduled.add'), () => openLetter(host)).dataset.focusKey = 'add';
+  const add = createSessionHeaderAction(actions, 'plus', t('chat.scheduled.add'), () => openLetter(host, add));
+  add.dataset.focusKey = 'add';
   const body = section.createDiv({ cls: 'claudian-scheduled-body' });
 
   let tasks: ListedTask[];
@@ -99,7 +100,7 @@ function renderRow(list: HTMLElement, task: ListedTask, host: ChatFeatureHost, s
   };
   open.dataset.focusKey = `open:${id}`;
   // A list being replaced can still show a prompt that has changed.
-  open.addEventListener('click', () => openLetter(host, task), { signal });
+  open.addEventListener('click', () => openLetter(host, open, task), { signal });
   createAction('send', 'send', t('chat.scheduled.sendNow'), () => host.scheduledPrompts.sendNow(id));
   if (repeat) {
     createAction('pause', isPaused ? 'play' : 'pause', t(isPaused ? 'chat.scheduled.resume' : 'chat.scheduled.pause'),
@@ -108,8 +109,8 @@ function renderRow(list: HTMLElement, task: ListedTask, host: ChatFeatureHost, s
   createAction('remove', 'trash-2', t('common.delete'), () => host.scheduledPrompts.remove(id)).addClass('claudian-scheduled-delete');
 }
 
-function openLetter(host: ChatFeatureHost, task?: ListedTask): void {
-  new ScheduledPromptModal(host, options => new SessionRecipientPicker(host, options), task).open();
+function openLetter(host: ChatFeatureHost, trigger: HTMLElement, task?: ListedTask): void {
+  new ScheduledPromptModal(host, options => new SessionRecipientPicker(host, options), task).open(trigger);
 }
 
 function runAction(action: () => void): void {

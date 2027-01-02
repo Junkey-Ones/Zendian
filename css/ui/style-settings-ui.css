@@ -1847,60 +1847,6 @@
     text-align: center;
 }
 
-.modal.zendian-donation-modal {
-    width: min(430px, calc(100vw - 32px));
-    max-width: 430px;
-}
-
-.zendian-donation-modal .modal-content {
-    /* The QR frame stays white; the dialog itself follows the shared modal
-       shell instead of reverting to a cramped, legacy padding value. */
-    padding: 14px 14px 16px;
-}
-
-.zendian-donation-view {
-    text-align: center;
-}
-
-.zendian-donation-title {
-    margin: 0 0 6px;
-    color: var(--text-normal);
-    font-size: 20px;
-}
-
-.zendian-donation-subtitle,
-.zendian-donation-footnote {
-    color: var(--text-muted);
-    font-size: 12px;
-    line-height: 1.6;
-}
-
-.zendian-donation-subtitle {
-    margin: 0 0 14px;
-}
-
-.zendian-donation-image-frame {
-    display: flex;
-    max-height: min(68vh, 620px);
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--zd-settings-radius-card);
-    background: #fff;
-}
-
-.zendian-donation-image {
-    display: block;
-    width: 100%;
-    max-height: min(68vh, 620px);
-    object-fit: contain;
-}
-
-.zendian-donation-footnote {
-    margin: 12px 8px 0;
-}
-
 @media (max-width: 760px) {
     .zendian-toolbar {
         align-items: stretch;
@@ -2025,9 +1971,6 @@
         min-height: 52px;
     }
 
-    .modal.zendian-donation-modal {
-        width: calc(100vw - 20px);
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4271,8 +4214,6 @@ body.theme-dark .zendian-settings-wrapper.zd-settings-layout .zd-settings-badge.
 .zd-bore-native .zendian-bore-provider-model-picker-selected-id { white-space: normal; }
 .zd-bore-native .zendian-bore-provider-model-picker-selected-alias-label { display: block; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .zd-bore-native .setting-item-control .zd-settings-subtab { justify-content: center; }
-.zd-bore-native .zd-profile-name { width: 100%; }
-.zd-bore-native .zd-profile-text { margin-block: 6px; }
 .zd-bore-native .setting-item-name { overflow-wrap: anywhere; }
 .zd-bore-native .setting-item-control:has(.zd-settings-subtabs) { flex-shrink: 1; }
 @container bore-settings (max-width: 520px) {

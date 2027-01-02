@@ -279,7 +279,36 @@
       "searchArchived": "Search archived sessions",
       "clearSearch": "Clear search",
       "showArchive": "Show archived sessions",
-      "showSessions": "Show active sessions"
+      "showSessions": "Show active sessions",
+      "history": "Chat history",
+      "back": "Back",
+      "pinned": "Pinned",
+      "missing": "Missing",
+      "openTab": "Open in new tab",
+      "openBackground": "Open in background tab",
+      "switchOpen": "Switch to open session",
+      "assign": "Assign to this device",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "markUnread": "Mark as unread",
+      "markRead": "Mark as read",
+      "rename": "Rename",
+      "copyId": "Copy session ID",
+      "archive": "Archive",
+      "restore": "Restore",
+      "foldedOne": "{title} with {count} folded session",
+      "foldedOther": "{title} with {count} folded sessions",
+      "one": "{count} session",
+      "other": "{count} sessions",
+      "running": "Cannot archive a running session",
+      "pinLinked": "Pin Linked content",
+      "unpinLinked": "Unpin Linked content",
+      "archiveAll": "Archive all sessions",
+      "restoreAll": "Restore all sessions",
+      "deleteAll": "Delete all sessions",
+      "copied": "Session ID copied",
+      "confirmDelete": "Permanently delete {sessions}?",
+      "selection": "{action} {sessions}"
     },
     "linkedContent": {
       "label": "Linked content:",
@@ -659,6 +688,9 @@
       "fileNotFound": "{message} (File not found)",
       "permissionDenied": "{message} (Permission denied)",
       "preview": "Image preview: {name}",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit to window",
       "closePreview": "Close image preview",
       "previewImage": "Preview {name}",
       "zoomLevel": "{percent}%"
@@ -680,6 +712,7 @@
       "rewindConversationOnly": "Grok Build can rewind only the conversation, not files."
     },
     "scheduled": {
+      "blocked": "Automatic delivery is paused. You can review prompts, but cannot schedule or save changes.",
       "title": "Scheduled",
       "add": "Schedule a prompt",
       "empty": "Nothing scheduled",
@@ -989,6 +1022,7 @@
   },
   "settings": {
     "profiles": {
+      "changed": "The profile or model options changed. Reopen to review them.",
       "label": "Profile",
       "help": "Reusable chat setups. Choose a profile from the model picker in a new chat.",
       "add": "Add profile",
@@ -1118,6 +1152,10 @@
       "nameRequired": "Please enter a name for the snippet",
       "insert": "Insert",
       "modal": {
+        "warning": "Environment variables · May reveal plaintext keys",
+        "shared": "Shared",
+        "destination": "Save to {scope} snippets without applying.",
+        "stale": "The source changed. Check the original settings before saving.",
         "titleEdit": "Edit snippet",
         "titleSave": "Save snippet",
         "name": "Name",
@@ -1339,14 +1377,14 @@
         "instructionsRequired": "Instructions are required"
       },
       "edit": "Edit {name}",
-      "noSkills": "No shared skills configured. Click + to create one.",
+      "noSkills": "No skills configured. Click + to create one.",
       "skillBadge": "skill",
       "diagnosticsTitle": "Skills needing attention",
-      "loadFailed": "Could not load shared skills.",
+      "loadFailed": "Could not load skills.",
       "savedRefreshFailed": "Saved, but provider refresh failed.",
       "collisionFailed": "A skill named \"{name}\" already exists.",
-      "saveFailed": "Failed to save shared skill: {message}",
-      "deleteFailed": "Failed to move shared skill to trash: {message}",
+      "saveFailed": "Failed to save skill: {message}",
+      "deleteFailed": "Failed to move skill to trash: {message}",
       "staleConflict": "This skill changed elsewhere; refresh before saving.",
       "created": "Shared skill \"{name}\" created.",
       "updated": "Shared skill \"{name}\" updated.",
@@ -1354,8 +1392,8 @@
       "fix": "Fix",
       "fixed": "Skill \"{name}\" fixed.",
       "modal": {
-        "titleEdit": "Edit Shared Skill",
-        "titleAdd": "Add Shared Skill",
+        "titleEdit": "Edit Skill",
+        "titleAdd": "New Skill",
         "titleFix": "Fix Skill",
         "name": "Skill name",
         "nameDesc": "Lowercase letters and numbers separated by single hyphens",
@@ -1368,7 +1406,7 @@
         "instructionsPlaceholder": "Review the supplied code and report actionable findings..."
       },
       "delete": {
-        "title": "Delete Shared Skill",
+        "title": "Delete Skill",
         "description": "The entire skill folder, including scripts, references, and assets, will be moved to trash.",
         "confirm": "Move to trash"
       }
@@ -1468,6 +1506,14 @@
         "placeholder": "commit\ncompact\nskill:review"
       },
       "sync": {
+        "back": "Back",
+        "unlink": "Unlink only",
+        "keepSource": "Keep command",
+        "trashSource": "Move to trash",
+        "overwrite": "Replace shared skill",
+        "convert": "Convert and trash command",
+        "move": "Move skill",
+        "drop": "Remove properties: ",
         "title": "Sync Skills",
         "repairTitle": "Repair Skills Link",
         "loading": "Checking skill folders...",

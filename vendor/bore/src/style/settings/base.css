@@ -1,20 +1,18 @@
 /* Settings surfaces label their controls for assistive tech only; Obsidian would otherwise show every aria-label on hover. */
 .claudian-settings,
-.claudian-skill-sync-modal,
-.claudian-editor-modal,
-.claudian-env-snippet-modal {
+.zd-skill-sync,
+.zd-env-editor {
   --no-tooltip: true;
 }
 
 /* Opaque, so pages and editors stay readable over translucent themes. */
-.claudian-settings,
-.claudian-editor-modal {
+.claudian-settings {
   --claudian-settings-surface: #232323;
   --claudian-settings-raised: #333;
   --claudian-settings-card: color-mix(in srgb, var(--text-normal) 5%, var(--claudian-settings-surface));
 }
 
-.theme-light :is(.claudian-settings, .claudian-editor-modal) {
+.theme-light :is(.claudian-settings) {
   --claudian-settings-surface: #fff;
   --claudian-settings-raised: #fff;
 }
